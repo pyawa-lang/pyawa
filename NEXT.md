@@ -18,11 +18,12 @@
 - **已采用（round 298／A-4 P1）**：**六种 rich compare 全族接入挂起内核**（含用户×内建／内建×用户／用户子类；用户 dunder 一次派发，修掉 P0 的"问两次"偏差；ABI 默认预算 64 下六族各 200／900 层链成功；容器元素／dict·set 子类等边界见 round 298 §4）
 - **已采用（round 299／A-4 P2）**：**实例化＋用户 `__call__` 接入挂起内核**（`CallCompletion` 完成模式：原生 `__new__` 槽＋脚本 `__init__`、用户可调用对象 `__call__`、自定义元类 `__call__`；递归 `__init__`／`__call__` ABI 64 下 200／900 层成功；`__init__` 返回非 None 按参照报 TypeError；用户脚本 `__new__` 仍嵌套，见 round 299 §4）
 - **已采用（round 300／A-4 P3）**：**用户迭代器协议接入挂起内核**（`GET_ITER`／`FOR_ITER`／`next(obj[, default])` 的用户 `__iter__`／`__next__`；`StopIteration` 作耗尽捕获；用户 `__next__` ABI 64 下 200／900 层成功）＋ **A-3 并入**：`map`／`filter` 链用堆上显式 worklist（900 层不再逐层原生递归）；顺带修 `next(缺 __next__)` 的双重释放。余项：生成器作迭代器仍嵌套（P3c）；zip/islice 等其他链仍原生递归（见 round 300 §4）
+- **已采用（round 301／A-4 P3c）**：**生成器作为迭代器接入挂起内核**（`for x in gen`／`next(gen)` 的生成器帧作委托帧压进同一 `execute_stack`：`DelegateMode::ForIter`／`Next`；running 守卫、`enter_call` 深度记账、`StopIteration.value`／默认值、PEP479 既有口径；ABI 64 下 200／900 层成功、1200 可捕获；A-2a／A-2b 不回归）
 - **仅报告不采用**：JSPI／asyncio-on-wasm（`docs/rounds/spikes/`）
 - **架构决定（2026-11-21）**：ADR-005 accepted；长期目标＝L2 宿主拥有事件循环，
   L1 event 域为底座，L3 不承诺；详见 `docs/DESIGN-event-source.md`、`PLAN §12.27`。
 - **下一步（按序）**：
-  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、D ✓（round 294）、A-2b ✓（round 296）、**A-4 P0 ✓（round 297，挂起内核＋compare 试点）**、**A-4 P1 ✓（round 298，六种 rich compare 全族）**、**A-4 P2 ✓（round 299，实例化＋`__call__`）**、**A-4 P3 ✓（round 300，迭代＋A-3 map/filter worklist）**；余项 **P3b（其余迭代器链 worklist）／P3c（生成器作迭代器）**，随后 **P4（repr）→ P5（有状态内建）**；
+  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、D ✓（round 294）、A-2b ✓（round 296）、**A-4 P0 ✓（round 297，挂起内核＋compare 试点）**、**A-4 P1 ✓（round 298，六种 rich compare 全族）**、**A-4 P2 ✓（round 299，实例化＋`__call__`）**、**A-4 P3 ✓（round 300，迭代＋A-3 map/filter worklist）**；**A-4 P3c ✓（round 301，生成器作迭代器）**；余项 **P3b（zip／islice 等其余迭代器链 worklist）**，随后 **P4（repr）→ P5（有状态内建）**；
   1. S1 规格 ✓ 草案：`SPEC-capabilities.md` §9.10（`CP-40`…`CP-46`）＋`SPEC-c-abi.md`
      §15.6（`AB-82`…`AB-87`）；host awaitable 不在 S1（`AB-86`）；
   2. S1.1 规格 ✓ 草案：host awaitable 对象协议（`AB-88`…`AB-91`）；

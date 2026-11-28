@@ -329,6 +329,44 @@ pub fn next_value(
 ) -> Result<NonNull<Header>, ExecError> {
     // SAFETY: iterator 是存活对象（调用方契约同 `advance_iterator`）。
     let ty = unsafe { iterator.as_ref() }.ty();
+    // **A-4 P3c**：`next(gen)`／`next(gen, default)` 且外层字节码 CALL 直命中内建 `next`
+    // ⇒ 生成器帧作为**委托帧**交给驱动（不再 `resume_generator → execute`）。
+    if ty == instance.hot_type(HotId::Generator).expect("generator 已登记")
+        && crate::executor::call::outer_call_is_builtin_next(instance)
+    {
+        // SAFETY: 类型身份刚确认。
+        let generator = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::GeneratorObject>() };
+        if !generator.finished() {
+            if generator.running() {
+                let word = instance.type_name(ty);
+                return Err(crate::executor::runtime::raise_builtin(
+                    instance,
+                    "ValueError",
+                    &format!("{word} already executing"),
+                ));
+            }
+            if instance.enter_call().is_err() {
+                return Err(instance.raise_builtin_error(
+                    "RecursionError",
+                    "maximum recursion depth exceeded",
+                ));
+            }
+            generator.set_running(true);
+            // SAFETY: iterator 由调用方保证存活；委托帧新增一份。
+            unsafe { instance.incref_object(iterator.as_ptr()) };
+            let sent = instance.retain(instance.singletons().none());
+            let default = default.map(|value| {
+                // SAFETY: 默认值由调用方保证存活；完成模式新增一份。
+                unsafe { instance.incref_object(value.as_ptr()) };
+                value
+            });
+            return Err(ExecError::DeferredGeneratorNext {
+                generator: iterator,
+                sent,
+                default,
+            });
+        }
+    }
     if is_iterator_type(instance, ty) {
         return match advance_iterator(instance, iterator, 0)? {
             Some(item) => Ok(item),

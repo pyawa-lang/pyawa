@@ -2387,6 +2387,8 @@ fn exec_error_status(error: &ExecError) -> i32 {
         // ⇒ 如实当内部错误。
         ExecError::DeferredScriptCall { .. }
         | ExecError::DeferredGeneratorSend { .. }
+        | ExecError::DeferredGeneratorIter { .. }
+        | ExecError::DeferredGeneratorNext { .. }
         | ExecError::SuspendScriptCall { .. } => status::PA_ERR_RUNTIME,
     }
 }
@@ -2414,6 +2416,12 @@ fn exec_error_text(error: &ExecError) -> String {
         }
         ExecError::SuspendScriptCall { .. } => {
             "内部错误：挂起子调用逃逸到 ABI 边界（驱动未消费）".to_owned()
+        }
+        ExecError::DeferredGeneratorIter { .. } => {
+            "内部错误：生成器迭代委托逃逸到 ABI 边界（驱动未消费）".to_owned()
+        }
+        ExecError::DeferredGeneratorNext { .. } => {
+            "内部错误：生成器 next 委托逃逸到 ABI 边界（驱动未消费）".to_owned()
         }
     }
 }
