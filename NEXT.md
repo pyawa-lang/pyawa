@@ -15,11 +15,12 @@
 - **已采用（round 295）**：Android／iOS **构建档**（`aarch64-linux-android` staticlib＋cdylib／`aarch64-apple-ios` staticlib；ABI 导出符号检查；CI `移动端构建档` 只跑 main push／dispatch；**运行时未验证**；构建 #96／#98，文档 round 295 补回）
 - **已采用（round 296／A-2b）**：`yield from` 的**生成器委托链** PEP 380 `throw`／`close` 链路由（异常送最内层；close 从最内层逐层收 `GeneratorExit`；显式循环，ABI 64 下 200／900 层不炸；三类改前既有残留见 round 296 §6）
 - **已采用（round 297／A-4 P0）**：**挂起内核**（用户调用交回同一 `execute_stack` 驱动，`Frame` 续点进 GC roots；S2 延迟目标改按帧）＋ **`COMPARE_OP` 用户 `__eq__` 试点**（ABI 默认预算 64 下 200／900 层 `__eq__` 链成功；其余回调族仍受 D1）
+- **已采用（round 298／A-4 P1）**：**六种 rich compare 全族接入挂起内核**（含用户×内建／内建×用户／用户子类；用户 dunder 一次派发，修掉 P0 的"问两次"偏差；ABI 默认预算 64 下六族各 200／900 层链成功；容器元素／dict·set 子类等边界见 round 298 §4）
 - **仅报告不采用**：JSPI／asyncio-on-wasm（`docs/rounds/spikes/`）
 - **架构决定（2026-11-21）**：ADR-005 accepted；长期目标＝L2 宿主拥有事件循环，
   L1 event 域为底座，L3 不承诺；详见 `docs/DESIGN-event-source.md`、`PLAN §12.27`。
 - **下一步（按序）**：
-  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、D ✓（round 294）、A-2b ✓（round 296）、**A-4 P0 ✓（round 297，挂起内核＋compare 试点）**；下一步 **A-4 P1（比较全族）→ P2（实例化/`__call__`）→ P3（迭代）→ P4（repr）→ P5（有状态内建）**；
+  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、D ✓（round 294）、A-2b ✓（round 296）、**A-4 P0 ✓（round 297，挂起内核＋compare 试点）**、**A-4 P1 ✓（round 298，六种 rich compare 全族）**；下一步 **A-4 P2（实例化/`__call__`）→ P3（迭代）→ P4（repr）→ P5（有状态内建）**；
   1. S1 规格 ✓ 草案：`SPEC-capabilities.md` §9.10（`CP-40`…`CP-46`）＋`SPEC-c-abi.md`
      §15.6（`AB-82`…`AB-87`）；host awaitable 不在 S1（`AB-86`）；
   2. S1.1 规格 ✓ 草案：host awaitable 对象协议（`AB-88`…`AB-91`）；

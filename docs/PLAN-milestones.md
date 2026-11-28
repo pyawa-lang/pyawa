@@ -677,7 +677,7 @@ throw／close 也不炸（超 `recursion_limit` 才可捕获 `RecursionError`）
 `deferred_call_target` 由实例级单 Cell 迁到**按帧**。试点只覆盖 `COMPARE_OP` 的用户×用户 rich
 compare（内建/混合/host 仍走旧路径）：ABI 默认原生预算 **64** 下 200／900 层 `__eq__` 链成功、
 1200 层可捕获 `RecursionError`，语义/调用次数/反射/异常 traceback/refcount 与 python3 3.14.4 对拍一致。
-**P1–P5（比较全族／实例化／迭代／repr／有状态内建）待做**；`coroutine`／`await` 的 SEND 仍原生递归
+**P1 ✓（round 298）**：六种 rich compare（`__eq__`／`__ne__`／`__lt__`／`__le__`／`__gt__`／`__ge__`）全部接入挂起内核，混合情形（用户×内建／内建×用户／用户子类）的 dunder 同样挂起、一次派发（修掉 P0 登记的"问两次"偏差；内建侧由 `builtin_richcompare` 按 `tp_richcompare` 槽语义回答）；**P2–P5（实例化／迭代／repr／有状态内建）待做**；`coroutine`／`await` 的 SEND 仍原生递归
 （状态标记显式排除 0x80／0x100／0x200 帧）。
 
 ### 12.23 Windows 原生 CLI：**已落地（2026-11-17，选项 A）**
