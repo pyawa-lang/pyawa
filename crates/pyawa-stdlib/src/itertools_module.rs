@@ -187,20 +187,49 @@ fn times_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, Ex
     ))
 }
 
-/// `stop`／`start` 一类：整数或 `None`（`None` ⇒ 无上界 ⇒ 用 `i64::MAX` 代表，见 §5.2.6）。
-fn bound_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
+/// **`islice` 的 `start`**：`None` ⇒ 0；非负整数；否则参照的
+/// `ValueError: Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize.`
+fn islice_start_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
     if value == instance.singletons().none() {
-        // `None` ⇒ 无上界（核心那台状态机按 `stop < 0` 理解）
+        return Ok(0);
+    }
+    match instance.int_value(value) {
+        Some(number) if number >= 0 => Ok(number),
+        _ => Err(instance.raise_builtin_error(
+            "ValueError",
+            "Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize.",
+        )),
+    }
+}
+
+/// **`islice` 的 `stop`**：`None` ⇒ 无上界（核心状态机用 `stop < 0` 表示）；非负整数；否则参照的
+/// `ValueError: Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.`
+fn islice_stop_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
+    if value == instance.singletons().none() {
         return Ok(-1);
     }
-    if let Some(number) = instance.int_value(value) {
-        return Ok(number);
+    match instance.int_value(value) {
+        Some(number) if number >= 0 => Ok(number),
+        _ => Err(instance.raise_builtin_error(
+            "ValueError",
+            "Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.",
+        )),
     }
-    let type_name = instance.type_name(instance.type_of(value));
-    Err(instance.raise_builtin_error(
-        "TypeError",
-        &format!("'{type_name}' object cannot be interpreted as an integer"),
-    ))
+}
+
+/// **`islice` 的 `step`**：`None` ⇒ 1；正整数；否则参照的
+/// `ValueError: Step for islice() must be a positive integer or None.`
+fn islice_step_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
+    if value == instance.singletons().none() {
+        return Ok(1);
+    }
+    match instance.int_value(value) {
+        Some(number) if number > 0 => Ok(number),
+        _ => Err(instance.raise_builtin_error(
+            "ValueError",
+            "Step for islice() must be a positive integer or None.",
+        )),
+    }
 }
 
 /// `itertools.islice(iterable, stop)` ／ `islice(iterable, start, stop[, step])`。
@@ -233,25 +262,18 @@ fn islice_native(
         ));
     }
     let (start, stop, step) = match args.len() {
-        2 => (0, bound_argument(instance, args[1])?, 1),
+        2 => (0, islice_stop_argument(instance, args[1])?, 1),
         3 => (
-            bound_argument(instance, args[1])?,
-            bound_argument(instance, args[2])?,
+            islice_start_argument(instance, args[1])?,
+            islice_stop_argument(instance, args[2])?,
             1,
         ),
         _ => (
-            bound_argument(instance, args[1])?,
-            bound_argument(instance, args[2])?,
-            bound_argument(instance, args[3])?,
+            islice_start_argument(instance, args[1])?,
+            islice_stop_argument(instance, args[2])?,
+            islice_step_argument(instance, args[3])?,
         ),
     };
-    // 实测：`ValueError: Step for islice() must be a positive integer or None.`
-    if step <= 0 {
-        return Err(instance.raise_builtin_error(
-            "ValueError",
-            "Step for islice() must be a positive integer or None.",
-        ));
-    }
     // 内层：把可迭代对象变成迭代器（与 `GET_ITER` 同一处实现 ⇒ 消息不会分叉；
     // `islice(5, 1)` 的 `'int' object is not iterable` 就是这里来的）
     let inner = pyawa_core::executor::iter::iter_value(instance, args[0])?;

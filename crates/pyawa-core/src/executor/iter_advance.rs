@@ -19,11 +19,13 @@ use core::ptr::NonNull;
 
 /// **A-4 P3／A-3**：`map`／`filter` 链的堆上显式 worklist 推进。
 ///
-/// 语义与 [`advance_map`]／[`advance_filter`] 逐项一致（惰性、`StopIteration` 传播、异常原样、
-/// 引用归属），只是把"外层推进要先推进内层"的递归换成 [`ChainTask`] 栈：
-/// - 下降：`map` 压任务、先推进第 0 个输入；`filter` 压任务、推进 inner；
+/// 语义与 [`advance_map`]／[`advance_filter`]／[`advance_zip`]／[`advance_islice`] 逐项一致
+/// （惰性、`StopIteration` 传播、异常原样、引用归属），只是把"外层推进要先推进内层"的递归换成
+/// [`ChainTask`] 栈：
+/// - 下降：`map`／`zip` 压任务、先推进第 0 个输入；`filter`／`islice` 压任务、推进 inner；
 /// - 其余迭代器（range/list/…）仍走 [`advance_iterator_at`]（保留 A-0 的深度守卫）；
-/// - 上升：`map` 收齐输入值后调函数；`filter` 谓词为假就继续推进 inner，为真才让出。
+/// - 上升：`map` 收齐输入值后调函数、`zip` 收齐后造元组；`filter` 谓词为假就继续推进 inner；
+///   `islice` 按 `start/stop/step` 跳过或让出（每消费一项都回写迭代器载荷的 `position`）。
 ///
 /// 链深超过 `recursion_limit` ⇒ 可捕获 `RecursionError`（与 A-0 的"内建迭代器链"口径一致）。
 enum ChainTask {
@@ -37,9 +39,24 @@ enum ChainTask {
         predicate: NonNull<Header>,
         inner: NonNull<Header>,
     },
+    /// **A-4 P3b**：`zip`（多输入；收齐一轮造 tuple，任一输入耗尽即收摊）。
+    Zip {
+        inputs: Vec<NonNull<Header>>,
+        next: usize,
+        row: Vec<NonNull<Header>>,
+    },
+    /// **A-4 P3b**：`islice`（`start/stop/step`；每消费一项回写载荷 `position`）。
+    Islice {
+        iterator: NonNull<Header>,
+        inner: NonNull<Header>,
+        start: i64,
+        position: i64,
+        stop: i64,
+        step: i64,
+    },
 }
 
-fn advance_map_filter_worklist(
+fn advance_chain_worklist(
     instance: &Instance,
     root: NonNull<Header>,
     opcode: u8,
@@ -53,10 +70,13 @@ fn advance_map_filter_worklist(
         if depth + tasks.len() > instance.recursion_limit() {
             // 先归还 worklist 里可能攒下的行值（错误路径不泄漏）。
             for task in tasks.drain(..) {
-                if let ChainTask::Map { row, .. } = task {
-                    for item in row {
-                        release(instance, item);
+                match task {
+                    ChainTask::Map { row, .. } | ChainTask::Zip { row, .. } => {
+                        for item in row {
+                            release(instance, item);
+                        }
                     }
+                    ChainTask::Filter { .. } | ChainTask::Islice { .. } => {}
                 }
             }
             return Err(crate::executor::native_recursion_error(instance));
@@ -110,7 +130,70 @@ fn advance_map_filter_worklist(
                 tasks.push(ChainTask::Filter { predicate, inner });
                 continue;
             }
-            // 链底：非 map/filter 的迭代器仍走既有推进（含 A-0 深度守卫）。
+            if instance.hot_type_is(HotId::Zip, ty) {
+                // SAFETY: 类型刚确认。
+                let state = unsafe {
+                    &*current.as_ptr().cast::<crate::builtin_objects::ItStateObject>()
+                };
+                let crate::builtin_objects::ItStateKind::Zip { iterators } = state.kind() else {
+                    return Err(ExecError::Unsupported {
+                        opcode,
+                        what: "zip 的状态不对",
+                    });
+                };
+                // SAFETY: iterators 是本迭代器持有的 list，链根存活期间有效。
+                let list = unsafe { &*iterators.as_ptr().cast::<crate::ListObject>() };
+                if list.is_empty() {
+                    return Ok(None);
+                }
+                let mut inputs = Vec::with_capacity(list.len());
+                for index in 0..list.len() {
+                    inputs.push(list.item(index).expect("下标在范围内"));
+                }
+                current = inputs[0];
+                tasks.push(ChainTask::Zip {
+                    inputs,
+                    next: 1,
+                    row: Vec::new(),
+                });
+                continue;
+            }
+            if instance.hot_type_is(HotId::Islice, ty) {
+                // SAFETY: 类型刚确认。
+                let state = unsafe {
+                    &*current.as_ptr().cast::<crate::builtin_objects::ItStateObject>()
+                };
+                let crate::builtin_objects::ItStateKind::Islice {
+                    inner,
+                    start,
+                    position,
+                    stop,
+                    step,
+                } = state.kind()
+                else {
+                    return Err(ExecError::Unsupported {
+                        opcode,
+                        what: "islice 的状态不是 Islice",
+                    });
+                };
+                // 与 `advance_islice` 同口径：耗尽点＝max(start, stop)（stop<0 ⇒ 无上界）。
+                let bound = if stop < 0 { i64::MAX } else { start.max(stop) };
+                if position >= bound {
+                    return Ok(None);
+                }
+                let islice_object = current;
+                current = inner;
+                tasks.push(ChainTask::Islice {
+                    iterator: islice_object,
+                    inner,
+                    start,
+                    position,
+                    stop,
+                    step,
+                });
+                continue;
+            }
+            // 链底：非链式迭代器仍走既有推进（含 A-0 深度守卫）。
             value = advance_iterator_at(instance, current, opcode, depth + tasks.len() + 1)?;
         }
         let Some(task) = tasks.pop() else {
@@ -185,6 +268,81 @@ fn advance_map_filter_worklist(
                     // **谓词为假 ⇒ 同一层 filter 要重新挂回 worklist**再推进 inner；
                     // 先前把任务弹掉后直接下降 ⇒ 该层过滤条件丢失（`filter(bool, …)` 实测）。
                     tasks.push(ChainTask::Filter { predicate, inner });
+                    current = inner;
+                    value = None;
+                }
+            }
+            ChainTask::Zip {
+                inputs,
+                next,
+                mut row,
+            } => {
+                let Some(item) = value.take() else {
+                    // 任一输入耗尽 ⇒ 整条 zip 收摊；已收到的行值归还。
+                    for item in row {
+                        release(instance, item);
+                    }
+                    return Ok(None);
+                };
+                row.push(item);
+                if next < inputs.len() {
+                    current = inputs[next];
+                    tasks.push(ChainTask::Zip {
+                        inputs,
+                        next: next + 1,
+                        row,
+                    });
+                    continue;
+                }
+                // `new_tuple` 吃掉每个元素那份引用（新引用）⇒ 直接交出去。
+                value = Some(instance.new_tuple(row));
+            }
+            ChainTask::Islice {
+                iterator,
+                inner,
+                start,
+                mut position,
+                stop,
+                step,
+            } => {
+                let Some(item) = value.take() else {
+                    return Ok(None);
+                };
+                position += 1;
+                let index = position - 1;
+                let wanted = index >= start
+                    && (stop < 0 || index < stop)
+                    && (index - start) % step == 0;
+                // 每消费一项都回写载荷（与 `advance_islice` 同口径：惰性位置在迭代器上）。
+                // SAFETY: iterator 是本链上的存活 islice 对象。
+                let state =
+                    unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                state.set_kind(crate::builtin_objects::ItStateKind::Islice {
+                    inner,
+                    start,
+                    position,
+                    stop,
+                    step,
+                });
+                if wanted {
+                    value = Some(item);
+                } else {
+                    release(instance, item);
+                    // **耗尽点要在这里复查**：`start >= stop` 时 `position` 到 `max(start, stop)`
+                    // 就应停止（参照"仍消费 start 个"）——先前无条件下降 inner ⇒ 越过边界后
+                    // 无限消费（`islice(count(100), 5, 2)` 实测挂死；release 构建暴露）。
+                    let bound = if stop < 0 { i64::MAX } else { start.max(stop) };
+                    if position >= bound {
+                        return Ok(None);
+                    }
+                    tasks.push(ChainTask::Islice {
+                        iterator,
+                        inner,
+                        start,
+                        position,
+                        stop,
+                        step,
+                    });
                     current = inner;
                     value = None;
                 }
@@ -446,8 +604,12 @@ fn advance_iterator_at(
     // **A-4 P3／A-3**：`map`／`filter` 链用**堆上显式 worklist** 推进（不再逐层原生递归）：
     // 深链（`map(f, map(f, ...))`／`filter(p, filter(...))`）不吃原生栈；`recursion_limit`
     // 仍按"链深"守（1200 层照旧可捕获 `RecursionError`，A-0 口径不变）。
-    if instance.hot_type_is(HotId::Map, ty) || instance.hot_type_is(HotId::Filter, ty) {
-        return advance_map_filter_worklist(instance, iterator, opcode, depth);
+    if instance.hot_type_is(HotId::Map, ty)
+        || instance.hot_type_is(HotId::Filter, ty)
+        || instance.hot_type_is(HotId::Zip, ty)
+        || instance.hot_type_is(HotId::Islice, ty)
+    {
+        return advance_chain_worklist(instance, iterator, opcode, depth);
     }
     if !is_iterator_type(instance, ty) {
         // 不是内建迭代器 ⇒ 走 **`__next__` 协议**（`OM-11` 的属性通道）；
