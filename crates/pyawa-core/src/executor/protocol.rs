@@ -2067,7 +2067,20 @@ pub(crate) fn override_text(
     if user_owner {
         return match call_special_method(instance, object, name, &[])? {
             Some(result) => {
+                // **A-4 P4**：参照要求文本 dunder **必须返回 `str`**——
+                // `TypeError: <name> returned non-string (type <类型>)`（先前静默回退默认文本 ✗）。
                 // SAFETY: result 是新引用，存活。
+                let result_type = unsafe { result.as_ref() }.ty();
+                if !instance.is_subtype(result_type, instance.singletons().str_type()) {
+                    // SAFETY: 类型名由注册表持有。
+                    let type_name = unsafe { result_type.as_ref() }.name();
+                    release(instance, result);
+                    return Err(raise_builtin(
+                        instance,
+                        "TypeError",
+                        &format!("{name} returned non-string (type {type_name})"),
+                    ));
+                }
                 let text = instance.text_value(result);
                 release(instance, result);
                 Ok(text)
@@ -2103,14 +2116,23 @@ pub(crate) fn element_repr(
 ) -> Result<String, ExecError> {
     match call_special_method(instance, object, "__repr__", &[])? {
         Some(result) => {
+            // **A-4 P4**：元素 `__repr__` 也必须返回 `str`（参照 TypeError；先前静默回退 ✗）。
             // SAFETY: result 是新引用，存活。
+            let result_type = unsafe { result.as_ref() }.ty();
+            if !instance.is_subtype(result_type, instance.singletons().str_type()) {
+                // SAFETY: 类型名由注册表持有。
+                let type_name = unsafe { result_type.as_ref() }.name();
+                release(instance, result);
+                return Err(raise_builtin(
+                    instance,
+                    "TypeError",
+                    &format!("__repr__ returned non-string (type {type_name})"),
+                ));
+            }
             // P3-38 S2c：`__repr__` 返回的 str 走**安全口径**（WTF-8 ⇒ 有损文本，不 panic ✓）
             let text = instance.text_value(result);
             release(instance, result);
-            match text {
-                Some(text) => Ok(text),
-                None => instance.object_repr(object),
-            }
+            Ok(text.unwrap_or_default())
         }
         None => instance.object_repr(object),
     }
@@ -2124,14 +2146,23 @@ pub(crate) fn element_str(
 ) -> Result<String, ExecError> {
     match call_special_method(instance, object, "__str__", &[])? {
         Some(result) => {
+            // **A-4 P4**：元素 `__str__` 也必须返回 `str`。
             // SAFETY: result 是新引用，存活。
+            let result_type = unsafe { result.as_ref() }.ty();
+            if !instance.is_subtype(result_type, instance.singletons().str_type()) {
+                // SAFETY: 类型名由注册表持有。
+                let type_name = unsafe { result_type.as_ref() }.name();
+                release(instance, result);
+                return Err(raise_builtin(
+                    instance,
+                    "TypeError",
+                    &format!("__str__ returned non-string (type {type_name})"),
+                ));
+            }
             // P3-38 S2c：`__str__` 返回的 str 同样走安全口径 ✓
             let text = instance.text_value(result);
             release(instance, result);
-            match text {
-                Some(text) => Ok(text),
-                None => instance.object_str(object),
-            }
+            Ok(text.unwrap_or_default())
         }
         None => instance.object_str_native(object),
     }
@@ -2160,7 +2191,7 @@ pub(crate) fn dunder_text(
     let result = call_callable(instance, callable, Some(this), Vec::new(), Vec::new(), opcode)?;
     // SAFETY: result 是新引用，存活。
     let result_type = unsafe { result.as_ref() }.ty();
-    if result_type != instance.singletons().str_type() {
+    if !instance.is_subtype(result_type, instance.singletons().str_type()) {
         // 实测：`TypeError: __str__ returned non-string (type int)`
         // SAFETY: 类型名由注册表持有。
         let type_name = unsafe { result_type.as_ref() }.name();

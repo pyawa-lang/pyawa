@@ -14,6 +14,7 @@ use crate::executor::ExecError;
 use crate::executor::ExecOutcome;
 use crate::frame::Frame;
 use crate::frame::CallCompletion as FrameCallCompletion;
+use crate::frame::TextProtocol;
 use crate::builtin_objects::FunctionObject;
 use crate::builtin_objects::GeneratorObject;
 use crate::header::Header;
@@ -275,9 +276,126 @@ impl Drop for CallCompletionGuard<'_> {
                     // SAFETY: 这份引用由完成模式持有，未被消费 ⇒ 归还。
                     unsafe { self.instance.release_object(value.as_ptr()) };
                 }
-                FrameCallCompletion::Result => {}
+                FrameCallCompletion::Result | FrameCallCompletion::Text(_) => {}
             }
         }
+    }
+}
+
+/// **A-4 P4**：`repr(obj)`／`str(obj)` 要调用的用户文本 dunder（脚本函数才挂起）。
+///
+/// 返回 `(function, this, 实际调用的 dunder 名)`：
+/// - `__repr__`：类型（含用户基类）上自己的 `__repr__`，且是脚本函数；
+/// - `__str__`：自己的脚本 `__str__`；没有则回退到脚本 `__repr__`（`object.__str__` 的默认语义）。
+///   **错误标签仍按请求的协议**（`str()` 的回退失败报 `__str__ returned non-string`，参照口径）。
+fn text_dunder(
+    instance: &Instance,
+    object: NonNull<Header>,
+    protocol: &'static str,
+) -> Option<(NonNull<Header>, Option<NonNull<Header>>, &'static str)> {
+    if instance.is_type_object(object) || instance.has_host_object_ops(object) {
+        return None;
+    }
+    let ty = instance.type_of(object);
+    // (是否存在"自己的"实现, 若是脚本函数则给出 `(函数, 是否 staticmethod)`)
+    let lookup = |name: &str| -> (bool, Option<(NonNull<Header>, bool)>) {
+        let Some((owner, found)) = instance.type_lookup_owner(ty, name) else {
+            return (false, None);
+        };
+        if Some(owner) == instance.hot_type(HotId::Object) {
+            return (false, None);
+        }
+        let found_type = instance.type_of(found);
+        if instance.type_name(found_type) == "function" {
+            return (true, Some((found, false)));
+        }
+        if instance.type_name(found_type) == "staticmethod" {
+            // SAFETY: 类型身份刚确认。
+            let inner = unsafe {
+                &*found.as_ptr().cast::<crate::builtin_objects::StaticMethodObject>()
+            }
+            .function();
+            if instance.type_name(instance.type_of(inner)) == "function" {
+                return (true, Some((inner, true)));
+            }
+        }
+        // 有自己的实现、但不是脚本函数（例如 `StrEnum.__str__ = str.__str__` 的原生槽）
+        // ⇒ **交给原生路径**，不能误回退到 `__repr__`。
+        (true, None)
+    };
+    if protocol == "__repr__" {
+        let (_, found) = lookup("__repr__");
+        return found.map(|(found, is_static)| {
+            let this = if is_static { None } else { Some(object) };
+            (found, this, "__repr__")
+        });
+    }
+    let (has_str, str_found) = lookup("__str__");
+    if let Some((found, is_static)) = str_found {
+        let this = if is_static { None } else { Some(object) };
+        return Some((found, this, "__str__"));
+    }
+    if has_str {
+        // 自己的 `__str__` 是原生实现 ⇒ 原生路径（如 `StrEnum`）。
+        return None;
+    }
+    let (_, repr_found) = lookup("__repr__");
+    repr_found.map(|(found, is_static)| {
+        let this = if is_static { None } else { Some(object) };
+        (found, this, "__repr__")
+    })
+}
+
+/// **A-4 P4**：挂起一次文本 dunder 调用（`repr`／`str` 完成模式）。
+///
+/// 所有权：**接手** `args`／`kwargs`（原调用实参）；返回 `Err(DeferredScriptCall)` 时它们已
+/// 归还。子帧返回后由驱动校验"必须是 str"并压结果。
+fn suspend_text_call(
+    instance: &Instance,
+    dunder: NonNull<Header>,
+    this: Option<NonNull<Header>>,
+    _dunder_name: &'static str,
+    protocol_label: &'static str,
+    args: Vec<NonNull<Header>>,
+    kwargs: Vec<(NonNull<Header>, NonNull<Header>)>,
+    opcode: u8,
+) -> Result<NonNull<Header>, ExecError> {
+    let protocol = if protocol_label == "__repr__" {
+        TextProtocol::Repr
+    } else {
+        TextProtocol::Str
+    };
+    let _completion = CallCompletionGuard::install(
+        instance,
+        FrameCallCompletion::Text(protocol),
+    );
+    let result = call_callable(instance, dunder, this, Vec::new(), Vec::new(), opcode);
+    // 原调用的实参由本函数接手（文本 dunder 不吃它们）。
+    for argument in args {
+        release(instance, argument);
+    }
+    for (key, value) in kwargs {
+        release(instance, key);
+        release(instance, value);
+    }
+    match result {
+        Ok(value) => {
+            // 防御：dunder 若是生成器函数，会**不跑函数体**直接给出生成器对象 ⇒ 这里按参照报错。
+            // SAFETY: value 是新引用，存活。
+            let ty = unsafe { value.as_ref() }.ty();
+            if !instance.is_subtype(ty, instance.singletons().str_type()) {
+                // SAFETY: 类型名由注册表持有。
+                let type_name = unsafe { ty.as_ref() }.name();
+                // SAFETY: value 归本函数归还。
+                unsafe { instance.release_object(value.as_ptr()) };
+                return Err(instance.raise_builtin_error(
+                    "TypeError",
+                    &format!("{protocol_label} returned non-string (type {type_name})"),
+                ));
+            }
+            Ok(value)
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -403,6 +521,26 @@ pub(crate) fn call_callable(
     } else {
         unsafe { ty.as_ref() }.slots().call
     };
+    // **A-4 P4**：`repr(obj)` 的用户脚本 `__repr__` ⇒ 挂起（仅外层字节码 CALL 直命中 repr）。
+    if !callable_is_metatype
+        && unsafe { callable.as_ref() }.ty()
+            == instance.hot_type(HotId::BuiltinFunctionOrMethod).expect("builtin_fn 已登记")
+        && args.len() == 1
+        && kwargs.is_empty()
+        && outer_call_authorized(instance, callable)
+    {
+        // SAFETY: 类型身份刚确认 ⇒ `BuiltinFunctionObject` 载荷。
+        let builtin = unsafe { &*callable.as_ptr().cast::<crate::builtin_objects::BuiltinFunctionObject>() };
+        if builtin.name() == "repr" {
+            if let Some((dunder, this, dunder_name)) =
+                text_dunder(instance, args[0], "__repr__")
+            {
+                return suspend_text_call(
+                    instance, dunder, this, dunder_name, "__repr__", args, kwargs, opcode,
+                );
+            }
+        }
+    }
     if let Some(slot) = call_slot {
         // SAFETY: 槽位契约见 `CallFn`（借用视图 ＋ 新引用返回值）。
         let result = unsafe { slot(callable.as_ptr(), bound_self, &args, &kwargs, instance) };
@@ -516,6 +654,23 @@ pub(crate) fn call_callable(
             args.insert(0, self_object);
         }
         let class = callable.cast::<TypeObject>();
+        // **A-4 P4**：`str(obj)` 的用户脚本 `__str__`（无则回退脚本 `__repr__`）⇒ 挂起；
+        // 仅外层字节码 CALL 直命中内建 `str`、单实参、无关键字。
+        if bound_self.is_none()
+            && class == instance.singletons().str_type()
+            && args.len() == 1
+            && kwargs.is_empty()
+            && outer_call_authorized(instance, callable)
+            && instance.type_of(args[0]) != instance.singletons().str_type()
+        {
+            if let Some((dunder, this, dunder_name)) =
+                text_dunder(instance, args[0], "__str__")
+            {
+                return suspend_text_call(
+                    instance, dunder, this, dunder_name, "__str__", args, kwargs, opcode,
+                );
+            }
+        }
         // **A-4 P2：自定义元类 `__call__`**（参照：`C(...)` → `type(C).__call__(C, *args, **kw)`）。
         // 只在"外层字节码 CALL 直接命中本类"时派发（`outer_call_authorized`）：元类 `__call__`
         // 里再走 `super().__call__` 的嵌套实例化不会被再次劫走（避免自递归）。
@@ -1127,10 +1282,12 @@ pub(crate) fn call_callable(
         if let Some(mode) = caller.take_call_completion() {
             let mut result_override = None;
             let mut next_default = None;
+            let mut text_label = None;
             match mode {
                 FrameCallCompletion::Result => {}
                 FrameCallCompletion::Override(value) => result_override = Some(value),
                 FrameCallCompletion::NextDefault(value) => next_default = Some(value),
+                FrameCallCompletion::Text(label) => text_label = Some(label),
             }
             let raw = frame.as_ptr().cast::<Header>();
             // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
@@ -1139,6 +1296,7 @@ pub(crate) fn call_callable(
                 frame: raw,
                 result_override,
                 next_default,
+                text_label,
             });
         }
         if caller.deferred_target() == Some(callable) {
@@ -1150,6 +1308,7 @@ pub(crate) fn call_callable(
                 frame: raw,
                 result_override: None,
                 next_default: None,
+                text_label: None,
             });
         }
     }

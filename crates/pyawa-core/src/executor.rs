@@ -110,6 +110,9 @@ pub enum ExecError {
         /// CALL 结果；子帧抛 `StopIteration` ⇒ 吞掉该异常、CALL 结果是这个 `default`。
         /// **所有权**：本变体持有它，消费方（`execute_stack`）负责归还。
         next_default: Option<NonNull<Header>>,
+        /// **A-4 P4**：`Some(protocol)` ⇒ 这是 `repr(obj)`／`str(obj)` 的文本 dunder；子帧返回值
+        /// 必须是 `str`（否则 `TypeError: <label> returned non-string (type …)`），并作为 CALL 结果。
+        text_label: Option<crate::frame::TextProtocol>,
     },
     /// **A-2a（`yield from` 显式委托）**：字节码 `SEND` 命中的是**生成器** ⇒ 把内层生成器帧
     /// 作为**委托帧**压进同一个 [`execute`] 驱动栈（不再 `resume_generator → execute` 递归，
@@ -2648,6 +2651,8 @@ struct FrameSlot<'a> {
     /// **A-4 P3**：`Some` ⇒ 本槽是 `next(obj, default)` 的 `__next__` 帧：`StopIteration` 由本槽
     /// 吞掉并压这个默认值（本槽持有它那一份引用）。
     next_default: Option<NonNull<Header>>,
+    /// **A-4 P4**：`Some(protocol)` ⇒ 本槽是 `repr`／`str` 的文本 dunder 帧：返回值必须是 `str`。
+    text_label: Option<crate::frame::TextProtocol>,
 }
 
 impl<'a> FrameSlot<'a> {
@@ -2681,6 +2686,7 @@ impl<'a> FrameSlot<'a> {
             resume_op: false,
             override_result: None,
             next_default: None,
+            text_label: None,
         })
     }
 
@@ -3127,6 +3133,7 @@ fn execute_stack<'a>(
                 let resume_op = child.resume_op;
                 let override_result = child.override_result.take();
                 let next_default = child.next_default.take();
+                let text_label = child.text_label.take();
                 child.finish_delegate(instance, true);
                 drop(child);
                 let parent = stack.last_mut().expect("父帧存在");
@@ -3165,6 +3172,39 @@ fn execute_stack<'a>(
                         unsafe { instance.release_object(overridden.as_ptr()) };
                         return Err(error.into());
                     }
+                    continue;
+                }
+                // **A-4 P4**：`repr`／`str` 的文本 dunder 帧：返回值必须是 `str`。
+                if let Some(protocol) = text_label {
+                    // SAFETY: raw 是本分支交出的新引用。
+                    let raw_ty = unsafe { raw.as_ref() }.ty();
+                    // 参照：`str` **子类**实例也算合法返回值（`repr()` 原样交回该对象）。
+                    if !instance.is_subtype(raw_ty, instance.singletons().str_type()) {
+                        // SAFETY: 类型名由注册表持有。
+                        let type_name = unsafe { raw_ty.as_ref() }.name();
+                        let label = protocol.label();
+                        let error = instance.raise_builtin_error(
+                            "TypeError",
+                            &format!("{label} returned non-string (type {type_name})"),
+                        );
+                        // SAFETY: `raw` 归本分支归还。
+                        unsafe { instance.release_object(raw.as_ptr()) };
+                        match error {
+                            ExecError::Raised { exception } => {
+                                match dispatch_into_frame(instance, parent, exception) {
+                                    Ok(()) => continue,
+                                    Err(ExecError::Raised { exception }) => {
+                                        pending_raise = Some(exception);
+                                        continue;
+                                    }
+                                    Err(other) => return Err(other),
+                                }
+                            }
+                            other => return Err(other),
+                        }
+                    }
+                    // 接管语义：`Frame::push` 接手这份新引用。
+                    parent.frame.get().push(raw)?;
                     continue;
                 }
                 // **A-4 P3c**：生成器委托帧的完成语义（`yield from`／`FOR_ITER`／`next`）。
@@ -3287,6 +3327,7 @@ fn execute_stack<'a>(
                 frame: child_frame,
                 result_override,
                 next_default,
+                text_label,
             }) => {
                 // SAFETY: `call_callable` 用 `mem::forget` **转移**了这份引用（新引用契约）。
                 // SAFETY: `child_frame` 是 `call_callable` 用 `mem::forget` 转移过来的**新引用**。
@@ -3307,6 +3348,7 @@ fn execute_stack<'a>(
                 };
                 slot.override_result = result_override;
                 slot.next_default = next_default;
+                slot.text_label = text_label;
                 stack.push(slot);
                 continue;
             }

@@ -106,6 +106,28 @@ pub enum CallCompletion {
     /// **A-4 P3**：`next(obj)`／`next(obj, default)` 的用户 `__next__`：正常返回值即结果；
     /// 子帧抛 `StopIteration` 且带 `default` 时由驱动吞掉异常并压 `default`。
     NextDefault(NonNull<Header>),
+    /// **A-4 P4**：`repr(obj)`／`str(obj)` 的用户文本 dunder：子帧返回值必须是 `str`
+    /// （否则驱动报 `TypeError: <label> returned non-string (type …)`），并作为 CALL 结果。
+    Text(TextProtocol),
+}
+
+/// **A-4 P4**：文本 dunder 的协议标签（`repr` 用 `__repr__`、`str` 用 `__str__`）。
+///
+/// 用 1 字节枚举而不是 `&'static str`：`CallCompletion` 的尺寸保持不涨（Frame 是热对象，
+/// P4 首版用 `&'static str` 使枚举 24B／Frame 变大，实测 `attribute_write` bench 回退 ~10%）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextProtocol {
+    Repr,
+    Str,
+}
+
+impl TextProtocol {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Repr => "__repr__",
+            Self::Str => "__str__",
+        }
+    }
 }
 
 py_object! {
@@ -233,7 +255,7 @@ impl Frame {
                     // SAFETY: 这份由本帧持有。
                     unsafe { instance.release_object(value.as_ptr()) };
                 }
-                CallCompletion::Result => {}
+                CallCompletion::Result | CallCompletion::Text(_) => {}
             }
         }
     }
@@ -770,7 +792,7 @@ impl Frame {
                     // SAFETY: 这份由完成模式持有。
                     unsafe { instance.release_object(value.as_ptr()) };
                 }
-                CallCompletion::Result => {}
+                CallCompletion::Result | CallCompletion::Text(_) => {}
             }
         }
     }
@@ -1072,7 +1094,7 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
                 // SAFETY: 这份由本帧持有。
                 unsafe { instance.release_object(value.as_ptr()) };
             }
-            CallCompletion::Result => {}
+            CallCompletion::Result | CallCompletion::Text(_) => {}
         }
     }
 }
