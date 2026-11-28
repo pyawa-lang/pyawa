@@ -20,11 +20,12 @@
 - **已采用（round 300／A-4 P3）**：**用户迭代器协议接入挂起内核**（`GET_ITER`／`FOR_ITER`／`next(obj[, default])` 的用户 `__iter__`／`__next__`；`StopIteration` 作耗尽捕获；用户 `__next__` ABI 64 下 200／900 层成功）＋ **A-3 并入**：`map`／`filter` 链用堆上显式 worklist（900 层不再逐层原生递归）；顺带修 `next(缺 __next__)` 的双重释放。余项：生成器作迭代器仍嵌套（P3c）；zip/islice 等其他链仍原生递归（见 round 300 §4）
 - **已采用（round 301／A-4 P3c）**：**生成器作为迭代器接入挂起内核**（`for x in gen`／`next(gen)` 的生成器帧作委托帧压进同一 `execute_stack`：`DelegateMode::ForIter`／`Next`；running 守卫、`enter_call` 深度记账、`StopIteration.value`／默认值、PEP479 既有口径；ABI 64 下 200／900 层成功、1200 可捕获；A-2a／A-2b 不回归）
 - **已采用（round 302／A-4 P4）**：**`repr`/`str` 用户回调接入挂起内核**（`repr(obj)`／`str(obj)` 的脚本 `__repr__`／`__str__`，含 `str` 回退；返回值必须为 str（含子类），非 str 按参照 TypeError；递归链 ABI 64 下 200／900 层成功；A-1 worklist 不动，list/dict 套深链用户对象 repr 的内部 recur 已挂起）
+- **已采用（round 303／A-4 P3b）**：**`zip`／`islice` 并入迭代器链 worklist**（`ChainTask` 多输入任务槽＋islice 位置回写；ABI 64 下 200／900 层成功、1200 可捕获；`itertools.islice` 负值/非正 step 按参照报错；`zip` 惰性/最短耗尽、`islice` 惰性语义对拍通过。`enumerate` 仍是既有急求值偏差；`zip_longest`/`chain` 等其余链仍原生递归）
 - **仅报告不采用**：JSPI／asyncio-on-wasm（`docs/rounds/spikes/`）
 - **架构决定（2026-11-21）**：ADR-005 accepted；长期目标＝L2 宿主拥有事件循环，
   L1 event 域为底座，L3 不承诺；详见 `docs/DESIGN-event-source.md`、`PLAN §12.27`。
 - **下一步（按序）**：
-  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、D ✓（round 294）、A-2b ✓（round 296）、**A-4 P0 ✓（round 297，挂起内核＋compare 试点）**、**A-4 P1 ✓（round 298，六种 rich compare 全族）**、**A-4 P2 ✓（round 299，实例化＋`__call__`）**、**A-4 P3 ✓（round 300，迭代＋A-3 map/filter worklist）**；**A-4 P3c ✓（round 301，生成器作迭代器）**、**A-4 P4 ✓（round 302，repr/str 用户回调）**；余项 **P4b（A-1 worklist 元素 dunder 续点）／P3b（zip、islice 等其余迭代器链 worklist）**，随后 **P5（有状态内建）**；
+  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、D ✓（round 294）、A-2b ✓（round 296）、**A-4 P0 ✓（round 297，挂起内核＋compare 试点）**、**A-4 P1 ✓（round 298，六种 rich compare 全族）**、**A-4 P2 ✓（round 299，实例化＋`__call__`）**、**A-4 P3 ✓（round 300，迭代＋A-3 map/filter worklist）**；**A-4 P3c ✓（round 301，生成器作迭代器）**、**A-4 P4 ✓（round 302，repr/str 用户回调）**；**A-4 P3b ✓（round 303，zip/islice worklist）**；余项 **P4b（A-1 worklist 元素 dunder 续点）**、**其余未覆盖专用链（zip_longest／chain／takewhile…）**，随后 **P5（有状态内建）**；
   1. S1 规格 ✓ 草案：`SPEC-capabilities.md` §9.10（`CP-40`…`CP-46`）＋`SPEC-c-abi.md`
      §15.6（`AB-82`…`AB-87`）；host awaitable 不在 S1（`AB-86`）；
   2. S1.1 规格 ✓ 草案：host awaitable 对象协议（`AB-88`…`AB-91`）；
