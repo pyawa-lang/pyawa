@@ -80,6 +80,11 @@ pub struct Suspension {
     pub memo: Vec<NonNull<Header>>,
     /// 重放时已消费的 `memo` 个数（＝下一次要发的用户调用序号）。
     pub cursor: usize,
+    /// **A-4 P3**：子调用抛 `StopIteration` 时**不要**派发进父帧异常表，而是存进
+    /// `pending_exception`、回卷重放（`for`／`next` 的"耗尽"是正常控制流）。
+    pub capture_stop_iteration: bool,
+    /// **A-4 P3**：被捕获的 `StopIteration`（**本状态持有一份引用**；重放时 handler 取走）。
+    pub pending_exception: Option<NonNull<Header>>,
 }
 
 /// **A-4 P2（round 299）**：字节码 `CALL` 的**一次性完成模式**（按帧）。
@@ -98,6 +103,9 @@ pub struct Suspension {
 pub enum CallCompletion {
     Result,
     Override(NonNull<Header>),
+    /// **A-4 P3**：`next(obj)`／`next(obj, default)` 的用户 `__next__`：正常返回值即结果；
+    /// 子帧抛 `StopIteration` 且带 `default` 时由驱动吞掉异常并压 `default`。
+    NextDefault(NonNull<Header>),
 }
 
 py_object! {
@@ -218,10 +226,15 @@ impl Frame {
         // **A-4 P0**：续点的 `memo` 是本帧持有的引用 ⇒ 清帧必须归还；延迟目标只是借用。
         self.finish_suspension(instance);
         self.deferred_target.set(None);
-        // **A-4 P2**：未消费的完成模式（`Override`）也是本帧持有的引用。
-        if let Some(CallCompletion::Override(value)) = self.call_completion.borrow_mut().take() {
-            // SAFETY: 这份由本帧持有。
-            unsafe { instance.release_object(value.as_ptr()) };
+        // **A-4 P2/P3**：未消费的完成模式（`Override`／`NextDefault`）也是本帧持有的引用。
+        if let Some(mode) = self.call_completion.borrow_mut().take() {
+            match mode {
+                CallCompletion::Override(value) | CallCompletion::NextDefault(value) => {
+                    // SAFETY: 这份由本帧持有。
+                    unsafe { instance.release_object(value.as_ptr()) };
+                }
+                CallCompletion::Result => {}
+            }
         }
     }
 
@@ -684,6 +697,8 @@ impl Frame {
             armed: false,
             memo: Vec::new(),
             cursor: 0,
+            capture_stop_iteration: false,
+            pending_exception: None,
         });
     }
 
@@ -710,6 +725,54 @@ impl Frame {
         // SAFETY: `memo` 里那一份由续点持有，这里新增一份交给调用方。
         unsafe { instance.incref_object(value.as_ptr()) };
         Some(value)
+    }
+
+    /// **A-4 P3**：置/清"把子调用的 `StopIteration` 当耗尽捕获"标志。
+    pub(crate) fn set_capture_stop_iteration(&self, capture: bool) {
+        if let Some(state) = self.suspension.borrow_mut().as_mut() {
+            state.capture_stop_iteration = capture;
+        }
+    }
+
+    pub(crate) fn captures_stop_iteration(&self) -> bool {
+        self.suspension
+            .borrow()
+            .as_ref()
+            .is_some_and(|state| state.capture_stop_iteration)
+    }
+
+    /// 驱动捕获子帧的 `StopIteration`（**接手**一份引用），等重放时由 handler 取走。
+    pub(crate) fn store_suspension_exception(&self, instance: &Instance, exception: NonNull<Header>) {
+        if let Some(state) = self.suspension.borrow_mut().as_mut() {
+            if let Some(previous) = state.pending_exception.replace(exception) {
+                // SAFETY: 旧的那份由本状态交出。
+                unsafe { instance.release_object(previous.as_ptr()) };
+            }
+        } else {
+            // SAFETY: 没有续点 ⇒ 归还调用方交来的那份。
+            unsafe { instance.release_object(exception.as_ptr()) };
+        }
+    }
+
+    /// 重放时取走被捕获的异常（所有权交给调用方）。
+    pub(crate) fn take_suspension_exception(&self) -> Option<NonNull<Header>> {
+        self.suspension
+            .borrow_mut()
+            .as_mut()
+            .and_then(|state| state.pending_exception.take())
+    }
+
+    /// **A-4 P3**：清掉未消费的完成模式并归还它持有的引用（`next` 默认值等）。
+    pub(crate) fn clear_call_completion(&self, instance: &Instance) {
+        if let Some(mode) = self.call_completion.borrow_mut().take() {
+            match mode {
+                CallCompletion::Override(value) | CallCompletion::NextDefault(value) => {
+                    // SAFETY: 这份由完成模式持有。
+                    unsafe { instance.release_object(value.as_ptr()) };
+                }
+                CallCompletion::Result => {}
+            }
+        }
     }
 
     /// **重放开始**：调用序列从 #0 重跑 ⇒ `cursor` 归零（`memo` 是"每次重放都会重新消费一遍"
@@ -740,6 +803,10 @@ impl Frame {
         for value in state.memo {
             // SAFETY: 每项都是续点新增的一份引用。
             unsafe { instance.release_object(value.as_ptr()) };
+        }
+        if let Some(exception) = state.pending_exception {
+            // SAFETY: 这份由续点持有。
+            unsafe { instance.release_object(exception.as_ptr()) };
         }
     }
 
@@ -910,10 +977,16 @@ unsafe fn frame_traverse(ptr: *mut Header, visit: &mut dyn FnMut(*mut Header)) {
         for value in &state.memo {
             visit(value.as_ptr());
         }
+        if let Some(exception) = state.pending_exception {
+            visit(exception.as_ptr());
+        }
     }
-    // **A-4 P2**：未消费的 `CallCompletion::Override` 也是本帧持有的引用。
-    if let Some(CallCompletion::Override(value)) = frame.call_completion.borrow().as_ref() {
-        visit(value.as_ptr());
+    // **A-4 P2/P3**：未消费的完成模式（`Override`／`NextDefault`）也是本帧持有的引用。
+    match frame.call_completion.borrow().as_ref() {
+        Some(CallCompletion::Override(value)) | Some(CallCompletion::NextDefault(value)) => {
+            visit(value.as_ptr())
+        }
+        _ => {}
     }
 }
 
@@ -992,10 +1065,15 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
     // **A-4 P0**：续点 `memo` 的引用要归还；延迟目标只是借用。
     frame.finish_suspension(instance);
     frame.deferred_target.set(None);
-    // **A-4 P2**：未消费的完成模式（`Override`）也要归还。
-    if let Some(CallCompletion::Override(value)) = frame.call_completion.borrow_mut().take() {
-        // SAFETY: 这份由本帧持有。
-        unsafe { instance.release_object(value.as_ptr()) };
+    // **A-4 P2/P3**：未消费的完成模式（`Override`／`NextDefault`）也要归还。
+    if let Some(mode) = frame.call_completion.borrow_mut().take() {
+        match mode {
+            CallCompletion::Override(value) | CallCompletion::NextDefault(value) => {
+                // SAFETY: 这份由本帧持有。
+                unsafe { instance.release_object(value.as_ptr()) };
+            }
+            CallCompletion::Result => {}
+        }
     }
 }
 

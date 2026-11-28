@@ -10,6 +10,38 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                 "GET_ITER" => {
                     // 实测：GET_ITER 净 0（弹被迭代对象、压迭代器）；语义全在 `iter_value` 里
                     // （`itertools.islice` 一类走同一处实现 ⇒ 消息与行为不会分叉）
+                    // **A-4 P3**：用户脚本 `__iter__` ⇒ 走挂起内核（操作数留在值栈上、memo 重放）。
+                    if let Ok(iterable) = frame.get().peek() {
+                        if user_iter_is_script(instance, iterable) {
+                            let ip = frame.get().instruction_pointer();
+                            if !frame.get().suspension_matches(opcode_number, ip) {
+                                frame.get().begin_suspension(opcode_number, ip, 1);
+                            }
+                            frame.get().rewind_suspension_cursor();
+                            frame.get().arm_suspension(true);
+                            let outcome = iter_value(instance, iterable);
+                            frame.get().arm_suspension(false);
+                            match outcome {
+                                Ok(iterator) => {
+                                    frame.get().finish_suspension(instance);
+                                    let iterable = frame.get().pop()?;
+                                    if iterator != iterable {
+                                        release(instance, iterable);
+                                    }
+                                    push(instance, frame.get(), iterator)?;
+                                    release(instance, iterator);
+                                }
+                                Err(ExecError::SuspendScriptCall { frame: child }) => {
+                                    return Err(ExecError::SuspendScriptCall { frame: child });
+                                }
+                                Err(error) => {
+                                    frame.get().finish_suspension(instance);
+                                    return Err(error);
+                                }
+                            }
+                            return Ok(Step::Continue);
+                        }
+                    }
                     let iterable = frame.get().pop()?;
                     match iter_value(instance, iterable) {
                         Ok(iterator) => {
@@ -80,6 +112,86 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                         what: "BC-55：这条指令没有跳转目标",
                                     })?;
                             decoder.set_position(target);
+                        }
+                        return Ok(Step::Continue);
+                    }
+                    // **A-4 P3**：用户脚本 `__next__` ⇒ 走挂起内核。子帧的 `StopIteration`
+                    // 由驱动捕获进续点（`capture_stop_iteration`），重放时翻成"耗尽"跳转。
+                    if user_next_is_script(instance, iterator) {
+                        let ip = frame.get().instruction_pointer();
+                        if !frame.get().suspension_matches(opcode_number, ip) {
+                            frame.get().begin_suspension(opcode_number, ip, 0);
+                        }
+                        frame.get().rewind_suspension_cursor();
+                        frame.get().set_capture_stop_iteration(true);
+                        let exhausted = frame.get().take_suspension_exception();
+                        if let Some(exception) = exhausted {
+                            frame.get().finish_suspension(instance);
+                            // SAFETY: 这份由本 handler 取走并归还（已被吞掉的 StopIteration）。
+                            unsafe { instance.release_object(exception.as_ptr()) };
+                            push(instance, frame.get(), instance.singletons().null())?;
+                            let target = instruction.jump_target().ok_or(
+                                ExecError::Unsupported {
+                                    opcode: opcode_number,
+                                    what: "BC-55：这条指令没有跳转目标",
+                                },
+                            )?;
+                            decoder.set_position(target);
+                            return Ok(Step::Continue);
+                        }
+                        frame.get().arm_suspension(true);
+                        let outcome = (|| -> Result<Option<NonNull<Header>>, ExecError> {
+                            let method = crate::executor::attribute::attribute_optional(
+                                instance, iterator, "__next__",
+                            )?
+                            .ok_or(ExecError::Unsupported {
+                                opcode: opcode_number,
+                                what: "用户迭代器缺少 __next__",
+                            })?;
+                            let result =
+                                crate::executor::call::call_value(instance, method, &[], &[]);
+                            release(instance, method);
+                            match result {
+                                Ok(value) => Ok(Some(value)),
+                                Err(ExecError::Raised { exception }) => {
+                                    let raised = unsafe { exception.get().as_ref() }.ty();
+                                    let stop = instance
+                                        .hot_type(HotId::StopIteration)
+                                        .expect("StopIteration 已登记");
+                                    if instance.is_subtype(raised, stop) {
+                                        exception.discard();
+                                        Ok(None)
+                                    } else {
+                                        Err(ExecError::Raised { exception })
+                                    }
+                                }
+                                Err(other) => Err(other),
+                            }
+                        })();
+                        frame.get().arm_suspension(false);
+                        match outcome {
+                            Ok(Some(item)) => {
+                                frame.get().finish_suspension(instance);
+                                frame.get().push(item)?;
+                            }
+                            Ok(None) => {
+                                frame.get().finish_suspension(instance);
+                                push(instance, frame.get(), instance.singletons().null())?;
+                                let target = instruction.jump_target().ok_or(
+                                    ExecError::Unsupported {
+                                        opcode: opcode_number,
+                                        what: "BC-55：这条指令没有跳转目标",
+                                    },
+                                )?;
+                                decoder.set_position(target);
+                            }
+                            Err(ExecError::SuspendScriptCall { frame: child }) => {
+                                return Err(ExecError::SuspendScriptCall { frame: child });
+                            }
+                            Err(error) => {
+                                frame.get().finish_suspension(instance);
+                                return Err(error);
+                            }
                         }
                         return Ok(Step::Continue);
                     }

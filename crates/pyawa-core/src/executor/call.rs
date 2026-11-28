@@ -269,9 +269,14 @@ impl<'a> CallCompletionGuard<'a> {
 
 impl Drop for CallCompletionGuard<'_> {
     fn drop(&mut self) {
-        if let Some(FrameCallCompletion::Override(value)) = self.frame.take_call_completion() {
-            // SAFETY: 这份引用由完成模式持有，未被消费 ⇒ 归还。
-            unsafe { self.instance.release_object(value.as_ptr()) };
+        if let Some(mode) = self.frame.take_call_completion() {
+            match mode {
+                FrameCallCompletion::Override(value) | FrameCallCompletion::NextDefault(value) => {
+                    // SAFETY: 这份引用由完成模式持有，未被消费 ⇒ 归还。
+                    unsafe { self.instance.release_object(value.as_ptr()) };
+                }
+                FrameCallCompletion::Result => {}
+            }
         }
     }
 }
@@ -284,6 +289,28 @@ fn outer_call_authorized(instance: &Instance, outer: NonNull<Header>) -> bool {
         let frame = unsafe { &*caller.as_ptr().cast::<Frame>() };
         frame.deferred_target() == Some(outer)
     })
+}
+
+/// **A-4 P3**：当前帧的字节码 CALL 目标是否就是内建 `next`（只有 `next(obj)`／
+/// `next(obj, default)` 这种"外层 CALL 直接命中 next"才把用户 `__next__` 的脚本帧当 CALL 完成）。
+pub(crate) fn outer_call_is_builtin_next(instance: &Instance) -> bool {
+    let Some(caller) = instance.current_frame() else {
+        return false;
+    };
+    // SAFETY: `current_frame` 是正在执行的调用者帧，帧存活。
+    let frame = unsafe { &*caller.as_ptr().cast::<Frame>() };
+    let Some(target) = frame.deferred_target() else {
+        return false;
+    };
+    // SAFETY: target 是 CALL 的存活被调对象。
+    let ty = unsafe { target.as_ref() }.ty();
+    if ty != instance.hot_type(HotId::BuiltinFunctionOrMethod).expect("builtin_fn 已登记") {
+        return false;
+    }
+    // SAFETY: 类型身份刚确认 ⇒ `BuiltinFunctionObject` 载荷。
+    unsafe { &*target.as_ptr().cast::<crate::builtin_objects::BuiltinFunctionObject>() }
+        .name()
+        == "next"
 }
 
 /// **A-4 P2**：调用 `__init__` 并校验"必须返回 `None`"。
@@ -1098,16 +1125,20 @@ pub(crate) fn call_callable(
         // **A-4 P2**：`CALL` 的"内层脚本调用"完成模式（类实例化 `__init__`／实例 `__call__`）。
         // 只由本文件在**内层调用之前**一次性置位；消费后子帧返回值按模式完成 CALL。
         if let Some(mode) = caller.take_call_completion() {
-            let result_override = match mode {
-                FrameCallCompletion::Result => None,
-                FrameCallCompletion::Override(value) => Some(value),
-            };
+            let mut result_override = None;
+            let mut next_default = None;
+            match mode {
+                FrameCallCompletion::Result => {}
+                FrameCallCompletion::Override(value) => result_override = Some(value),
+                FrameCallCompletion::NextDefault(value) => next_default = Some(value),
+            }
             let raw = frame.as_ptr().cast::<Header>();
             // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
             core::mem::forget(frame);
             return Err(ExecError::DeferredScriptCall {
                 frame: raw,
                 result_override,
+                next_default,
             });
         }
         if caller.deferred_target() == Some(callable) {
@@ -1118,6 +1149,7 @@ pub(crate) fn call_callable(
             return Err(ExecError::DeferredScriptCall {
                 frame: raw,
                 result_override: None,
+                next_default: None,
             });
         }
     }
