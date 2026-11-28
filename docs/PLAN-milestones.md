@@ -727,7 +727,7 @@ job。异步/`asyncio` 的定位见 `ADR-002`：它是**可选的 CPython 语义
 | **P0-3 asyncio Windows 默认后端——不采用（仅报告）** | dev 上的 selector/引擎后端实验（导入后钩子）**不进 main** | 报告：`docs/rounds/spikes/2026-11-21-asyncio-windows.md`；依据 `ADR-002` |
 | **P1 wasm 库嵌入档 ✓（2026-11-21 已进 main）** | `wasm32` 构建产物＋JS 宿主（clock/可选 fs stdout）＋E7 库嵌入＋E8 可移植子集；**asyncio-on-wasm 单列为评估** | main `4f9490cc`（E1–E5）＋`a8d6ad8a`（P1）；E2–E7 PASS、子集 10/10；CI wasm job 绿 |
 | **P2 wasm async（asyncio-on-wasm）——仅报告，不采用** | JSPI/Asyncify 探索与 E9 原型 | 报告：`docs/rounds/spikes/2026-11-20-jspi.md`、`2026-11-20-asyncio-wasm.md`；依据 `ADR-002` |
-| **P2 移动端库嵌入档** | `aarch64-linux-android`／`aarch64-apple-ios` 的 `cargo check`＋staticlib/cdylib 产物＋ABI 冒烟 | 构建档绿；运行档另行接入；`DIV` 如实登记 |
+| **P2 移动端库嵌入档 ✓（2026-11-28，round 295；构建档；构建行为 #96／#98，文档 round 295 补回）** | `aarch64-linux-android`（Android NDK）／`aarch64-apple-ios`（Xcode）交叉 `cargo build --lib` ⇒ staticlib `libpyawa_{abi,runtime}.a`（Android 另出 cdylib；iOS 按 Apple 标准**只出 staticlib**）＋ `llvm-nm` ABI 导出符号检查；脚本 `tools/ci/mobile_build.sh`，CI job `移动端构建档`（**只跑 main push／workflow_dispatch**，非必需检查） | **构建档绿**（两平台产物存在＋导出符号齐全；台账 round 295）；**运行档未验证**（无真机／模拟器；ABI 冒烟仅符号级）；移动端能力层（`fs`／`net`／`clock`）与 `Lib/` 导入未验证；**iOS cdylib／运行档如实未接**（Darwin 无 glibc `__errno_location`，见 `RELEASE` 已知限制）；`DIV` 无新增（未运行 ⇒ 无观测行为可登记）；iOS 不签名／不打包 |
 | **P3 平台事实** | `nt.splitroot`／`normpath`、`errno` 表等：能补则补，不能补进 harness 白名单 | portability job 绿 |
 
 **portability 门状态 ✓（2026-11-21 进 main `7d1b0f0e`）**：`tests/portability/` 落地（24 个脚本：语言／异常／`os.path`／文件／
