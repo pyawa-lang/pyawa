@@ -13,6 +13,7 @@ use crate::code::CodeObject;
 use crate::executor::ExecError;
 use crate::executor::ExecOutcome;
 use crate::frame::Frame;
+use crate::frame::CallCompletion as FrameCallCompletion;
 use crate::builtin_objects::FunctionObject;
 use crate::builtin_objects::GeneratorObject;
 use crate::header::Header;
@@ -249,6 +250,86 @@ fn reject_abstract_instantiation(
     Err(raise_builtin(instance, "TypeError", &message))
 }
 
+/// **A-4 P2**：`CALL` 完成模式的 RAII 守卫——未被消费时（内层调用不是脚本帧，例如
+/// `__init__` 是原生槽）把 `Override` 那份引用归还并清位。
+struct CallCompletionGuard<'a> {
+    instance: &'a Instance,
+    frame: &'a Frame,
+}
+
+impl<'a> CallCompletionGuard<'a> {
+    fn install(instance: &'a Instance, mode: FrameCallCompletion) -> Option<Self> {
+        let caller = instance.current_frame()?;
+        // SAFETY: `current_frame` 是正在执行本调用的帧，帧存活；本守卫只在同一调用栈层内使用。
+        let frame = unsafe { &*caller.as_ptr().cast::<Frame>() };
+        frame.set_call_completion(mode);
+        Some(Self { instance, frame })
+    }
+}
+
+impl Drop for CallCompletionGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(FrameCallCompletion::Override(value)) = self.frame.take_call_completion() {
+            // SAFETY: 这份引用由完成模式持有，未被消费 ⇒ 归还。
+            unsafe { self.instance.release_object(value.as_ptr()) };
+        }
+    }
+}
+
+/// **A-4 P2**：当前帧的字节码 CALL 目标是否就是 `outer`（只有这种"外层 CALL 直接命中"
+/// 才允许把内层脚本调用当作 CALL 的完成；嵌套在别的原生调用里的类构造仍走旧递归）。
+fn outer_call_authorized(instance: &Instance, outer: NonNull<Header>) -> bool {
+    instance.current_frame().is_some_and(|caller| {
+        // SAFETY: `current_frame` 是正在执行的调用者帧，帧存活。
+        let frame = unsafe { &*caller.as_ptr().cast::<Frame>() };
+        frame.deferred_target() == Some(outer)
+    })
+}
+
+/// **A-4 P2**：调用 `__init__` 并校验"必须返回 `None`"。
+///
+/// 若外层字节码 CALL 的目标就是这个类，则把本次 `__init__` 的脚本帧交给驱动完成 CALL
+/// （`CallCompletion::Override(created)`：子帧返回后压 `created`，忽略并校验其返回值）；
+/// 否则保持原来的嵌套调用（`D1` 预算照旧）。
+///
+/// **所有权**：`created` 仍归调用方；`Override` 另新增一份引用，未消费时由守卫归还。
+fn call_initializer(
+    instance: &Instance,
+    class: NonNull<crate::TypeObject>,
+    created: NonNull<Header>,
+    initializer: NonNull<Header>,
+    init_args: Vec<NonNull<Header>>,
+    kwargs: Vec<(NonNull<Header>, NonNull<Header>)>,
+    opcode: u8,
+) -> Result<(), ExecError> {
+    // **只有 Python 级 `__init__`（脚本函数）**才做"必须返回 None"校验与挂起完成：
+    // 本层原生 `__init__` 实现是"返回 self"的 Rust 约定（`io`／`csv`／`socket` 等），
+    // 参照的 C 槽返回的是状态码而非对象 ⇒ 不能拿同一句 TypeError 误伤它们（P2 边界）。
+    let script_initializer = instance.type_name(instance.type_of(initializer)) == "function";
+    let _completion = if script_initializer && outer_call_authorized(instance, class.cast::<Header>())
+    {
+        // SAFETY: `created` 是新引用（调用方持有），这里再新增一份交给完成模式。
+        unsafe { instance.incref_object(created.as_ptr()) };
+        CallCompletionGuard::install(instance, FrameCallCompletion::Override(created))
+    } else {
+        None
+    };
+    match call_callable(instance, initializer, None, init_args, kwargs, opcode) {
+        Ok(value) => {
+            if script_initializer && value != instance.singletons().none() {
+                let error = crate::executor::init_return_type_error(instance, value);
+                // SAFETY: `value` 是本函数拥有的新引用。
+                unsafe { instance.release_object(value.as_ptr()) };
+                return Err(error);
+            }
+            // SAFETY: 同上。
+            unsafe { instance.release_object(value.as_ptr()) };
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// **字节码 `CALL` 的入口**（`PLAN §12.22` S2）：在调用 `call_callable` 前把"延迟目标"置为
 /// **本次被调对象**；`call_callable` 若真的到"要跑脚本函数体"那一步，就把准备好的帧交回
 /// [`crate::execute`] 的驱动循环（脚本调用不吃原生栈）。
@@ -337,6 +418,13 @@ pub(crate) fn call_callable(
                 unsafe { instance.incref_object(forwarded.as_ptr()) };
                 call_args.insert(0, forwarded);
             }
+            // **A-4 P2**：外层字节码 CALL 的目标就是这个可调用实例 ⇒ 内层 `__call__` 的脚本帧
+            // 交给驱动；返回值就是 CALL 的结果（`CallCompletion::Result`）。
+            let _completion = if outer_call_authorized(instance, callable) {
+                CallCompletionGuard::install(instance, FrameCallCompletion::Result)
+            } else {
+                None
+            };
             return call_callable(instance, function, Some(this), call_args, kwargs, opcode);
         }
         // **`tp_call` 沿 MRO 继承** ✓（task-7）：上面只查了**精确类型**的 `call` 槽 ✗ ——
@@ -401,6 +489,29 @@ pub(crate) fn call_callable(
             args.insert(0, self_object);
         }
         let class = callable.cast::<TypeObject>();
+        // **A-4 P2：自定义元类 `__call__`**（参照：`C(...)` → `type(C).__call__(C, *args, **kw)`）。
+        // 只在"外层字节码 CALL 直接命中本类"时派发（`outer_call_authorized`）：元类 `__call__`
+        // 里再走 `super().__call__` 的嵌套实例化不会被再次劫走（避免自递归）。
+        if outer_call_authorized(instance, callable) {
+            // SAFETY: callable 是存活对象。
+            let metaclass = unsafe { callable.as_ref() }.ty();
+            let custom_meta_call = instance
+                .type_lookup_owner(metaclass, "__call__")
+                .is_some_and(|(owner, _)| Some(owner) != instance.hot_type(HotId::Type));
+            if custom_meta_call {
+                if let Some(found) = attribute_lookup_swallowing(instance, callable, "__call__") {
+                    let (function, this) = match found {
+                        Attribute::Method { function, this } => (function, this),
+                        Attribute::Value(method) | Attribute::Owned(method) => (method, callable),
+                    };
+                    let _completion = CallCompletionGuard::install(
+                        instance,
+                        FrameCallCompletion::Result,
+                    );
+                    return call_callable(instance, function, Some(this), args, kwargs, opcode);
+                }
+            }
+        }
         // SAFETY: class 由注册表持有。
         let new_slot = unsafe { class.as_ref() }.slots().new;
         // SAFETY: 类型名由注册表持有，存活。
@@ -613,21 +724,20 @@ pub(crate) fn call_callable(
                     // **`__init__` 抛错 ⇒ 本函数持有的 `created` 要还**（`init_args`／`kwargs`
                     // 已转移给 `call_callable`，由它按约归还 ✓；`created` 是构造函数交出的新引用，
                     // 先前 `?` 上抛时漏还 ⇒ 每失败一次漏一个实例）。
-                    let result = match call_callable(
+                    // **A-4 P2**：外层 CALL 直接命中本类时，`__init__` 的脚本帧交给驱动
+                    // （`call_initializer` 内部置完成模式并校验返回值必须为 `None`）。
+                    if let Err(error) = call_initializer(
                         instance,
+                        class,
+                        created,
                         initializer,
-                        None,
                         init_args,
                         kwargs,
                         opcode,
                     ) {
-                        Ok(result) => result,
-                        Err(error) => {
-                            release(instance, created);
-                            return Err(error);
-                        }
-                    };
-                    release(instance, result);
+                        release(instance, created);
+                        return Err(error);
+                    }
                     // 形参所有权（round 98 起默认）：帧已归还实参 ⇒ 不再补这一份（`PYAWA_FRAME_OWN=0` 才补）。
                     if !crate::instance::frame_own_params() {
                         let own_finalizer = instance
@@ -690,22 +800,20 @@ pub(crate) fn call_callable(
             call_args.extend(args.iter().copied());
             // **`__init__` 抛错 ⇒ 本函数持有的 `created` 要还**（同覆写支的口径：`call_args`／
             // `kwargs` 已转移给 `call_callable`，它按约归还；`created` 是槽位交出的新引用）。
-            let result = match call_callable(
+            // **A-4 P2**：外层 CALL 直接命中本类时，`__init__` 的脚本帧交给驱动；
+            // 其余情况照旧嵌套，返回值必须为 `None`（否则参照报 TypeError）。
+            if let Err(error) = call_initializer(
                 instance,
+                class,
+                created,
                 initializer,
-                None,
                 call_args,
                 kwargs,
                 opcode,
             ) {
-                Ok(result) => result,
-                Err(error) => {
-                    release(instance, created);
-                    return Err(error);
-                }
-            };
-            // `__init__` 必须返回 None（`T`／参照实现如此）；返回值丢掉那份引用
-            release(instance, result);
+                release(instance, created);
+                return Err(error);
+            }
             // 形参所有权（round 98 起默认）：帧已归还实参 ⇒ 不再补这一份（`PYAWA_FRAME_OWN=0` 才补）。
             if !crate::instance::frame_own_params() {
                 let own_finalizer = instance
@@ -987,12 +1095,30 @@ pub(crate) fn call_callable(
             core::mem::forget(frame);
             return Err(ExecError::SuspendScriptCall { frame: raw });
         }
+        // **A-4 P2**：`CALL` 的"内层脚本调用"完成模式（类实例化 `__init__`／实例 `__call__`）。
+        // 只由本文件在**内层调用之前**一次性置位；消费后子帧返回值按模式完成 CALL。
+        if let Some(mode) = caller.take_call_completion() {
+            let result_override = match mode {
+                FrameCallCompletion::Result => None,
+                FrameCallCompletion::Override(value) => Some(value),
+            };
+            let raw = frame.as_ptr().cast::<Header>();
+            // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
+            core::mem::forget(frame);
+            return Err(ExecError::DeferredScriptCall {
+                frame: raw,
+                result_override,
+            });
+        }
         if caller.deferred_target() == Some(callable) {
             caller.set_deferred_target(None);
             let raw = frame.as_ptr().cast::<Header>();
             // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
             core::mem::forget(frame);
-            return Err(ExecError::DeferredScriptCall { frame: raw });
+            return Err(ExecError::DeferredScriptCall {
+                frame: raw,
+                result_override: None,
+            });
         }
     }
     static FRAME_DROP_DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

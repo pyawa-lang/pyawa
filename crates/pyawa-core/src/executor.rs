@@ -100,7 +100,13 @@ pub enum ExecError {
     /// 把帧交回 [`execute`] 的驱动循环去压栈（脚本调用因此**不吃原生栈**）。
     ///
     /// **只在 `execute` 里被消费**：其它任何地方看到它都说明代码路径错了（不该被当作机器错误）。
-    DeferredScriptCall { frame: NonNull<Header> },
+    DeferredScriptCall {
+        frame: NonNull<Header>,
+        /// **A-4 P2**：`Some` ⇒ 子帧返回值忽略、CALL 的结果是这个预计算对象（类实例化的实例）；
+        /// `None` ⇒ 子帧返回值就是 CALL 结果（实例 `__call__` 或普通脚本调用/S2）。
+        /// **所有权**：本变体持有它，消费方（`execute_stack`）负责归还。
+        result_override: Option<NonNull<Header>>,
+    },
     /// **A-2a（`yield from` 显式委托）**：字节码 `SEND` 命中的是**生成器** ⇒ 把内层生成器帧
     /// 作为**委托帧**压进同一个 [`execute`] 驱动栈（不再 `resume_generator → execute` 递归，
     /// 深链因此不吃 D1 原生预算）。
@@ -2607,6 +2613,9 @@ struct FrameSlot<'a> {
     /// **A-4 P0**：`true` ⇒ 本槽是某条 opcode 的**挂起子调用帧**（返回值要进父帧续点 `memo`，
     /// 不能像 S2 那样直接压父帧值栈）。
     resume_op: bool,
+    /// **A-4 P2**：`Some` ⇒ 本槽是"类实例化 `__init__`"的完成帧：子帧返回值必须是 `None`，
+    /// CALL 的结果是这个已建好的实例（本槽持有它那一份引用）。
+    override_result: Option<NonNull<Header>>,
 }
 
 impl<'a> FrameSlot<'a> {
@@ -2638,6 +2647,7 @@ impl<'a> FrameSlot<'a> {
             call_offset: 0,
             delegate: None,
             resume_op: false,
+            override_result: None,
         })
     }
 
@@ -2883,6 +2893,45 @@ pub fn execute<'a>(
 /// `call_callable` 把**准备完毕的帧**以 [`ExecError::DeferredScriptCall`] 交回，这里压栈继续
 /// 跑；`RETURN` 时弹帧、把返回值压回父帧值栈；异常时逐帧弹、在**调用者的 `CALL` 偏移**上走
 /// 它自己的异常表（与递归版的 `Err(Raised)` 上抛逐层同义，含逐帧 `traceback` 补链）。
+/// **A-4 P2**：`__init__` 返回非 `None` 的参照报错
+/// （`TypeError: __init__() should return None, not '<类型>'`）。
+pub(crate) fn init_return_type_error(
+    instance: &Instance,
+    value: NonNull<Header>,
+) -> ExecError {
+    let name = instance.type_name(instance.type_of(value)).to_owned();
+    instance.raise_builtin_error(
+        "TypeError",
+        &format!("__init__() should return None, not '{name}'"),
+    )
+}
+
+/// **把异常派发进某一帧自己的异常表**（`pending_raise` 路径与 A-4 P2 的
+/// `__init__` 返回非 `None` 路径共用；都按该帧最近一条指令的偏移 `call_offset`）。
+fn dispatch_into_frame(
+    instance: &Instance,
+    slot: &mut FrameSlot<'_>,
+    exception: crate::raise_guard::RaiseRef,
+) -> Result<(), ExecError> {
+    let code_header = slot
+        .frame
+        .get()
+        .code()
+        .expect("BC-42：帧必须持有 code object");
+    // SAFETY: 帧持有 code object 的引用，帧在本槽存活期间有效。
+    let code: &CodeObject = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
+    let offset = slot.call_offset;
+    runtime::attach_traceback(instance, exception.get());
+    dispatch_raise(
+        instance,
+        slot.frame.get(),
+        code.exceptiontable(),
+        offset * 2,
+        exception,
+        &mut slot.decoder,
+    )
+}
+
 fn execute_stack<'a>(
     instance: &'a Instance,
     frame: &Owned<'a, Frame>,
@@ -2903,6 +2952,11 @@ fn execute_stack<'a>(
             // **A-2a**：异常逃出委托帧 ⇒ 生成器作废（置 finished／清 running／还引用）。
             child.finish_delegate(instance, true);
             let resume_op = child.resume_op;
+            if let Some(overridden) = child.override_result.take() {
+                // **A-4 P2**：实例化 `__init__` 失败 ⇒ 预建实例的那份引用归还。
+                // SAFETY: 这份由本槽持有。
+                unsafe { instance.release_object(overridden.as_ptr()) };
+            }
             drop(child);
             if stack.is_empty() {
                 // 底帧没接住 ⇒ 交回 `call_callable`（它会按"调用者上下文"补链并上抛）。
@@ -2924,20 +2978,7 @@ fn execute_stack<'a>(
                 }
             }
             let parent = stack.last_mut().expect("上一行已判空");
-            let parent_code_header = parent.frame.get().code().expect("BC-42：帧必须持有 code object");
-            // SAFETY: 父帧持有 code object 的引用，帧在本槽存活期间有效。
-            let parent_code: &CodeObject =
-                unsafe { &*parent_code_header.as_ptr().cast::<CodeObject>() };
-            let offset = parent.call_offset;
-            runtime::attach_traceback(instance, exception.get());
-            match dispatch_raise(
-                instance,
-                parent.frame.get(),
-                parent_code.exceptiontable(),
-                offset * 2,
-                exception,
-                &mut parent.decoder,
-            ) {
+            match dispatch_into_frame(instance, parent, exception) {
                 Ok(()) => continue,
                 Err(ExecError::Raised { exception }) => {
                     pending_raise = Some(exception);
@@ -2966,9 +3007,47 @@ fn execute_stack<'a>(
                     .as_ref()
                     .map(|delegate| delegate.return_target);
                 let resume_op = child.resume_op;
+                let override_result = child.override_result.take();
                 child.finish_delegate(instance, true);
                 drop(child);
                 let parent = stack.last_mut().expect("父帧存在");
+                if let Some(overridden) = override_result {
+                    // **A-4 P2**：`__init__` 的完成帧。返回值必须是 `None`（参照：
+                    // `TypeError: __init__() should return None, not '<类型>'`），CALL 的结果是
+                    // 预先建好的实例（`overridden`）。
+                    let none = instance.singletons().none();
+                    if raw != none {
+                        let error = init_return_type_error(instance, raw);
+                        // SAFETY: `raw` 是本分支交出的新引用；`overridden` 由本槽持有。
+                        unsafe {
+                            instance.release_object(raw.as_ptr());
+                            instance.release_object(overridden.as_ptr());
+                        }
+                        match error {
+                            ExecError::Raised { exception } => {
+                                // 子帧已经弹出 ⇒ 直接把异常派发进父帧自己的异常表
+                                // （与 `pending_raise` 同一口径；不能再按"栈顶帧刚抛出"处理）。
+                                match dispatch_into_frame(instance, parent, exception) {
+                                    Ok(()) => continue,
+                                    Err(ExecError::Raised { exception }) => {
+                                        pending_raise = Some(exception);
+                                        continue;
+                                    }
+                                    Err(other) => return Err(other),
+                                }
+                            }
+                            other => return Err(other),
+                        }
+                    }
+                    // SAFETY: 子帧返回值 `None` 的那份引用归本驱动归还。
+                    unsafe { instance.release_object(raw.as_ptr()) };
+                    if let Err(error) = parent.frame.get().push(overridden) {
+                        // SAFETY: push 失败 ⇒ 这份仍归本驱动归还。
+                        unsafe { instance.release_object(overridden.as_ptr()) };
+                        return Err(error.into());
+                    }
+                    continue;
+                }
                 if resume_op {
                     // **A-4 P0**：挂起 opcode 的子调用返回 ⇒ 结果进父帧续点的 `memo`，
                     // decoder 回卷到挂起指令重放（父帧操作数仍在值栈上）。
@@ -3014,17 +3093,34 @@ fn execute_stack<'a>(
                 instance.leave_call();
                 // 让出只是挂起：清 running、保留生成器（不标 finished）。
                 child.finish_delegate(instance, false);
+                if let Some(overridden) = child.override_result.take() {
+                    // SAFETY: 这份由本槽持有；完成帧不该让出，走到这里只做归还。
+                    unsafe { instance.release_object(overridden.as_ptr()) };
+                }
                 drop(child);
                 let parent = stack.last_mut().expect("父帧存在");
                 // 接管语义：raw 是新引用，父帧下一条 `YIELD_VALUE` 会把它弹出去。
                 parent.frame.get().push(raw)?;
                 continue;
             }
-            Err(ExecError::DeferredScriptCall { frame: child_frame }) => {
+            Err(ExecError::DeferredScriptCall {
+                frame: child_frame,
+                result_override,
+            }) => {
                 // SAFETY: `call_callable` 用 `mem::forget` **转移**了这份引用（新引用契约）。
                 // SAFETY: `child_frame` 是 `call_callable` 用 `mem::forget` 转移过来的**新引用**。
                 let child: Owned<'a, Frame> = Owned::new(child_frame.cast::<Frame>(), instance);
-                let slot = FrameSlot::new(instance, child)?;
+                let mut slot = match FrameSlot::new(instance, child) {
+                    Ok(slot) => slot,
+                    Err(error) => {
+                        if let Some(value) = result_override {
+                            // SAFETY: 这份由本变体持有，建槽失败要归还。
+                            unsafe { instance.release_object(value.as_ptr()) };
+                        }
+                        return Err(error);
+                    }
+                };
+                slot.override_result = result_override;
                 stack.push(slot);
                 continue;
             }
@@ -3078,6 +3174,10 @@ fn execute_stack<'a>(
                     instance.leave_call();
                     child.finish_delegate(instance, true);
                     let resume_op = child.resume_op;
+                    if let Some(overridden) = child.override_result.take() {
+                        // SAFETY: 机器错误终止 ⇒ 预建实例那份引用归还。
+                        unsafe { instance.release_object(overridden.as_ptr()) };
+                    }
                     drop(child);
                     if resume_op {
                         // **A-4 P0**：机器错误终止时父帧续点也要释放 `memo` 引用。
