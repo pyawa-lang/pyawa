@@ -51,6 +51,37 @@ pub struct ResumePoint {
 }
 
 
+/// **A-4 P0（round 297）**：挂起内核的**每帧续点**（一条 opcode 最多一个）。
+///
+/// 语义：某条 opcode 需要调用用户 Python 代码时，不嵌套 `execute`，而是：
+///   1. handler 先 `begin_suspension(opcode, ip, operand_slots)` 登记续点，并在真正可能回调
+///      用户代码的区间 `arm_suspension(true)`；
+///   2. `call_callable` 走到"要跑脚本函数体"那一步时，发现当前帧 armed：
+///      - 若 `memo` 里还有上次已完成的调用结果 ⇒ **消费一个**（返回它，不再执行）；
+///      - 否则把准备好的帧以 [`crate::executor::ExecError::SuspendScriptCall`] 交回驱动，
+///        父帧保持挂起（操作数**留在值栈上**，handler 用 peek 而不是 pop）；
+///   3. 驱动压入子帧；子帧返回 ⇒ 结果追加进 `memo`、**把 decoder 回卷到 `ip`** 重放该指令；
+///      子帧抛异常 ⇒ 驱动先按 `operand_slots` 弹掉操作数、清续点，再按正常异常表派发；
+///   4. handler 重放时重新 arm，逐个消费 `memo`（调用序列在给定结果下是确定的 ⇒ 透明重放），
+///      结束时 `finish_suspension` 清掉续点并释放 `memo` 引用。
+///
+/// **为什么放 Frame**：GC 根沿 `current_frame`／`f_back` 链走（`instance/gc.rs`），`memo` 里的
+/// 引用必须进 `frame_traverse`；不要放 operand 对象（别名/布局/ABI 问题）或值栈幽灵槽。
+pub struct Suspension {
+    /// 挂起的 opcode 编号（重放时校验，防串到别的指令）。
+    pub opcode: u8,
+    /// 该指令的码元偏移（子帧返回后把 decoder 回卷到这里重放）。
+    pub instruction_pointer: usize,
+    /// 指令从值栈取走的格数（异常回退时驱动负责弹掉，模拟"旧路径先 pop 再调"的栈形状）。
+    pub operand_slots: u8,
+    /// 是否允许 `call_callable` 把**脚本调用**交回驱动（只在可能回调用户代码的区间置位）。
+    pub armed: bool,
+    /// 已完成的子调用返回值（**本状态持有引用**；重放时按调用序号消费）。
+    pub memo: Vec<NonNull<Header>>,
+    /// 重放时已消费的 `memo` 个数（＝下一次要发的用户调用序号）。
+    pub cursor: usize,
+}
+
 py_object! {
     /// **BC-42** 要求的最小字段集。
     pub struct Frame {
@@ -112,6 +143,11 @@ py_object! {
             /// **A-2b**：挂起于 `yield from` 时，该 `SEND` 的前向目标（`END_SEND` 的码元位置）。
             /// `throw`／`close` 链路由在"内层返回"把父帧送到 `END_SEND` 时用它。
             yield_from_return_target: Cell<usize>,
+            /// **A-4 P0**：挂起内核续点（`None` ⇒ 本帧没有挂起的 opcode）。
+            suspension: RefCell<Option<Suspension>>,
+            /// **S2（P0 起按帧）**：本帧"下一次字节码 CALL"的延迟目标（**借用**指针；
+            /// `call_from_bytecode` 在调用前置位、返回前清空；只在一步之内有效）。
+            deferred_target: Cell<Option<NonNull<Header>>>,
         }
     }
 }
@@ -158,6 +194,9 @@ impl Frame {
         // **A-2b**：委托链状态只在挂起态有意义；清帧时归零（无引用可还，纯卫生）。
         self.suspended_yield_from.set(false);
         self.yield_from_return_target.set(0);
+        // **A-4 P0**：续点的 `memo` 是本帧持有的引用 ⇒ 清帧必须归还；延迟目标只是借用。
+        self.finish_suspension(instance);
+        self.deferred_target.set(None);
     }
 
     /// **把值栈截到 `depth`**（第 164 轮）——异常处理块入口必须弹到 `co_exceptiontable` 记的深度 ✓
@@ -242,6 +281,8 @@ impl Frame {
             generator: RefCell::new(None),
             suspended_yield_from: Cell::new(false),
             yield_from_return_target: Cell::new(0),
+            suspension: RefCell::new(None),
+            deferred_target: Cell::new(None),
         }
     }
 
@@ -590,6 +631,115 @@ impl Frame {
         self.yield_from_return_target.set(target);
     }
 
+    // ------------------------------------------------------------------ //
+    // **A-4 P0**：挂起内核（每帧续点）
+    // ------------------------------------------------------------------ //
+
+    /// 续点是否属于**同一条指令**（重放判定）。
+    pub(crate) fn suspension_matches(&self, opcode: u8, instruction_pointer: usize) -> bool {
+        self.suspension.borrow().as_ref().is_some_and(|state| {
+            state.opcode == opcode && state.instruction_pointer == instruction_pointer
+        })
+    }
+
+    /// 登记续点（同一条指令重放时保留已有 `memo`／`cursor`）。
+    pub(crate) fn begin_suspension(&self, opcode: u8, instruction_pointer: usize, operand_slots: u8) {
+        let mut slot = self.suspension.borrow_mut();
+        if slot.as_ref().is_some_and(|state| {
+            state.opcode == opcode && state.instruction_pointer == instruction_pointer
+        }) {
+            return;
+        }
+        *slot = Some(Suspension {
+            opcode,
+            instruction_pointer,
+            operand_slots,
+            armed: false,
+            memo: Vec::new(),
+            cursor: 0,
+        });
+    }
+
+    /// 允许／禁止把脚本调用交回驱动（只在可能回调用户代码的区间置位）。
+    pub(crate) fn arm_suspension(&self, armed: bool) {
+        if let Some(state) = self.suspension.borrow_mut().as_mut() {
+            state.armed = armed;
+        }
+    }
+
+    pub(crate) fn suspension_armed(&self) -> bool {
+        self.suspension
+            .borrow()
+            .as_ref()
+            .is_some_and(|state| state.armed)
+    }
+
+    /// 重放时消费一个已完成的子调用结果（**返回新引用**；`memo` 自己那份仍留到 finish）。
+    pub(crate) fn suspension_memo_hit(&self, instance: &Instance) -> Option<NonNull<Header>> {
+        let mut slot = self.suspension.borrow_mut();
+        let state = slot.as_mut()?;
+        let value = *state.memo.get(state.cursor)?;
+        state.cursor += 1;
+        // SAFETY: `memo` 里那一份由续点持有，这里新增一份交给调用方。
+        unsafe { instance.incref_object(value.as_ptr()) };
+        Some(value)
+    }
+
+    /// **重放开始**：调用序列从 #0 重跑 ⇒ `cursor` 归零（`memo` 是"每次重放都会重新消费一遍"
+    /// 的结果日志，不是一次性队列）。
+    pub(crate) fn rewind_suspension_cursor(&self) {
+        if let Some(state) = self.suspension.borrow_mut().as_mut() {
+            state.cursor = 0;
+        }
+    }
+
+    /// 子帧返回：把返回值（**新引用**）追加进 `memo`；没有续点时归还并返回 false。
+    pub(crate) fn push_suspension_result(&self, instance: &Instance, value: NonNull<Header>) -> bool {
+        let mut slot = self.suspension.borrow_mut();
+        let Some(state) = slot.as_mut() else {
+            // SAFETY: 调用方交来的是新引用，本函数没有接手。
+            unsafe { instance.release_object(value.as_ptr()) };
+            return false;
+        };
+        state.memo.push(value);
+        true
+    }
+
+    /// 正常完成：清续点并释放 `memo` 持有的全部引用。
+    pub(crate) fn finish_suspension(&self, instance: &Instance) {
+        let Some(state) = self.suspension.borrow_mut().take() else {
+            return;
+        };
+        for value in state.memo {
+            // SAFETY: 每项都是续点新增的一份引用。
+            unsafe { instance.release_object(value.as_ptr()) };
+        }
+    }
+
+    /// **异常回退**：清续点、释放 `memo`，返回调用方需要从值栈弹掉的格数
+    /// （模拟旧路径"先 pop 操作数再调用"的栈形状，供异常表按原 depth 派发）。
+    pub(crate) fn cancel_suspension_for_raise(&self, instance: &Instance) -> u8 {
+        let Some(state) = self.suspension.borrow_mut().take() else {
+            return 0;
+        };
+        let operands = state.operand_slots;
+        for value in state.memo {
+            // SAFETY: 每项都是续点新增的一份引用。
+            unsafe { instance.release_object(value.as_ptr()) };
+        }
+        operands
+    }
+
+    /// **S2（按帧）**：本帧下一次字节码 CALL 的延迟目标（借用）。
+    pub(crate) fn deferred_target(&self) -> Option<NonNull<Header>> {
+        self.deferred_target.get()
+    }
+
+    /// 设置延迟目标（`call_from_bytecode` 用；只持有借用指针，不增删引用）。
+    pub(crate) fn set_deferred_target(&self, target: Option<NonNull<Header>>) {
+        self.deferred_target.set(target);
+    }
+
     /// **BC-47**：挂起——把值栈**整体搬进**恢复点，并记下指令指针与异常表游标。
     /// 值栈项的所有权不变（只是换了存放位置），因此不会重复计数。
     pub fn suspend(&self) -> Result<(), FrameError> {
@@ -718,6 +868,12 @@ unsafe fn frame_traverse(ptr: *mut Header, visit: &mut dyn FnMut(*mut Header)) {
             visit(value.as_ptr());
         }
     }
+    // **A-4 P0**：挂起续点的 `memo` 是本帧持有的引用 ⇒ 必须是 GC root。
+    if let Some(state) = frame.suspension.borrow().as_ref() {
+        for value in &state.memo {
+            visit(value.as_ptr());
+        }
+    }
 }
 
 /// `BC-46`／`OM-20` ②：交出并释放帧持有的全部引用（`OM-21`：逐个释放，不递归）。
@@ -792,6 +948,9 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
     // **A-2b**：委托链状态只在挂起态有意义；清帧时归零（无引用可还，纯卫生）。
     frame.suspended_yield_from.set(false);
     frame.yield_from_return_target.set(0);
+    // **A-4 P0**：续点 `memo` 的引用要归还；延迟目标只是借用。
+    frame.finish_suspension(instance);
+    frame.deferred_target.set(None);
 }
 
 /// **当前码元指针 → 所在指令的首选行号**（位置表首项 ✓）。

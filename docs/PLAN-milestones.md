@@ -670,7 +670,15 @@ throw／close 也不炸（超 `recursion_limit` 才可捕获 `RecursionError`）
 已知/新差异 **0**、Lib yield-from 探针（contextlib／email.iterators／enum／ChainMap）0 diff。
 **边界（改前既有，不在本轮）**：未启动生成器上 throw 的状态、非生成器子迭代器的 throw／close
 转发（两者参照分别为"作废生成器"与"调子对象 throw／close 属性"，本层仍按改前行为）。
-**A-4 仍未做**；`coroutine`／`await` 的 SEND 仍原生递归（状态标记显式排除 0x80／0x100／0x200 帧）。
+**round 297（A-4 P0：挂起内核＋`COMPARE_OP` 用户 `__eq__` 试点）**：按 A-4a spike 的「逐族显式
+状态机」路线落第一块地基——`Frame` 增挂起续点（opcode／ip／操作数格数／`memo`／`cursor`，进 GC roots
+与帧清理），用户调用经 `ExecError::SuspendScriptCall` 交回同一 `execute_stack` 驱动（子帧返回 ⇒
+结果进父帧 `memo`、decoder 回卷重放；异常 ⇒ 清续点＋按旧路径栈形状派发）；S2 的
+`deferred_call_target` 由实例级单 Cell 迁到**按帧**。试点只覆盖 `COMPARE_OP` 的用户×用户 rich
+compare（内建/混合/host 仍走旧路径）：ABI 默认原生预算 **64** 下 200／900 层 `__eq__` 链成功、
+1200 层可捕获 `RecursionError`，语义/调用次数/反射/异常 traceback/refcount 与 python3 3.14.4 对拍一致。
+**P1–P5（比较全族／实例化／迭代／repr／有状态内建）待做**；`coroutine`／`await` 的 SEND 仍原生递归
+（状态标记显式排除 0x80／0x100／0x200 帧）。
 
 ### 12.23 Windows 原生 CLI：**已落地（2026-11-17，选项 A）**
 

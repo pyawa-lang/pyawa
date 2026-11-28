@@ -78,7 +78,6 @@ impl Instance {
             gc_head: Cell::new(ptr::null_mut()),
             gc_count: Cell::new(0),
             call_depth: Cell::new(0),
-            deferred_call_target: Cell::new(None),
             native_execute_depth: Cell::new(0),
             // **原生递归预算（`D1`，round 289）**：默认 `MAX_NATIVE_DEPTH=64`；宿主可用
             // `PYAWA_NATIVE_DEPTH` 声明自己的栈预算（CLI 512 MiB 线程／对拍 64 MiB 线程声明 1000）。

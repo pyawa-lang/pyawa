@@ -113,6 +113,15 @@ pub enum ExecError {
         sent: NonNull<Header>,
         return_target: usize,
     },
+    /// **A-4 P0（round 297）· 挂起内核**：某条 opcode 在 `frame.suspension` 授权区间内需要调用
+    /// **用户 Python 函数** ⇒ `call_callable` 已把帧**准备完毕**（参数绑定／`f_back`／`enter_call`
+    /// 都记过）却没跑函数体；这个错误把帧交回 [`execute_stack`] 压栈。
+    ///
+    /// 与 [`ExecError::DeferredScriptCall`]（S2 字节码 CALL）的区别：后者是"CALL 指令整体完成"，
+    /// 返回值直接进父帧值栈；本变体是**父帧 opcode 挂起**，子帧返回值要进父帧续点的 `memo`
+    /// 并把 decoder 回卷到挂起指令重放（见 [`crate::frame::Suspension`]）。
+    /// **只在 `execute_stack` 里被消费**（不该被当作机器错误）。
+    SuspendScriptCall { frame: NonNull<Header> },
 }
 
 impl From<DecodeError> for ExecError {
@@ -2595,6 +2604,9 @@ struct FrameSlot<'a> {
     call_offset: usize,
     /// **A-2a**：`Some` ⇒ 本槽是 `SEND` 内联的**生成器委托帧**（不是脚本调用帧）。
     delegate: Option<DelegateSlot>,
+    /// **A-4 P0**：`true` ⇒ 本槽是某条 opcode 的**挂起子调用帧**（返回值要进父帧续点 `memo`，
+    /// 不能像 S2 那样直接压父帧值栈）。
+    resume_op: bool,
 }
 
 impl<'a> FrameSlot<'a> {
@@ -2625,6 +2637,7 @@ impl<'a> FrameSlot<'a> {
             forced_raise,
             call_offset: 0,
             delegate: None,
+            resume_op: false,
         })
     }
 
@@ -2889,10 +2902,26 @@ fn execute_stack<'a>(
             }
             // **A-2a**：异常逃出委托帧 ⇒ 生成器作废（置 finished／清 running／还引用）。
             child.finish_delegate(instance, true);
+            let resume_op = child.resume_op;
             drop(child);
             if stack.is_empty() {
                 // 底帧没接住 ⇒ 交回 `call_callable`（它会按"调用者上下文"补链并上抛）。
                 return Err(ExecError::Raised { exception });
+            }
+            if resume_op {
+                // **A-4 P0**：挂起 opcode 的子调用抛异常 ⇒ 父帧续点作废；`memo` 引用归还，
+                // 并按 `operand_slots` 弹掉操作数（模拟旧路径"先 pop 再调用"的栈形状，
+                // 这样异常表的 `depth` 与改前逐字节同口径）。
+                let parent_slot = stack.last_mut().expect("上面已判非空");
+                let operands = parent_slot
+                    .frame
+                    .get()
+                    .cancel_suspension_for_raise(instance);
+                for _ in 0..operands {
+                    let value = parent_slot.frame.get().pop()?;
+                    // SAFETY: 弹下来的那份引用归本驱动归还。
+                    unsafe { instance.release_object(value.as_ptr()) };
+                }
             }
             let parent = stack.last_mut().expect("上一行已判空");
             let parent_code_header = parent.frame.get().code().expect("BC-42：帧必须持有 code object");
@@ -2936,9 +2965,24 @@ fn execute_stack<'a>(
                     .delegate
                     .as_ref()
                     .map(|delegate| delegate.return_target);
+                let resume_op = child.resume_op;
                 child.finish_delegate(instance, true);
                 drop(child);
                 let parent = stack.last_mut().expect("父帧存在");
+                if resume_op {
+                    // **A-4 P0**：挂起 opcode 的子调用返回 ⇒ 结果进父帧续点的 `memo`，
+                    // decoder 回卷到挂起指令重放（父帧操作数仍在值栈上）。
+                    let pushed = parent.frame.get().push_suspension_result(instance, raw);
+                    if !pushed {
+                        return Err(ExecError::Unsupported {
+                            opcode: 0,
+                            what: "挂起子调用返回时父帧没有续点（内核记账错）",
+                        });
+                    }
+                    let ip = parent.frame.get().instruction_pointer();
+                    parent.decoder.set_position(ip);
+                    continue;
+                }
                 // **接管语义**（与 `CALL` 指令同款）：`raw` 是 `value_into_raw` 交出的**新引用**，
                 // `Frame::push` 直接接手；不能用借用语义的 `runtime::push`（那会再加一份 ⇒ 每次
                 // 脚本调用漏一个返回值引用——`bad_exit_does_not_leak` 实测抓到的就是这个）。
@@ -2984,6 +3028,15 @@ fn execute_stack<'a>(
                 stack.push(slot);
                 continue;
             }
+            Err(ExecError::SuspendScriptCall { frame: child_frame }) => {
+                // **A-4 P0**：父帧 opcode 挂起 ⇒ 压子帧；返回时结果进父帧续点并回卷重放。
+                // SAFETY: `child_frame` 是 `call_callable` 用 `mem::forget` 转移过来的**新引用**。
+                let child: Owned<'a, Frame> = Owned::new(child_frame.cast::<Frame>(), instance);
+                let mut slot = FrameSlot::new(instance, child)?;
+                slot.resume_op = true;
+                stack.push(slot);
+                continue;
+            }
             Err(ExecError::DeferredGeneratorSend {
                 generator,
                 sent,
@@ -3024,7 +3077,14 @@ fn execute_stack<'a>(
                     let mut child = stack.pop().expect("非空");
                     instance.leave_call();
                     child.finish_delegate(instance, true);
+                    let resume_op = child.resume_op;
                     drop(child);
+                    if resume_op {
+                        // **A-4 P0**：机器错误终止时父帧续点也要释放 `memo` 引用。
+                        if let Some(parent) = stack.last() {
+                            parent.frame.get().finish_suspension(instance);
+                        }
+                    }
                 }
                 return Err(other);
             }

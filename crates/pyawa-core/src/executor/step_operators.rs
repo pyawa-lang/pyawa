@@ -45,11 +45,6 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     push(instance, frame.get(), raw)?;
                 }
                 "COMPARE_OP" => {
-                    let right = frame.get().pop()?;
-                    let left = frame.get().pop()?;
-                    // **通用比较**（`TS-40`）：`int`／`bool`／`str` 按值；其余报实测的 `TypeError`。
-                    // 整数路径与从前一致（同一套 `partial_cmp`），只是不再把非整数当成"未接线"。
-
                     // `BC-39`／`BC-58`：cmp 下标 ＝ `oparg >> 5`；bit 4（`& 16`）是 `bool(...)` 标志，
                     // 低 4 位是参照实现的编译期信息（`dis` 不读、本层**不解释**但**必须容受**）
                     let operator = opcode::get_cmp_op().get(oparg >> 5).copied().ok_or(
@@ -58,6 +53,23 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                             what: "COMPARE_OP 的 cmp 下标（oparg >> 5）超出 cmp_op 的六元组（BC-39／BC-58）",
                         },
                     )?;
+                    // **A-4 P0 试点（round 297）**：两侧都是**用户定义类型**（且都没有宿主对象
+                    // 协议钩子）时，rich compare 期间的用户调用走**挂起内核**（不嵌套 execute）。
+                    // 其余形态（内建容器/数值/混合类型/host 对象）保持旧路径逐字节不变。
+                    if let (Ok(right), Ok(left)) =
+                        (frame.get().peek(), frame.get().peek_from_top(2))
+                    {
+                        if compare_pilot_suspendable(instance, left, right) {
+                            return compare_op_suspended(
+                                instance,
+                                frame,
+                                operator,
+                                opcode_number,
+                            );
+                        }
+                    }
+                    let right = frame.get().pop()?;
+                    let left = frame.get().pop()?;
                     // **富结果语义**（round 138/139）：用户类的大小/相等比较返回 dunder 的结果对象；
                     // 三态：`Value` 直接当表达式值；`Fallback`（已派发、两侧 NotImplemented）按参照兜底
                     // 且**不再重跑 compare_public**（否则 dunder 被重复调用 ✗）；`None` 才走 compare_public ✓。
@@ -209,4 +221,113 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
         _ => unreachable!("step_operators 只接收本族的 opcode"),
     }
     Ok(Step::Continue)
+}
+
+/// **A-4 P0 试点判据**：这两个操作数的比较是否可以走**挂起内核**。
+///
+/// 只对"两侧都是用户定义类、且都没有宿主对象协议钩子"的 rich compare 启用：
+/// - 用户类的富比较阶梯（`equality_compare_result`／`order_compare_result`）在给定
+///   用户调用结果下是**纯逻辑**（类型查询/子类判定，无不可回退的原生副作用）⇒ 可重放；
+/// - 内建容器/数值/混合类型仍走旧路径（`compare_public` 的结构比较与内建槽、host 对象
+///   属性钩子都不保证重放幂等）——P0 只试点，不扩面。
+fn compare_pilot_suspendable(
+    instance: &Instance,
+    left: NonNull<Header>,
+    right: NonNull<Header>,
+) -> bool {
+    if instance.has_host_object_ops(left) || instance.has_host_object_ops(right) {
+        return false;
+    }
+    instance.is_user_type_object(instance.type_of(left))
+        && instance.is_user_type_object(instance.type_of(right))
+}
+
+/// **A-4 P0 试点**：COMPARE_OP 的挂起版实现。
+///
+/// 与旧路径的差别只在"怎么调用用户 dunder"：旧路径在 handler 里直接调
+/// `equality_compare_result`／`order_compare_result`（用户 dunder 走 `call_callable → execute`
+/// 原生递归）；本函数在同一区间 `arm_suspension(true)`，用户调用被内核转成
+/// "子帧交给驱动、返回后进 `memo`、decoder 回卷重放"，直到阶梯跑完。
+///
+/// 语义不变量：
+/// - 操作数**留在值栈上**（peek）直到阶梯结束 ⇒ 子帧返回后重放看到同样的栈；
+/// - 每个用户调用**恰好执行一次**（重放只消费 `memo`）；
+/// - 子帧抛异常 ⇒ 驱动先弹操作数、清续点，再按异常表派发（与旧路径栈形状一致）。
+fn compare_op_suspended<'a>(
+    instance: &'a Instance,
+    frame: &Owned<'a, Frame>,
+    operator: &str,
+    opcode_number: u8,
+) -> Result<Step<'a>, ExecError> {
+    let ip = frame.get().instruction_pointer();
+    if !frame.get().suspension_matches(opcode_number, ip) {
+        frame.get().begin_suspension(opcode_number, ip, 2);
+    }
+    // 每次重放都从**调用序列 #0**重跑 ladder ⇒ 从 memo 头开始消费。
+    frame.get().rewind_suspension_cursor();
+    let right = frame.get().peek()?;
+    let left = frame.get().peek_from_top(2)?;
+    frame.get().arm_suspension(true);
+    let rich = (|| -> Result<Option<crate::executor::protocol::RichCompare>, ExecError> {
+        match equality_compare_result(instance, left, right, operator, opcode_number)? {
+            Some(value) => Ok(Some(value)),
+            None => order_compare_result(instance, left, right, operator, opcode_number),
+        }
+    })();
+    frame.get().arm_suspension(false);
+    match rich {
+        Err(ExecError::SuspendScriptCall { frame: child_frame }) => {
+            // 父帧续点保留（`memo` 已完成的结果、`cursor`）；操作数仍在值栈上。
+            Err(ExecError::SuspendScriptCall { frame: child_frame })
+        }
+        Err(error) => {
+            // 阶梯在**没有挂起**的情况下失败：按旧路径先弹操作数、清续点，再上抛。
+            frame.get().finish_suspension(instance);
+            let right = frame.get().pop()?;
+            release(instance, right);
+            let left = frame.get().pop()?;
+            release(instance, left);
+            Err(error)
+        }
+        Ok(rich) => {
+            frame.get().finish_suspension(instance);
+            let right = frame.get().pop()?;
+            let left = frame.get().pop()?;
+            match rich {
+                Some(crate::executor::protocol::RichCompare::Value(value)) => {
+                    release(instance, left);
+                    release(instance, right);
+                    push(instance, frame.get(), value)?;
+                }
+                Some(crate::executor::protocol::RichCompare::Fallback) => {
+                    let left_name = instance.type_name(unsafe { left.as_ref() }.ty()).to_owned();
+                    let right_name = instance.type_name(unsafe { right.as_ref() }.ty()).to_owned();
+                    let identity = left == right;
+                    release(instance, left);
+                    release(instance, right);
+                    let raw = match operator {
+                        "==" => instance.singletons().boolean(identity),
+                        "!=" => instance.singletons().boolean(!identity),
+                        _ => {
+                            return Err(instance.raise_builtin_error(
+                                "TypeError",
+                                &format!(
+                                    "'{operator}' not supported between instances of '{left_name}' and '{right_name}'"
+                                ),
+                            ))
+                        }
+                    };
+                    push(instance, frame.get(), raw)?;
+                }
+                None => {
+                    let truth = compare_public(instance, left, right, operator, opcode_number);
+                    release(instance, left);
+                    release(instance, right);
+                    let raw = instance.singletons().boolean(truth?);
+                    push(instance, frame.get(), raw)?;
+                }
+            }
+            Ok(Step::Continue)
+        }
+    }
 }
