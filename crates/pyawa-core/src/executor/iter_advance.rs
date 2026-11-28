@@ -17,6 +17,182 @@ use crate::IteratorObject;
 use crate::TupleObject;
 use core::ptr::NonNull;
 
+/// **A-4 P3／A-3**：`map`／`filter` 链的堆上显式 worklist 推进。
+///
+/// 语义与 [`advance_map`]／[`advance_filter`] 逐项一致（惰性、`StopIteration` 传播、异常原样、
+/// 引用归属），只是把"外层推进要先推进内层"的递归换成 [`ChainTask`] 栈：
+/// - 下降：`map` 压任务、先推进第 0 个输入；`filter` 压任务、推进 inner；
+/// - 其余迭代器（range/list/…）仍走 [`advance_iterator_at`]（保留 A-0 的深度守卫）；
+/// - 上升：`map` 收齐输入值后调函数；`filter` 谓词为假就继续推进 inner，为真才让出。
+///
+/// 链深超过 `recursion_limit` ⇒ 可捕获 `RecursionError`（与 A-0 的"内建迭代器链"口径一致）。
+enum ChainTask {
+    Map {
+        function: NonNull<Header>,
+        inputs: Vec<NonNull<Header>>,
+        next: usize,
+        row: Vec<NonNull<Header>>,
+    },
+    Filter {
+        predicate: NonNull<Header>,
+        inner: NonNull<Header>,
+    },
+}
+
+fn advance_map_filter_worklist(
+    instance: &Instance,
+    root: NonNull<Header>,
+    opcode: u8,
+    depth: usize,
+) -> Result<Option<NonNull<Header>>, ExecError> {
+    let none = instance.singletons().none();
+    let mut tasks: Vec<ChainTask> = Vec::new();
+    let mut current = root;
+    let mut value: Option<NonNull<Header>> = None;
+    loop {
+        if depth + tasks.len() > instance.recursion_limit() {
+            // 先归还 worklist 里可能攒下的行值（错误路径不泄漏）。
+            for task in tasks.drain(..) {
+                if let ChainTask::Map { row, .. } = task {
+                    for item in row {
+                        release(instance, item);
+                    }
+                }
+            }
+            return Err(crate::executor::native_recursion_error(instance));
+        }
+        if value.is_none() {
+            // SAFETY: current 是链上存活对象。
+            let ty = unsafe { current.as_ref() }.ty();
+            if instance.hot_type_is(HotId::Map, ty) {
+                // SAFETY: 类型刚确认 ⇒ `ItStateObject` 载荷。
+                let state = unsafe {
+                    &*current.as_ptr().cast::<crate::builtin_objects::ItStateObject>()
+                };
+                let crate::builtin_objects::ItStateKind::Map { function, iterators } = state.kind()
+                else {
+                    return Err(ExecError::Unsupported {
+                        opcode,
+                        what: "map 的状态不对",
+                    });
+                };
+                // SAFETY: iterators 是本迭代器持有的 list，链根存活期间有效。
+                let list = unsafe { &*iterators.as_ptr().cast::<crate::ListObject>() };
+                if list.is_empty() {
+                    return Ok(None);
+                }
+                let mut inputs = Vec::with_capacity(list.len());
+                for index in 0..list.len() {
+                    inputs.push(list.item(index).expect("下标在范围内"));
+                }
+                current = inputs[0];
+                tasks.push(ChainTask::Map {
+                    function,
+                    inputs,
+                    next: 1,
+                    row: Vec::new(),
+                });
+                continue;
+            }
+            if instance.hot_type_is(HotId::Filter, ty) {
+                // SAFETY: 类型刚确认。
+                let state = unsafe {
+                    &*current.as_ptr().cast::<crate::builtin_objects::ItStateObject>()
+                };
+                let crate::builtin_objects::ItStateKind::Filter { predicate, inner } = state.kind()
+                else {
+                    return Err(ExecError::Unsupported {
+                        opcode,
+                        what: "filter 的状态不对",
+                    });
+                };
+                current = inner;
+                tasks.push(ChainTask::Filter { predicate, inner });
+                continue;
+            }
+            // 链底：非 map/filter 的迭代器仍走既有推进（含 A-0 深度守卫）。
+            value = advance_iterator_at(instance, current, opcode, depth + tasks.len() + 1)?;
+        }
+        let Some(task) = tasks.pop() else {
+            return Ok(value);
+        };
+        match task {
+            ChainTask::Map {
+                function,
+                inputs,
+                next,
+                mut row,
+            } => {
+                let Some(item) = value.take() else {
+                    // 输入耗尽 ⇒ 整条 map 耗尽；已收到的行值归还。
+                    for item in row {
+                        release(instance, item);
+                    }
+                    return Ok(None);
+                };
+                row.push(item);
+                if next < inputs.len() {
+                    current = inputs[next];
+                    tasks.push(ChainTask::Map {
+                        function,
+                        inputs,
+                        next: next + 1,
+                        row,
+                    });
+                    continue;
+                }
+                let outcome = call_value(instance, function, &row, &[]);
+                for item in row {
+                    release(instance, item);
+                }
+                value = Some(outcome?);
+            }
+            ChainTask::Filter { predicate, inner } => {
+                let Some(item) = value.take() else {
+                    return Ok(None);
+                };
+                let truthy = if predicate == none {
+                    match truthiness(instance, item, opcode) {
+                        Ok(value) => value,
+                        Err(error) => {
+                            release(instance, item);
+                            return Err(error);
+                        }
+                    }
+                } else {
+                    let verdict = match call_value(instance, predicate, &[item], &[]) {
+                        Ok(value) => value,
+                        Err(error) => {
+                            release(instance, item);
+                            return Err(error);
+                        }
+                    };
+                    let truthy = match truthiness(instance, verdict, opcode) {
+                        Ok(value) => value,
+                        Err(error) => {
+                            release(instance, verdict);
+                            release(instance, item);
+                            return Err(error);
+                        }
+                    };
+                    release(instance, verdict);
+                    truthy
+                };
+                if truthy {
+                    value = Some(item);
+                } else {
+                    release(instance, item);
+                    // **谓词为假 ⇒ 同一层 filter 要重新挂回 worklist**再推进 inner；
+                    // 先前把任务弹掉后直接下降 ⇒ 该层过滤条件丢失（`filter(bool, …)` 实测）。
+                    tasks.push(ChainTask::Filter { predicate, inner });
+                    current = inner;
+                    value = None;
+                }
+            }
+        }
+    }
+}
+
 /// **专用推进分支链**（round 145 提取）：只有"有专用分支"的迭代器类型才走这里 ✓
 /// （调用方先用 [`Instance::is_dedicated_iterator_type`] 一次哈希查过滤 ✓ —— 普通
 /// `list_iterator`／`range_iterator` 不再逐个比 20+ 内建名 ✗）。
@@ -109,6 +285,31 @@ pub(crate) fn advance_iterator(
     advance_iterator_at(instance, iterator, opcode, 0)
 }
 
+/// **A-4 P3**：该迭代器的 `__next__` 是否是**用户脚本函数**（走挂起内核的判据；
+/// 内建迭代器的 `__next__` 是原生槽 ⇒ 返回 false，仍走原路径）。
+pub(crate) fn user_next_is_script(instance: &Instance, iterator: NonNull<Header>) -> bool {
+    let ty = instance.type_of(iterator);
+    // **热路径快筛**：内建迭代器（list／range／str 等）不是用户类型 ⇒ 一次判定就跳过，
+    // 不做 `__next__` 的 MRO 查找（P3 首版在 `for` 热循环里每轮查一次 ⇒ bench 回退）。
+    if !instance.is_user_type_object(ty) {
+        return false;
+    }
+    instance
+        .type_lookup(ty, "__next__")
+        .is_some_and(|found| instance.type_name(instance.type_of(found)) == "function")
+}
+
+/// **A-4 P3**：该对象的 `__iter__` 是否是**用户脚本函数**（`GET_ITER` 挂起判据）。
+pub(crate) fn user_iter_is_script(instance: &Instance, iterable: NonNull<Header>) -> bool {
+    let ty = instance.type_of(iterable);
+    if !instance.is_user_type_object(ty) {
+        return false;
+    }
+    instance
+        .type_lookup(ty, "__iter__")
+        .is_some_and(|found| instance.type_name(instance.type_of(found)) == "function")
+}
+
 /// **`next(iterator[, default])` 的推进语义**（round 294 旧 bug 修 —— `next(gen)` 丢掉
 /// `StopIteration.value`）。
 ///
@@ -142,6 +343,29 @@ pub fn next_value(
                 )),
             },
         };
+    }
+    // **A-4 P3**：用户脚本 `__next__` 且外层字节码 CALL 直命中内建 `next` ⇒ 把脚本帧交给驱动
+    // （完成模式：正常返回即 `next()` 结果；带 `default` 时 `StopIteration` 由驱动换成默认值）。
+    if user_next_is_script(instance, iterator)
+        && crate::executor::call::outer_call_is_builtin_next(instance)
+    {
+        let Some(caller) = instance.current_frame() else {
+            unreachable!("outer_call_is_builtin_next 已确认存在当前帧");
+        };
+        // SAFETY: 当前帧是正在执行本次调用的帧，帧存活。
+        let frame = unsafe { &*caller.as_ptr().cast::<crate::frame::Frame>() };
+        match default {
+            Some(default) => {
+                // SAFETY: default 由调用方保证存活；完成模式新增一份引用。
+                unsafe { instance.incref_object(default.as_ptr()) };
+                frame.set_call_completion(crate::frame::CallCompletion::NextDefault(default));
+            }
+            None => frame.set_call_completion(crate::frame::CallCompletion::Result),
+        }
+        let result = call_next_method(instance, iterator, 0);
+        // 未消费（理论上脚本函数一定会消费；防御）⇒ 归还默认值并清位。
+        frame.clear_call_completion(instance);
+        return result;
     }
     match call_next_method(instance, iterator, 0) {
         Ok(value) => Ok(value),
@@ -181,6 +405,12 @@ fn advance_iterator_at(
     }
     // SAFETY: iterator 是存活对象。
     let ty = unsafe { iterator.as_ref() }.ty();
+    // **A-4 P3／A-3**：`map`／`filter` 链用**堆上显式 worklist** 推进（不再逐层原生递归）：
+    // 深链（`map(f, map(f, ...))`／`filter(p, filter(...))`）不吃原生栈；`recursion_limit`
+    // 仍按"链深"守（1200 层照旧可捕获 `RecursionError`，A-0 口径不变）。
+    if instance.hot_type_is(HotId::Map, ty) || instance.hot_type_is(HotId::Filter, ty) {
+        return advance_map_filter_worklist(instance, iterator, opcode, depth);
+    }
     if !is_iterator_type(instance, ty) {
         // 不是内建迭代器 ⇒ 走 **`__next__` 协议**（`OM-11` 的属性通道）；
         // 耗尽（`StopIteration`）与参照一致地给 `None`（结束值在**这里不要**：`for` 循环不用
@@ -383,7 +613,8 @@ fn call_next_method(
             // **内建迭代器保持 `Unsupported`**（既有口径）：改成 `TypeError` 会让 `test_itertools`
             // 的 10M 空链用例走异常路径变慢（113 s ⇒ 越过 120 s 线 ⇒ 该套件 ok→timeout ✗，实测过 ✓）。
             if instance.is_user_type_object(iterator_type) {
-                instance.release(iterator);
+                // **所有权**：`iterator` 是**借用**（调用方持有那一份）⇒ 这里不能释放
+                // （A-4 P3 探针实测 `next(BadIter())` 后堆损坏：这里和 builtin `next` 各放一次）。
                 return Err(instance.raise_builtin_error(
                     "TypeError",
                     &format!("'{name}' object is not iterable"),

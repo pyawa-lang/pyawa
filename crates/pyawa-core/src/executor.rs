@@ -106,6 +106,10 @@ pub enum ExecError {
         /// `None` ⇒ 子帧返回值就是 CALL 结果（实例 `__call__` 或普通脚本调用/S2）。
         /// **所有权**：本变体持有它，消费方（`execute_stack`）负责归还。
         result_override: Option<NonNull<Header>>,
+        /// **A-4 P3**：`Some` ⇒ 这是 `next(obj, default)` 的 `__next__`；子帧正常返回 ⇒ 结果即
+        /// CALL 结果；子帧抛 `StopIteration` ⇒ 吞掉该异常、CALL 结果是这个 `default`。
+        /// **所有权**：本变体持有它，消费方（`execute_stack`）负责归还。
+        next_default: Option<NonNull<Header>>,
     },
     /// **A-2a（`yield from` 显式委托）**：字节码 `SEND` 命中的是**生成器** ⇒ 把内层生成器帧
     /// 作为**委托帧**压进同一个 [`execute`] 驱动栈（不再 `resume_generator → execute` 递归，
@@ -2616,6 +2620,9 @@ struct FrameSlot<'a> {
     /// **A-4 P2**：`Some` ⇒ 本槽是"类实例化 `__init__`"的完成帧：子帧返回值必须是 `None`，
     /// CALL 的结果是这个已建好的实例（本槽持有它那一份引用）。
     override_result: Option<NonNull<Header>>,
+    /// **A-4 P3**：`Some` ⇒ 本槽是 `next(obj, default)` 的 `__next__` 帧：`StopIteration` 由本槽
+    /// 吞掉并压这个默认值（本槽持有它那一份引用）。
+    next_default: Option<NonNull<Header>>,
 }
 
 impl<'a> FrameSlot<'a> {
@@ -2648,6 +2655,7 @@ impl<'a> FrameSlot<'a> {
             delegate: None,
             resume_op: false,
             override_result: None,
+            next_default: None,
         })
     }
 
@@ -2957,16 +2965,58 @@ fn execute_stack<'a>(
                 // SAFETY: 这份由本槽持有。
                 unsafe { instance.release_object(overridden.as_ptr()) };
             }
+            let next_default = child.next_default.take();
             drop(child);
             if stack.is_empty() {
                 // 底帧没接住 ⇒ 交回 `call_callable`（它会按"调用者上下文"补链并上抛）。
                 return Err(ExecError::Raised { exception });
             }
+            if let Some(default) = next_default {
+                // **A-4 P3**：`next(obj, default)` 的子帧抛异常 ⇒ 只有 `StopIteration` 被吞掉
+                // （CALL 结果压 `default`）；其它异常照常派发（默认值归还）。
+                let stop = instance
+                    .hot_type(HotId::StopIteration)
+                    .expect("StopIteration 已登记");
+                let raised = unsafe { exception.get().as_ref() }.ty();
+                if instance.is_subtype(raised, stop) {
+                    exception.discard();
+                    let parent_slot = stack.last_mut().expect("上面已判非空");
+                    if let Err(error) = parent_slot.frame.get().push(default) {
+                        // SAFETY: push 失败 ⇒ 默认值那份归本驱动归还。
+                        unsafe { instance.release_object(default.as_ptr()) };
+                        return Err(error.into());
+                    }
+                    continue;
+                }
+                // SAFETY: 不是 StopIteration ⇒ 默认值归还，异常照常派发。
+                unsafe { instance.release_object(default.as_ptr()) };
+            }
             if resume_op {
+                let parent_slot = stack.last_mut().expect("上面已判非空");
+                // **A-4 P3**：`for`／`next` 的耗尽捕获：子帧 `StopIteration` 不派发，存进父帧续点、
+                // 回卷到挂起指令重放（handler 会把"已耗尽"翻成 FOR_ITER 的跳转／next 的默认值）。
+                if parent_slot.frame.get().captures_stop_iteration() {
+                    let stop = instance
+                        .hot_type(HotId::StopIteration)
+                        .expect("StopIteration 已登记");
+                    let raised = unsafe { exception.get().as_ref() }.ty();
+                    if instance.is_subtype(raised, stop) {
+                        // 捕获：新增一份交给续点，再 `discard` 掉本守卫那份（含 pending 槽）。
+                        // SAFETY: exception 存活；这份由本驱动持有。
+                        unsafe { instance.incref_object(exception.get().as_ptr()) };
+                        parent_slot
+                            .frame
+                            .get()
+                            .store_suspension_exception(instance, exception.get());
+                        exception.discard();
+                        let ip = parent_slot.frame.get().instruction_pointer();
+                        parent_slot.decoder.set_position(ip);
+                        continue;
+                    }
+                }
                 // **A-4 P0**：挂起 opcode 的子调用抛异常 ⇒ 父帧续点作废；`memo` 引用归还，
                 // 并按 `operand_slots` 弹掉操作数（模拟旧路径"先 pop 再调用"的栈形状，
                 // 这样异常表的 `depth` 与改前逐字节同口径）。
-                let parent_slot = stack.last_mut().expect("上面已判非空");
                 let operands = parent_slot
                     .frame
                     .get()
@@ -3008,6 +3058,7 @@ fn execute_stack<'a>(
                     .map(|delegate| delegate.return_target);
                 let resume_op = child.resume_op;
                 let override_result = child.override_result.take();
+                let next_default = child.next_default.take();
                 child.finish_delegate(instance, true);
                 drop(child);
                 let parent = stack.last_mut().expect("父帧存在");
@@ -3047,6 +3098,11 @@ fn execute_stack<'a>(
                         return Err(error.into());
                     }
                     continue;
+                }
+                if let Some(default) = next_default {
+                    // `next()` 正常返回：默认值不再需要，子帧返回值即 CALL 结果。
+                    // SAFETY: 这份由本槽持有。
+                    unsafe { instance.release_object(default.as_ptr()) };
                 }
                 if resume_op {
                     // **A-4 P0**：挂起 opcode 的子调用返回 ⇒ 结果进父帧续点的 `memo`，
@@ -3106,6 +3162,7 @@ fn execute_stack<'a>(
             Err(ExecError::DeferredScriptCall {
                 frame: child_frame,
                 result_override,
+                next_default,
             }) => {
                 // SAFETY: `call_callable` 用 `mem::forget` **转移**了这份引用（新引用契约）。
                 // SAFETY: `child_frame` 是 `call_callable` 用 `mem::forget` 转移过来的**新引用**。
@@ -3117,10 +3174,15 @@ fn execute_stack<'a>(
                             // SAFETY: 这份由本变体持有，建槽失败要归还。
                             unsafe { instance.release_object(value.as_ptr()) };
                         }
+                        if let Some(value) = next_default {
+                            // SAFETY: 同上。
+                            unsafe { instance.release_object(value.as_ptr()) };
+                        }
                         return Err(error);
                     }
                 };
                 slot.override_result = result_override;
+                slot.next_default = next_default;
                 stack.push(slot);
                 continue;
             }
