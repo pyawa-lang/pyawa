@@ -2385,9 +2385,9 @@ fn exec_error_status(error: &ExecError) -> i32 {
         ExecError::Decode(_) | ExecError::Frame(_) | ExecError::FellOffEnd => status::PA_ERR_RUNTIME,
         // **不该逃到 ABI 边界**（`PLAN §12.22` S2／A-2a 的内部信号；`execute` 驱动会消费它们）
         // ⇒ 如实当内部错误。
-        ExecError::DeferredScriptCall { .. } | ExecError::DeferredGeneratorSend { .. } => {
-            status::PA_ERR_RUNTIME
-        }
+        ExecError::DeferredScriptCall { .. }
+        | ExecError::DeferredGeneratorSend { .. }
+        | ExecError::SuspendScriptCall { .. } => status::PA_ERR_RUNTIME,
     }
 }
 
@@ -2411,6 +2411,9 @@ fn exec_error_text(error: &ExecError) -> String {
         }
         ExecError::DeferredGeneratorSend { .. } => {
             "内部错误：延迟生成器委托逃逸到 ABI 边界（驱动未消费）".to_owned()
+        }
+        ExecError::SuspendScriptCall { .. } => {
+            "内部错误：挂起子调用逃逸到 ABI 边界（驱动未消费）".to_owned()
         }
     }
 }

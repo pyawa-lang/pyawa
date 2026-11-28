@@ -256,15 +256,17 @@ fn reject_abstract_instantiation(
 /// 嵌套调用（类实例化里的 `__init__` 等）的目标不匹配 ⇒ 照旧递归执行（行为不变）。
 pub(crate) fn call_from_bytecode(
     instance: &Instance,
+    caller: &Frame,
     callable: NonNull<Header>,
     bound_self: Option<NonNull<Header>>,
     args: Vec<NonNull<Header>>,
     kwargs: Vec<(NonNull<Header>, NonNull<Header>)>,
     opcode: u8,
 ) -> Result<NonNull<Header>, ExecError> {
-    instance.set_deferred_call_target(Some(callable));
+    // **P0 起按帧**（原为实例级单 Cell）：嵌套挂起/回调时不会互相串。
+    caller.set_deferred_target(Some(callable));
     let result = call_callable(instance, callable, bound_self, args, kwargs, opcode);
-    instance.set_deferred_call_target(None);
+    caller.set_deferred_target(None);
     result
 }
 
@@ -964,14 +966,34 @@ pub(crate) fn call_callable(
             "maximum recursion depth exceeded",
         ));
     }
-    // **S2：把帧延迟交回驱动**（只有"字节码 CALL 的**最外层**目标"才匹配——见
-    // [`call_from_bytecode`]；嵌套 `__init__` 等目标不匹配 ⇒ 递归路径照旧）。
-    if instance.deferred_call_target() == Some(callable) {
-        instance.set_deferred_call_target(None);
-        let raw = frame.as_ptr().cast::<Header>();
-        // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
-        core::mem::forget(frame);
-        return Err(ExecError::DeferredScriptCall { frame: raw });
+    // **S2（P0 起按帧）＋ A-4 P0 挂起内核**：只有**当前正在执行的帧**才是授权来源。
+    //
+    // 顺序很重要：先看挂起内核（opcode 需要这一次用户调用），再看字节码 CALL 的延迟目标
+    // （S2 让 CALL 指令整体完成）。两者都由驱动 `execute_stack` 消费，且都**不新开原生 execute**。
+    if let Some(caller_header) = instance.current_frame() {
+        // SAFETY: `current_frame` 是正在执行本调用的帧（本调用发生在它的指令内），帧存活；
+        // 帧类型由 CurrentFrameGuard 的安装点保证。
+        let caller = unsafe { &*caller_header.as_ptr().cast::<Frame>() };
+        if caller.suspension_armed() {
+            if let Some(value) = caller.suspension_memo_hit(instance) {
+                // 重放：这个脚本调用上次已经跑过 ⇒ 直接用上次的结果（不再执行）。
+                instance.leave_call();
+                // `frame` 由本函数拥有；return 时归还它那份引用（等价于"没跑函数体"）。
+                return Ok(value);
+            }
+            // 第一次遇到本次用户调用 ⇒ 把准备好的帧交回驱动；父帧操作数仍在值栈上。
+            caller.arm_suspension(false);
+            let raw = frame.as_ptr().cast::<Header>();
+            core::mem::forget(frame);
+            return Err(ExecError::SuspendScriptCall { frame: raw });
+        }
+        if caller.deferred_target() == Some(callable) {
+            caller.set_deferred_target(None);
+            let raw = frame.as_ptr().cast::<Header>();
+            // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
+            core::mem::forget(frame);
+            return Err(ExecError::DeferredScriptCall { frame: raw });
+        }
     }
     static FRAME_DROP_DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let frame_debug = crate::diag::flag_cached("PYAWA_FRAME_DROP_DEBUG", &FRAME_DROP_DEBUG);

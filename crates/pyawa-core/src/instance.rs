@@ -345,8 +345,6 @@ pub struct Instance {
     /// `RUST_MIN_STACK=67108864` 就不再崩 ✓）⇒ `import collections` 那种**不算深的**递归也能顶穿 ✗。
     /// **正确做法**是像参照一样在 **Python 层**设限并报 `RecursionError` ✓，而不是让原生栈崩掉 ✗。
     call_depth: Cell<usize>,
-    /// **字节码 CALL 的延迟目标**（`PLAN §12.22` S2；见 `Instance::deferred_call_target`）。
-    deferred_call_target: Cell<Option<NonNull<Header>>>,
     /// **原生递归深度**（= 嵌套的 `execute` 层数）：脚本调用改显式帧栈后，只有"原生 → 脚本"
     /// 这条回调路还会吃原生栈 ⇒ 单独守卫，避免回调递归顶穿栈（上限见 `native_depth_limit`）。
     native_execute_depth: Cell<usize>,

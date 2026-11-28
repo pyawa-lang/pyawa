@@ -454,20 +454,6 @@ impl Instance {
         self.call_depth.get()
     }
 
-    /// **下一次"字节码 CALL"的延迟目标**（`PLAN §12.22` S2）：由 `call_from_bytecode` 在调用
-    /// `call_callable` 前置位；`call_callable` 在**准备帧之后**发现目标匹配时把帧延迟交回驱动。
-    ///
-    /// 只在一步之内有效（调用返回前清空）；嵌套的 `call_callable`（类实例化里的 `__init__` 等）
-    /// 目标不匹配 ⇒ 照旧递归执行。
-    pub fn deferred_call_target(&self) -> Option<NonNull<Header>> {
-        self.deferred_call_target.get()
-    }
-
-    /// 设置延迟目标（`Some`／`None`）。
-    pub fn set_deferred_call_target(&self, target: Option<NonNull<Header>>) {
-        self.deferred_call_target.set(target);
-    }
-
     /// **进入一层 `execute`**（原生递归记账；超宿主声明预算 ⇒ `false`）。
     pub fn enter_native_execute(&self) -> bool {
         let depth = self.native_execute_depth.get();
