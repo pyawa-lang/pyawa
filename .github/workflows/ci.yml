@@ -118,7 +118,6 @@ jobs:
     name: 移动端构建档（${{ matrix.label }}）
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'pull_request' ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
     strategy:
       fail-fast: false
