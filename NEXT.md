@@ -1,6 +1,6 @@
 # NEXT（2026-11-21 · alpha 迁移完成；工作流＝main + feat/spike）
 
-- **HEAD**：`69988934`（本笔前；D ＃97 round 294 已进 main）· **工作区**：干净
+- **HEAD**：`dfdb70f8`（本笔前；D／round 294 与 mobile 文档／round 295 已进 main）· **工作区**：干净
 - **当前主线**：`main`（受保护，PR-only，squash-only；既有 m1–m6/alpha 历史与 tag 未改写）
 - **分支模型**：`main` ＋ `feat/*`（短命）＋ `spike/*`（永不合并）；见 `docs/WORKFLOW.md`
 - **历史**：`archive/pre-alpha-dev` = `cea7e306`；`dev` 已删除（ADR-003）；安全网
@@ -10,14 +10,15 @@
 - **已采用（round 282）**：Windows CLI asyncio **默认 Proactor**（P1–P3 数据面全绿后切回；selector 仅作脚本显式逃生口）
 - **已采用（round 286）**：Windows CLI asyncio **数字 IPv6**（`CP-47`：4 元组 ⇔ 18B wire；DNS／`scope_id`／`flowinfo` 仍不在）
 - **已采用（round 292／A-1）**：内建容器 `repr` 改**堆上显式 worklist**（`recursion_limit` 深度口径；ABI／wasm 也能到 1000；输出逐字节不变）
-- **已采用（round 293／A-2a）**：`yield from` 的 **send 向下传**＋**委托链显式委托帧**（堆上 `execute_stack`，不吃 D1；ABI 200／900 层成功）；`throw`／`close` 链路由（A-2b）仍未做
+- **已采用（round 293／A-2a）**：`yield from` 的 **send 向下传**＋**委托链显式委托帧**（堆上 `execute_stack`，不吃 D1；ABI 200／900 层成功）；`throw`／`close` 链路由见下方 A-2b（round 296）
 - **已对齐（round 294／D）**：`next()` 带回 `StopIteration.value`（生成器 `return` 值；`.value`／`args`／子类不丢；`for` 循环与 `send()` 口径不变；A 路线之外的独立旧 bug）
 - **已采用（round 295）**：Android／iOS **构建档**（`aarch64-linux-android` staticlib＋cdylib／`aarch64-apple-ios` staticlib；ABI 导出符号检查；CI `移动端构建档` 只跑 main push／dispatch；**运行时未验证**；构建 #96／#98，文档 round 295 补回）
+- **已采用（round 296／A-2b）**：`yield from` 的**生成器委托链** PEP 380 `throw`／`close` 链路由（异常送最内层；close 从最内层逐层收 `GeneratorExit`；显式循环，ABI 64 下 200／900 层不炸；三类改前既有残留见 round 296 §6）
 - **仅报告不采用**：JSPI／asyncio-on-wasm（`docs/rounds/spikes/`）
 - **架构决定（2026-11-21）**：ADR-005 accepted；长期目标＝L2 宿主拥有事件循环，
   L1 event 域为底座，L3 不承诺；详见 `docs/DESIGN-event-source.md`、`PLAN §12.27`。
 - **下一步（按序）**：
-  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、**D** ✓（round 294，独立小修）；下一步 **A-2b**（`yield from` 的 `throw`／`close` 链路由）→ A-3／A-4；
+  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、**D** ✓（round 294）、**A-2b** ✓（round 296，生成器委托链 throw/close）；下一步 **A-3／A-4**；
   1. S1 规格 ✓ 草案：`SPEC-capabilities.md` §9.10（`CP-40`…`CP-46`）＋`SPEC-c-abi.md`
      §15.6（`AB-82`…`AB-87`）；host awaitable 不在 S1（`AB-86`）；
   2. S1.1 规格 ✓ 草案：host awaitable 对象协议（`AB-88`…`AB-91`）；

@@ -104,6 +104,15 @@ py_object! {
         /// 普通函数帧为 `None` ✓）。与 `GeneratorObject` 的"持有帧"构成**双向引用** ⇒ 两者
         /// 都走 GC（`traverse`／`clear` 成对 ✓）。
         generator: RefCell<Option<NonNull<Header>>>,
+        {
+            /// **A-2b**：本帧是否**挂起于 `yield from`**（等价 CPython 的
+            /// `FRAME_SUSPENDED_YIELD_FROM`）。只在**普通同步生成器**、且被委托对象是生成器时置位
+            /// （`coroutine`／`async_generator` 的 await 循环不置位 ⇒ 它们的 throw/close 路径不动）。
+            suspended_yield_from: Cell<bool>,
+            /// **A-2b**：挂起于 `yield from` 时，该 `SEND` 的前向目标（`END_SEND` 的码元位置）。
+            /// `throw`／`close` 链路由在"内层返回"把父帧送到 `END_SEND` 时用它。
+            yield_from_return_target: Cell<usize>,
+        }
     }
 }
 
@@ -146,6 +155,9 @@ impl Frame {
             // SAFETY: 同上。
             unsafe { instance.release_object(parent.as_ptr()) };
         }
+        // **A-2b**：委托链状态只在挂起态有意义；清帧时归零（无引用可还，纯卫生）。
+        self.suspended_yield_from.set(false);
+        self.yield_from_return_target.set(0);
     }
 
     /// **把值栈截到 `depth`**（第 164 轮）——异常处理块入口必须弹到 `co_exceptiontable` 记的深度 ✓
@@ -228,6 +240,8 @@ impl Frame {
             stacksize: info.stacksize(),
             suspended: Cell::new(false),
             generator: RefCell::new(None),
+            suspended_yield_from: Cell::new(false),
+            yield_from_return_target: Cell::new(0),
         }
     }
 
@@ -556,6 +570,26 @@ impl Frame {
         self.suspended.get()
     }
 
+    /// **A-2b**：是否存在"挂起于 `yield from`"的标记（`_PyGen_yf` 等价的前置判据）。
+    pub fn suspended_yield_from(&self) -> bool {
+        self.suspended_yield_from.get()
+    }
+
+    /// **A-2b**：设置"挂起于 `yield from`"标记（`YIELD_VALUE` 挂起时按 oparg＋接收者判定）。
+    pub fn set_suspended_yield_from(&self, suspended: bool) {
+        self.suspended_yield_from.set(suspended);
+    }
+
+    /// **A-2b**：`SEND` 前向目标（`END_SEND` 码元）；链路由在"内层返回"时用它。
+    pub fn yield_from_return_target(&self) -> usize {
+        self.yield_from_return_target.get()
+    }
+
+    /// **A-2b**：记录本次 `yield from` 的 `SEND` 前向目标（`SEND` 执行时写）。
+    pub fn set_yield_from_return_target(&self, target: usize) {
+        self.yield_from_return_target.set(target);
+    }
+
     /// **BC-47**：挂起——把值栈**整体搬进**恢复点，并记下指令指针与异常表游标。
     /// 值栈项的所有权不变（只是换了存放位置），因此不会重复计数。
     pub fn suspend(&self) -> Result<(), FrameError> {
@@ -619,7 +653,20 @@ impl Frame {
             *self.stack.borrow_mut() = point.stack;
         }
         self.suspended.set(false);
+        // **A-2b**：「挂起于 `yield from`」只在**挂起态**有意义；恢复执行后立刻清掉，
+        // 避免执行中的帧被链路由误判（`_PyGen_yf` 在参照里也只在挂起态返回子迭代器）。
+        self.suspended_yield_from.set(false);
         Ok(())
+    }
+
+    /// **A-2b**：挂起时恢复点值栈的栈顶（**借用**；`_PyGen_yf` 等价判据用）。
+    ///
+    /// 挂起时值栈被**搬进**恢复点（`stack` 本体为空）⇒ 不能直接 `peek()`。
+    pub fn suspended_stack_top(&self) -> Option<NonNull<Header>> {
+        self.resume
+            .borrow()
+            .as_ref()
+            .and_then(|point| point.stack.last().copied())
     }
 
     /// 供测试与调试：挂起时恢复点的（指令指针，异常表游标，栈深）；未挂起为 `None`。
@@ -742,6 +789,9 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
             unsafe { instance.release_object(value.as_ptr()) };
         }
     }
+    // **A-2b**：委托链状态只在挂起态有意义；清帧时归零（无引用可还，纯卫生）。
+    frame.suspended_yield_from.set(false);
+    frame.yield_from_return_target.set(0);
 }
 
 /// **当前码元指针 → 所在指令的首选行号**（位置表首项 ✓）。

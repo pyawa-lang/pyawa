@@ -224,7 +224,44 @@ pub(crate) unsafe fn generator_throw_native(
             exception: crate::raise_guard::RaiseRef::from_owned(instance, exception),
         });
     }
-    match crate::executor::resume_generator_with_raise(instance, generator, exception)? {
+    // **A-2b**：正在执行的生成器不能 throw（参照 `gen_throw`：`ValueError: generator already
+    // executing`，在**调用处**抛、不碰生成器状态）。也必须挡在链路由之前：执行中的帧
+    // `suspended_yield_from` 可能还是上次挂起时的残值，沿链走会误路由（实测：内层生成器里
+    // 对自己 `throw` ⇒ 无守卫时会把异常重入自己的帧）。
+    if object.running() {
+        // SAFETY: exception 是本函数持有的新引用。
+        unsafe { instance.release_object(exception.as_ptr()) };
+        return Err(crate::executor::runtime::raise_builtin(
+            instance,
+            "ValueError",
+            "generator already executing",
+        ));
+    }
+    // **A-2b**：挂起于 `yield from` 且确实有被委托生成器 ⇒ 沿委托链把异常送到最内层。
+    // 先建一次链（RAII 持有每层引用），predicate 与 route 共用它，不再各走一遍。
+    let chain = match crate::executor::yield_from_chain(instance, generator) {
+        Ok(chain) => chain,
+        Err(error) => {
+            // SAFETY: 出错路径也要归还本函数那份异常引用。
+            unsafe { instance.release_object(exception.as_ptr()) };
+            return Err(error);
+        }
+    };
+    let outcome = if chain.len() > 1 {
+        crate::executor::generator_throw_through_yield_from(
+            instance,
+            &chain,
+            generator,
+            exception,
+        )
+    } else {
+        crate::executor::resume_generator_with_raise(instance, generator, exception)
+    };
+    // SAFETY: `thrown_exception` 交来的是**新引用**，`resume_*`／链路由只借用（内部自会 incref）；
+    // 用完由本函数归还（先前漏还 ⇒ 每次 `throw` 漏一份实例引用）。
+    unsafe { instance.release_object(exception.as_ptr()) };
+    let outcome = outcome?;
+    match outcome {
         crate::executor::GeneratorOutcome::Yielded(value) => Ok(value),
         crate::executor::GeneratorOutcome::Returned(value) => {
             Err(crate::builtin_objects::stop_iteration(instance, Some(value)))
@@ -257,9 +294,40 @@ pub(crate) unsafe fn generator_close_native(
         object.mark_finished();
         return Ok(none());
     }
+    // **A-2b**：正在执行的生成器不能 close（参照 `gen_close`：`ValueError: generator already
+    // executing`，在调用处抛）。与 `throw` 同理，必须挡在链路由之前（执行中的帧状态不可信）。
+    if object.running() {
+        return Err(crate::executor::runtime::raise_builtin(
+            instance,
+            "ValueError",
+            "generator already executing",
+        ));
+    }
+    // **A-2b**：挂起于 `yield from` 且确实有被委托生成器 ⇒ 关闭**整条链**（最内层先收
+    // `GeneratorExit`，再逐层向外；显式循环，不吃原生栈）。
+    // 链只建一次（RAII 持有每层引用；`len == 1` 时落到下面的普通路径）。
+    let chain = crate::executor::yield_from_chain(instance, generator)?;
+    if chain.len() > 1 {
+        return match crate::executor::generator_close_through_yield_from(instance, &chain)? {
+            crate::executor::GeneratorOutcome::Returned(value) => Ok(value),
+            crate::executor::GeneratorOutcome::Yielded(value) => {
+                // SAFETY: 路由层已把"关闭中让出"转成 RuntimeError；这里只是防御性兜底。
+                unsafe { instance.release_object(value.as_ptr()) };
+                Err(crate::executor::runtime::raise_builtin(
+                    instance,
+                    "RuntimeError",
+                    "generator ignored GeneratorExit",
+                ))
+            }
+        };
+    }
     object.mark_finished();
     let exit = exception_instance(instance, "GeneratorExit", Vec::new());
     let outcome = crate::executor::resume_generator_with_raise(instance, generator, exit);
+    // SAFETY: `exit` 是本函数持有的新引用；`resume_generator_with_raise` 只借用（内部 incref
+    // 一份交给帧，帧清理时归还）⇒ 本函数这份用完要还（先前漏还 ⇒ 每次 `close` 漏一个
+    // `GeneratorExit` 实例）。
+    unsafe { instance.release_object(exit.as_ptr()) };
     match outcome {
         Ok(crate::executor::GeneratorOutcome::Yielded(value)) => {
             // 让出的值交回一份引用（异常要抛出去，值用不上了）
@@ -278,8 +346,10 @@ pub(crate) unsafe fn generator_close_native(
             let generator_exit = instance.hot_type(HotId::GeneratorExit)
                 .expect("异常层次在引导期已登记");
             if instance.is_subtype(ty, generator_exit) {
-                // SAFETY: 这一份由本函数持有。
-                unsafe { instance.release_object(exception.get().as_ptr()) };
+                // **A-2b**：改走 `RaiseRef::discard()`（release `Err` 那份＋必要时清 `pending`
+                // 槽，幂等）—— 先前手写 `release_object(exception.get())` 之后 `RaiseRef` 的
+                // `Drop` 还会再还一次 ⇒ **双重释放**（`close()` 无 `except` 时实测 core dump）。
+                exception.discard();
                 Ok(none())
             } else if instance.type_name(ty) == "StopIteration" {
                 // 生成器内部抛 `StopIteration` ⇒ `close` 交出它的返回值（有就取第一个实参）
@@ -290,13 +360,12 @@ pub(crate) unsafe fn generator_close_native(
                     Some(value) => {
                         // SAFETY: 值由异常对象持有，这里新增一份交给调用方。
                         unsafe { instance.incref_object(value.as_ptr()) };
-                        // SAFETY: 异常那份由本函数持有。
-                        unsafe { instance.release_object(exception.get().as_ptr()) };
+                        // 同上一臂：用 `discard()`（幂等），手写 release ＋ `Drop` 会双重释放。
+                        exception.discard();
                         Ok(value)
                     }
                     None => {
-                        // SAFETY: 同上。
-                        unsafe { instance.release_object(exception.get().as_ptr()) };
+                        exception.discard();
                         Ok(none())
                     }
                 }

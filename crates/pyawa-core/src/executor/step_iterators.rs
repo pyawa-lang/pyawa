@@ -701,6 +701,9 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                         // `running` 在委托帧出栈时由 `FrameSlot::finish_delegate` 清掉；
                         // 生成器引用新增一份交给委托帧（出栈时归还）。
                         generator.set_running(true);
+                        // **A-2b**：记下本次 `yield from` 的 `SEND` 前向目标（父帧若挂起于
+                        // yield from，throw／close 链路由在"内层返回"时要用它跳到 `END_SEND`）。
+                        frame.get().set_yield_from_return_target(target);
                         // SAFETY: receiver 在父帧值栈上，存活；新增一份交给委托帧。
                         unsafe { instance.incref_object(receiver.as_ptr()) };
                         return Err(ExecError::DeferredGeneratorSend {
