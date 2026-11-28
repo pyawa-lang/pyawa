@@ -104,6 +104,10 @@ jobs:
         run: node tests/wasm/e8_portability.js target/wasm32-unknown-unknown/release/pyawa_runtime.wasm --out portability-wasm-raw.json
       - name: E8 归一化（复用 tests/portability/runner.py 的一处真相）
         run: python3 tests/portability/runner.py --raw-json portability-wasm-raw.json --out portability-wasm.json --platform-label wasm32
+      # **E9（§12.21 E9／§12.22）**：A-4 已覆盖的深链（compare／gen-for／map／repr）在 wasm 上
+      # 不再撞宿主引擎调用栈；900 层成功、1200 层可捕获 RecursionError（不 trap）。
+      - name: E9 A-4 深链 900 层（wasm）
+        run: node tests/wasm/e9_a4_recursion.js target/wasm32-unknown-unknown/release/pyawa_runtime.wasm
       - uses: actions/upload-artifact@v4
         with:
           name: portability-wasm
