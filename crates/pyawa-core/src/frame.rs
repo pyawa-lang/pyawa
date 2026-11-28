@@ -82,6 +82,24 @@ pub struct Suspension {
     pub cursor: usize,
 }
 
+/// **A-4 P2（round 299）**：字节码 `CALL` 的**一次性完成模式**（按帧）。
+///
+/// 用途：`CALL` 命中的是"用户类实例化"或"用户可调用对象"时，真正的用户脚本调用是**内层**
+/// （`__init__`／`__call__`），不是 `call_from_bytecode` 的最外层目标。内层脚本帧交给驱动后，
+/// 驱动需要知道"子帧返回后怎么完成这条 CALL"：
+///
+/// - [`CallCompletion::Result`]：子帧返回值**就是** CALL 的结果（实例的 `__call__`）；
+/// - [`CallCompletion::Override`]：子帧返回值忽略，CALL 的结果是这个**预先建好的对象**
+///   （类实例化：`__new__`／槽已给出实例，`__init__` 只负责初始化；驱动还要校验它返回 `None`）。
+///
+/// **所有权**：`Override` 里的引用由本模式持有；消费方（`call_callable` 的挂起点 →
+/// `ExecError::DeferredScriptCall::result_override` → 驱动 `FrameSlot`）负责归还，未消费的由
+/// 守卫／清帧路径归还。**GC**：它可能在子帧执行期间只被 Rust 侧持有 ⇒ 进 `frame_traverse`。
+pub enum CallCompletion {
+    Result,
+    Override(NonNull<Header>),
+}
+
 py_object! {
     /// **BC-42** 要求的最小字段集。
     pub struct Frame {
@@ -148,6 +166,9 @@ py_object! {
             /// **S2（P0 起按帧）**：本帧"下一次字节码 CALL"的延迟目标（**借用**指针；
             /// `call_from_bytecode` 在调用前置位、返回前清空；只在一步之内有效）。
             deferred_target: Cell<Option<NonNull<Header>>>,
+            /// **A-4 P2**：本帧"下一次内层脚本调用"的 CALL 完成模式（见 [`CallCompletion`]）。
+            /// 只由 `call_callable` 在类实例化／实例 `__call__` 的**内层调用**前置位，一次性消费。
+            call_completion: RefCell<Option<CallCompletion>>,
         }
     }
 }
@@ -197,6 +218,11 @@ impl Frame {
         // **A-4 P0**：续点的 `memo` 是本帧持有的引用 ⇒ 清帧必须归还；延迟目标只是借用。
         self.finish_suspension(instance);
         self.deferred_target.set(None);
+        // **A-4 P2**：未消费的完成模式（`Override`）也是本帧持有的引用。
+        if let Some(CallCompletion::Override(value)) = self.call_completion.borrow_mut().take() {
+            // SAFETY: 这份由本帧持有。
+            unsafe { instance.release_object(value.as_ptr()) };
+        }
     }
 
     /// **把值栈截到 `depth`**（第 164 轮）——异常处理块入口必须弹到 `co_exceptiontable` 记的深度 ✓
@@ -283,6 +309,7 @@ impl Frame {
             yield_from_return_target: Cell::new(0),
             suspension: RefCell::new(None),
             deferred_target: Cell::new(None),
+            call_completion: RefCell::new(None),
         }
     }
 
@@ -740,6 +767,16 @@ impl Frame {
         self.deferred_target.set(target);
     }
 
+    /// **A-4 P2**：置位"下一次内层脚本调用"的 CALL 完成模式（**接手** `Override` 的那份引用）。
+    pub(crate) fn set_call_completion(&self, mode: CallCompletion) {
+        *self.call_completion.borrow_mut() = Some(mode);
+    }
+
+    /// **A-4 P2**：取走完成模式（一次性）；`Override` 的引用所有权交给调用方。
+    pub(crate) fn take_call_completion(&self) -> Option<CallCompletion> {
+        self.call_completion.borrow_mut().take()
+    }
+
     /// **BC-47**：挂起——把值栈**整体搬进**恢复点，并记下指令指针与异常表游标。
     /// 值栈项的所有权不变（只是换了存放位置），因此不会重复计数。
     pub fn suspend(&self) -> Result<(), FrameError> {
@@ -874,6 +911,10 @@ unsafe fn frame_traverse(ptr: *mut Header, visit: &mut dyn FnMut(*mut Header)) {
             visit(value.as_ptr());
         }
     }
+    // **A-4 P2**：未消费的 `CallCompletion::Override` 也是本帧持有的引用。
+    if let Some(CallCompletion::Override(value)) = frame.call_completion.borrow().as_ref() {
+        visit(value.as_ptr());
+    }
 }
 
 /// `BC-46`／`OM-20` ②：交出并释放帧持有的全部引用（`OM-21`：逐个释放，不递归）。
@@ -951,6 +992,11 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
     // **A-4 P0**：续点 `memo` 的引用要归还；延迟目标只是借用。
     frame.finish_suspension(instance);
     frame.deferred_target.set(None);
+    // **A-4 P2**：未消费的完成模式（`Override`）也要归还。
+    if let Some(CallCompletion::Override(value)) = frame.call_completion.borrow_mut().take() {
+        // SAFETY: 这份由本帧持有。
+        unsafe { instance.release_object(value.as_ptr()) };
+    }
 }
 
 /// **当前码元指针 → 所在指令的首选行号**（位置表首项 ✓）。
