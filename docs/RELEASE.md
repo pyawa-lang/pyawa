@@ -12,7 +12,8 @@
 - 发行版：**v0.1.0-alpha.1**（SemVer pre-release；打 tag 前可改）
 - ABI：**1.14**（`SPEC-c-abi`）；指令集：**2**
 - 冻结：**未冻结**；冻结随首个稳定发行版（`AB-81`）
-- 目标平台：`x86_64-unknown-linux-gnu`（已验证）· `wasm32-unknown-unknown`（**实验性**，浏览器／JS 宿主）
+- 目标平台：`x86_64-unknown-linux-gnu`（已验证）· `wasm32-unknown-unknown`（**实验性**，浏览器／JS 宿主）·
+  `aarch64-linux-android`／`aarch64-apple-ios`（**仅构建档**：staticlib／cdylib；未验证运行时）
 
 ## 构建
 
@@ -27,6 +28,12 @@ tools/cargo.sh build --workspace --lib --target wasm32-unknown-unknown --release
 
 # Windows x86_64（W1 最小构建；MSVC 工具链）——libs ＋ bins 可编译（能力域 provider 属 W3–W5）
 cargo build --workspace
+
+# 移动端库（PLAN §12.26 P2；**仅构建档**，未验证运行时；不签名、不打包）：
+#   iOS（macOS ＋ Xcode）          ⇒ target/aarch64-apple-ios/release/libpyawa_{abi,runtime}.a（**只出 staticlib**）
+#   Android（Linux ＋ Android NDK）⇒ target/aarch64-linux-android/release/libpyawa_{abi,runtime}.a（＋cdylib `.so`）
+tools/ci/mobile_build.sh ios       # 交叉构建 staticlib ＋ llvm-nm 导出符号检查
+tools/ci/mobile_build.sh android   # 自动探测 NDK／linker；staticlib＋cdylib ＋ 同上检查
 ```
 
 ## 集成（宿主三步）
@@ -56,6 +63,7 @@ cargo build --workspace
 |---|---|
 | 平台 | **Linux x86_64（已验证）**；**Web／浏览器（`wasm32-unknown-unknown`，实验性）**：E1–E8 库嵌入档已进 main（`4f9490cc`／`a8d6ad8a`），E8 子集同结果；**Windows x86_64：W1–W6＋原生 CLI（§12.23）＋runtime 运行矩阵（必需）＋§12.24 真实语义＋平台面补齐**——CI `windows` job **全绿**；**Windows CLI asyncio**：**默认 Proactor**（`P4`，round 282；P1–P3 数据面已进 main）＋ CI `asyncio.run` 冒烟；嵌入 API 不自动设策略（宿主自设）；**脚本可移植性（Linux×Windows）**：24/24 一致（main `7d1b0f0e`）。内存口径＝Windows 不做 memcheck |
 | 宿主语言 | C／C++（`pa.h`，含异步宿主驱动：`pa_resume`／`event`／host awaitable）；CPython 经 ctypes（已验证）；**JS（WASM，实验性）** |
+| 移动端（Android／iOS） | **仅「可构建」档**（`PLAN §12.26` P2；构建 #96／#98，文档 round 295）：交叉编译产出 `libpyawa_abi.a`／`libpyawa_runtime.a` 且 ABI 导出符号齐全（iOS **只出 staticlib**；Android 另出 cdylib `.so`）；CI job `移动端构建档`，只跑 main push／workflow_dispatch；**未**在真机／模拟器运行、**未**接移动端能力层、**未**做 App 集成／签名／打包；iOS 的 cdylib／运行档如实未接（见已知限制） |
 | ABI | **1.18**，**alpha 期未冻结**（1.15 `pa_resume`/`pa_throw`；1.16 `event` 域；1.17 host awaitable；1.18 `pa_clear_interrupt`） |
 | 指令集 | 2 |
 
@@ -80,6 +88,17 @@ cargo build --workspace
 - **Windows 上不做 memcheck（W6 口径）**：Windows 无 valgrind，Rust 1.98 stable 也无可用 ASan ⛔
   工具链 ⇒ 内存错误闸门仍以 **Linux `slowcheck`／valgrind** 为准；Windows CI job 只做**功能测试**
   （构建／provider／core＋lsp／参考宿主），**不声称内存验证**。
+- **移动端（Android／iOS）只到「可构建」档（`PLAN §12.26` P2；构建 #96／#98，文档 round 295）**：如实边界是
+  ① **未在真机／模拟器运行**（无运行时验收）⇒ 移动端的 `fs`／`net`／`clock` 真实 provider、`Lib/`
+  导入与能力语义**均未验证**；② ABI 冒烟**仅符号级**（`llvm-nm` 查 `paL_newstate` 等导出符号），
+  不做宿主链接／执行冒烟；③ iOS **不签名、不打包**，Android 不做 APK／App 集成；④ 该 CI job
+  只在 **main push／workflow_dispatch** 跑，且**不是**必需检查；⑤ 导出符号集与桌面档**同一份**
+  源码（无 `target_os` 分支增删导出），但移动端目标上的真实链接面未在 CI 之外验证；
+  ⑥ **iOS 只出 staticlib、cdylib 未接**：`pyawa-runtime` 的 unix 平台点仍声明 glibc／musl 的
+  `__errno_location`（Darwin 是 `__error`）⇒ iOS 上 cdylib 链接缺该符号（构建脚本对 iOS
+  去掉 `cdylib` crate-type），且 staticlib 里 `fs` 的 `utime` 族／`clock` 的 `localtime`·`mktime`
+  路径带**未解析符号** ⇒ 这些能力在 iOS 运行档如实未接（Android 的 bionic 有
+  `__errno_location`，cdylib 正常）。
 - Windows：**W1–W6 已完成** ＋ 原生 CLI（§12.23）＋ runtime 必需矩阵 ＋ `winreg` 真实语义首批
   ＋ `_winapi`/`_overlapped` 最小真实语义 ＋ **平台面补齐第一批**（`clock` 日历三槽、`fs.pipe`、
   `net.socketpair`、`dev`/`ino` 真值，§12.20 W2–W4）。conformance 在 Windows **是必需步骤且绿**
@@ -106,3 +125,10 @@ cargo build --workspace
 - **Windows（W1）**：本机交叉 `cargo check --workspace --target x86_64-pc-windows-msvc` **通过**
   （仅 type-check，不链接／不运行）；CI `windows` job 已接线（`cargo build --workspace` ＋
   `check.py`；`M3-COVERAGE` 显式 SKIP，原因见 `PLAN` §12.20 W1），GitHub runner 待首次实跑。
+- **移动端构建档（`PLAN §12.26` P2；构建 #96／#98，文档 round 295 补回）**：本机交叉验证
+  `aarch64-apple-ios`／`aarch64-linux-android`——`cargo build --release --lib` 产出 `libpyawa_abi.a`／
+  `libpyawa_runtime.a`（Android 另出 cdylib；iOS 只出 staticlib），`llvm-nm` 在 staticlib 里查到
+  `paL_newstate`／`pa_create`／`pa_destroy`／`pa_exec_string`／`pa_getglobal`／`pa_tointeger`／
+  `pa_tostring`／`pa_errmsg`；CI 实跑：验证期 PR 临时放行 run `46137598584` 两格绿（iOS staticlib
+  27,809,824 B／runtime 44,162,352 B，符号全 ✓；Android 同），**#98 起触发恢复为只在
+  main push／workflow_dispatch 跑**（该 job 不是必需检查）。

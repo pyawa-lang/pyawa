@@ -13,7 +13,7 @@ on:
 #              ＋ 参考宿主（MSVC）（PLAN §12.20 W1–W6 首批；M3-COVERAGE 显式 SKIP；
 #              Windows 不做 memcheck——口径见 RELEASE）
 #  - mobile：**仅 main push 与 workflow_dispatch** —— Android NDK（ubuntu）／iOS（macOS）交叉
-#            构建档：staticlib＋cdylib 产物 ＋ ABI 导出符号检查（PLAN §12.26 P2）。
+#            构建档：staticlib（Android 另出 cdylib）产物 ＋ ABI 导出符号检查（PLAN §12.26 P2）。
 #            **PR 不跑**（macOS runner 分钟数贵），且**不是**必需检查（WORKFLOW 的必需检查不变）。
 #  - full：PR／手动／每周 —— slowcheck 11 项（含基准闸：性能回退 + memcheck 子集）
 # 同一 PR 的新 push 取消旧 run（文档/提交迭代时尤其省时间；不取消 main 的独立 run）。
@@ -111,7 +111,8 @@ jobs:
           if-no-files-found: error
 
   # **移动端构建档**（`PLAN §12.26` P2）：aarch64-linux-android（Android NDK）／
-  # aarch64-apple-ios（Xcode）交叉构建 staticlib＋cdylib，并用 llvm-nm 检查 ABI 导出符号。
+  # aarch64-apple-ios（Xcode）交叉构建 staticlib（iOS 只出 staticlib；Android 另出 cdylib），
+  # 并用 llvm-nm 检查 ABI 导出符号。
   # **只在 main push 与 workflow_dispatch 跑**——PR 不跑（macOS runner 分钟数贵）；
   # 本 job **不是**必需检查（WORKFLOW 的必需检查清单不变）。
   mobile:
