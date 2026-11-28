@@ -656,8 +656,21 @@ A-2a ＝ emitter 规范形状 ＋ `execute_stack` 委托帧，只修 **send 向�
 `END_SEND`、异常按 `SEND` 偏移走父帧异常表；`enter_call/leave_call` 计 `recursion_limit`，
 **不碰 D1**），emitter 改回 CPython 3.14 规范形状（标签在 `SEND`、循环尾无 `POP_TOP`）。
 ⇒ ABI（未声明预算）200／900 层链成功、CLI 990 层成功、1200＋层可捕获 `RecursionError`；
-send 逐层传递与参照一致（conformance 407 0 新差异）。**A-2b（`throw`/`close`）与 A-4 仍未做**；
-`coroutine`／`await` 的 SEND 仍原生递归。
+send 逐层传递与参照一致（conformance 407 0 新差异）。
+
+**round 296（A-2b：`yield from` 的**生成器委托链** PEP 380 `throw`／`close` 链路由）**：A-2a 只修了 send／深度，
+`throw()`／`close()` 仍停在外层（throw 被外层 `except` 接住、close 只跑外层 `finally`）。已补：
+`Frame` 增"挂起于 `yield from`"状态（`suspended_yield_from` ＋ `SEND` 的 `END_SEND` 目标；
+挂起时值栈在恢复点里 ⇒ `_PyGen_yf` 等价判据读恢复点栈顶），throw 沿委托链**送到最内层**、
+close 从**最内层**逐层收 `GeneratorExit`（顺序＝最内层 finally 先），`StopIteration.value` 经
+`yield from` 回灌；链路由是**显式循环**（每层一次 `execute`），ABI 默认 64 下 200／900 层链的
+throw／close 也不炸（超 `recursion_limit` 才可捕获 `RecursionError`）。非委托路径语义与参照一致，
+另修了两处改前缺陷：执行中生成器上 throw／close 的 `ValueError: generator already executing`
+守卫、close 的 `GeneratorExit` 引用双重释放（批量 close 实测 core dump）。conformance 408/408、
+已知/新差异 **0**、Lib yield-from 探针（contextlib／email.iterators／enum／ChainMap）0 diff。
+**边界（改前既有，不在本轮）**：未启动生成器上 throw 的状态、非生成器子迭代器的 throw／close
+转发（两者参照分别为"作废生成器"与"调子对象 throw／close 属性"，本层仍按改前行为）。
+**A-4 仍未做**；`coroutine`／`await` 的 SEND 仍原生递归（状态标记显式排除 0x80／0x100／0x200 帧）。
 
 ### 12.23 Windows 原生 CLI：**已落地（2026-11-17，选项 A）**
 
