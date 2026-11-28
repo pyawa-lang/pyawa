@@ -223,13 +223,15 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
     Ok(Step::Continue)
 }
 
-/// **A-4 P0 试点判据**：这两个操作数的比较是否可以走**挂起内核**。
+/// **A-4 挂起判据**：这两个操作数的比较是否可以走**挂起内核**。
 ///
-/// 只对"两侧都是用户定义类、且都没有宿主对象协议钩子"的 rich compare 启用：
-/// - 用户类的富比较阶梯（`equality_compare_result`／`order_compare_result`）在给定
-///   用户调用结果下是**纯逻辑**（类型查询/子类判定，无不可回退的原生副作用）⇒ 可重放；
-/// - 内建容器/数值/混合类型仍走旧路径（`compare_public` 的结构比较与内建槽、host 对象
-///   属性钩子都不保证重放幂等）——P0 只试点，不扩面。
+/// **A-4 P1（round 298）起**：只要**至少一侧是用户定义类**、且都没有宿主对象协议钩子，就走
+/// 挂起版（六种 rich compare 全部）——混合情形（用户×内建、内建×用户、用户子类）的用户 dunder
+/// 也由内核转成子帧；建槽/重放在给定用户调用结果下是纯逻辑（类型查询／子类判定／内建槽兜底
+/// `builtin_richcompare` 都不派发用户 dunder）⇒ 可重放。
+///
+/// **仍走旧路径**：两侧都是内建（快路，零额外开销）；任一侧有 host 对象属性钩子
+/// （`host_object_ops` 的 `getattr_fn` 不在重放保证内）。
 fn compare_pilot_suspendable(
     instance: &Instance,
     left: NonNull<Header>,
@@ -239,7 +241,7 @@ fn compare_pilot_suspendable(
         return false;
     }
     instance.is_user_type_object(instance.type_of(left))
-        && instance.is_user_type_object(instance.type_of(right))
+        || instance.is_user_type_object(instance.type_of(right))
 }
 
 /// **A-4 P0 试点**：COMPARE_OP 的挂起版实现。

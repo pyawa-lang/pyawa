@@ -1081,6 +1081,105 @@ pub enum RichCompare {
     Fallback,
 }
 
+/// **A-4 P1（round 298）**：**内建侧的 richcompare**（等价内建类型的 `tp_richcompare` 槽）。
+///
+/// 参照 `do_richcompare` 按子类/左→右问两侧的 `tp_richcompare`：用户侧的 Python dunder 由
+/// `equality_compare_result`／`order_compare_result` 调用（可挂起），轮到**内建侧**时用本函数
+/// 回答。先前把内建侧直接交回 `compare_public`／`equality_public` 走完整协议 ⇒ 会把已经答过
+/// `NotImplemented` 的用户 dunder **再问一次**（round 297 §5 的既有偏差；`A() == 3` 实测本层
+/// 2 次 vs 参照 1 次）。
+///
+/// **返回 `Some(bool)` = 这个内建槽给出了结论；`None` = `NotImplemented`**（交回下一侧/兜底）。
+/// 只有**同一原生族**才给结论（跨族在参照里也返回 `NotImplemented`）：
+/// - 相等：数值族（int/float/bool/complex）、str、bytes/bytearray、list、tuple；
+/// - 顺序：int 族、str 族、bytes/bytearray、list 族、tuple 族（数值只做 int 族；
+///   float 子类的混合顺序属 P1 未覆盖边界）。
+///
+/// **边界（P1 如实）**：`dict`／`set` 子类与容器**元素**的用户回调仍走既有路径；本函数不派发
+/// 任何用户 dunder。
+pub(crate) fn builtin_richcompare(
+    instance: &Instance,
+    builtin: NonNull<Header>,
+    other: NonNull<Header>,
+    symbol: &str,
+) -> Result<Option<bool>, ExecError> {
+    let builtin_type = instance.type_of(builtin);
+    let other_type = instance.type_of(other);
+    let subtype = |ty: NonNull<TypeObject>, name: &str| {
+        instance
+            .type_named(name)
+            .is_some_and(|base| instance.is_subtype(ty, base))
+    };
+    let both = |name: &str| subtype(builtin_type, name) && subtype(other_type, name);
+    let both_numeric = (subtype(builtin_type, "int")
+        || subtype(builtin_type, "float")
+        || subtype(builtin_type, "bool")
+        || subtype(builtin_type, "complex"))
+        && (subtype(other_type, "int")
+            || subtype(other_type, "float")
+            || subtype(other_type, "bool")
+            || subtype(other_type, "complex"));
+    if symbol == "==" || symbol == "!=" {
+        // 同族才回答；跨族 = NotImplemented（参照的"身份兜底"由调用方 Fallback 做）。
+        let compatible = both_numeric
+            || both("str")
+            || (instance.bytes_like_value(builtin).is_some()
+                && instance.bytes_like_value(other).is_some())
+            || (instance.list_items(builtin).is_some() && instance.list_items(other).is_some())
+            || (instance.tuple_items(builtin).is_some() && instance.tuple_items(other).is_some());
+        if !compatible {
+            return Ok(None);
+        }
+        let equal = crate::executor::values::values_equal_public(instance, builtin, other)?;
+        return Ok(Some(if symbol == "==" { equal } else { !equal }));
+    }
+    // 顺序：同族才比较。
+    let ordering = if both("int") {
+        match (instance.int_of(builtin), instance.int_of(other)) {
+            (Some(left), Some(right)) => Some(left.cmp(&right)),
+            _ => None,
+        }
+    } else if both("str") {
+        instance.str_order_cmp(builtin, other)
+    } else if let (Some(left), Some(right)) = (
+        instance.bytes_like_value(builtin),
+        instance.bytes_like_value(other),
+    ) {
+        Some(left.cmp(&right))
+    } else if (instance.list_items(builtin).is_some() && instance.list_items(other).is_some())
+        || (instance.tuple_items(builtin).is_some() && instance.tuple_items(other).is_some())
+    {
+        instance.order_of(builtin, other)?
+    } else {
+        None
+    };
+    let Some(ordering) = ordering else {
+        return Ok(None);
+    };
+    use core::cmp::Ordering;
+    Ok(Some(match symbol {
+        "<" => ordering == Ordering::Less,
+        "<=" => ordering != Ordering::Greater,
+        ">" => ordering == Ordering::Greater,
+        ">=" => ordering != Ordering::Less,
+        _ => return Ok(None),
+    }))
+}
+
+/// dunder 名字 → 运算符号（按**该侧自己的方向**：右操作数的反射 dunder 用同一个符号，
+/// 即 `right.__gt__(left)` 回答的就是 `left > right`）。
+fn dunder_symbol(name: &str) -> &'static str {
+    match name {
+        "__eq__" => "==",
+        "__ne__" => "!=",
+        "__lt__" => "<",
+        "__le__" => "<=",
+        "__gt__" => ">",
+        "__ge__" => ">=",
+        _ => "",
+    }
+}
+
 /// **相等比较的"富结果"语义**（round 138）：参照的 `==`／`!=` 也**返回用户 `__eq__`／`__ne__` 的结果对象**
 /// （`test_richcmp.Vector` 的 `a == b` 返回 Vector ✓）；`None` ⇒ 走既有 `equality_public`（bool）兜底 ✓。
 pub fn equality_compare_result(
@@ -1102,6 +1201,15 @@ pub fn equality_compare_result(
 
     let left_type = instance.type_of(left);
     let right_type = instance.type_of(right);
+    // **宿主对象**仍走完整协议（`compare_public`／`equality_public` 的 `getattr_fn` 通道）：
+    // 内建槽语义不适用于 host ops（P0/P1 的挂起判据也显式排除它们）。
+    if instance.has_host_object_ops(left) || instance.has_host_object_ops(right) {
+        return Ok(None);
+    }
+    // **混合**（至少一侧是用户定义类）才由本函数按内建槽兜底；两侧都是内建 ⇒ 保持旧路径
+    // （容器逐元素 `equality_public` 会派发用户元素的 `__eq__` ✓，不能被结构 `values_equal` 取代）。
+    let mixed_with_user = instance.is_user_type_object(left_type)
+        || instance.is_user_type_object(right_type);
     let right_first = right_type != left_type && instance.is_subtype(right_type, left_type);
     let order: [(&str, NonNull<Header>, NonNull<Header>); 2] = if right_first {
         [(reflected, right, left), (direct, left, right)]
@@ -1123,18 +1231,20 @@ pub fn equality_compare_result(
         }
     }
     let mut attempted = false;
-    // **有"内建一侧"被跳过**（round 215 真 bug 修 ✗）：`Counter(...) == dict` 里 `Counter.__eq__`
-    // 返回 `NotImplemented` 后，参照会问**右侧内建 `dict.__eq__`**（返回 True ✓）；先前把内建侧
-    // 直接 `continue` ✗、最后又给 `Fallback`（身份兜底）⇒ 判 False ✗（`test_collections`
-    // `TestCounter.test_basics` 实测 `Counter(...) != {...}` ✓）。⇒ 记录"跳过过内建侧"，
-    // 此时**返回 `None`**（交回 `compare_public`／`equality_public` 走完整协议 ✓）。
-    let mut skipped_builtin = false;
     for (name, operand, other) in order {
         // **只对用户定义类启用富结果**（round 138 真 bug 修）：内建容器（`dict` 的
         // `test_equal_operator_modifying_operand` 会在 `__eq__` 里改字典 ✓）仍走既有
         // `equality_public` 的结构比较路径 ✗ ⇒ 否则会踩到"比较中途改动"的旧假设而崩 ✗。
         if !instance.is_user_type_object(instance.type_of(operand)) {
-            skipped_builtin = true;
+            // **A-4 P1**：混合情形下，内建侧就地回答（按 do_richcompare 的问序）；
+            // `None` = NotImplemented。两侧都是内建的比较保持旧路径（见上面的 `mixed_with_user`）。
+            if mixed_with_user {
+                if let Some(result) =
+                    builtin_richcompare(instance, operand, other, dunder_symbol(name))?
+                {
+                    return Ok(Some(RichCompare::Value(instance.new_bool(result))));
+                }
+            }
             continue;
         }
         if name == "__ne__" && !type_has_own_dunder(instance, operand, name) {
@@ -1171,11 +1281,13 @@ pub fn equality_compare_result(
         let _ = opcode;
         return Ok(Some(RichCompare::Value(result)));
     }
-    Ok(if attempted && !skipped_builtin {
-        Some(RichCompare::Fallback)
-    } else {
-        None
-    })
+    // **`attempted == false`**（没有任何用户 dunder 被问）⇒ 保持旧路径（`Counter(...) == dict`
+    // 这类"用户类型没有自己的 `__eq__`、靠内建结构比较"的场景仍走 `compare_public` ✓）。
+    if !attempted {
+        return Ok(None);
+    }
+    // 两侧都答 NI ⇒ 参照的身份兜底（`==` 身份、`!=` 取反；由 COMPARE_OP 的 Fallback 分支做）。
+    Ok(Some(RichCompare::Fallback))
 }
 
 /// **大小比较的"富结果"语义**（round 138，P3-42）：参照的 `<`／`<=`／`>`／`>=` **返回用户
@@ -1200,6 +1312,10 @@ pub fn order_compare_result(
     };
     let left_type = instance.type_of(left);
     let right_type = instance.type_of(right);
+    // **宿主对象**：保持原路径（下面循环里的 `has_host_object_ops` 分支直接走
+    // `call_protocol_method`／host getattr 通道）；内建槽兜底只用于混合的**非宿主**侧。
+    let mixed_with_user = instance.is_user_type_object(left_type)
+        || instance.is_user_type_object(right_type);
     let right_first = right_type != left_type && instance.is_subtype(right_type, left_type);
     let order: [(&str, NonNull<Header>, NonNull<Header>); 2] = if right_first {
         [(reflected, right, left), (direct, left, right)]
@@ -1213,6 +1329,14 @@ pub fn order_compare_result(
         if !(resolve_dunder(instance, operand, name).overrides(instance)
             || instance.has_host_object_ops(operand))
         {
+            // **A-4 P1**：混合情形下轮到内建侧 ⇒ 就地按该方向回答（`None` = NotImplemented）。
+            if mixed_with_user {
+                if let Some(result) =
+                    builtin_richcompare(instance, operand, other, dunder_symbol(name))?
+                {
+                    return Ok(Some(RichCompare::Value(instance.new_bool(result))));
+                }
+            }
             continue;
         }
         attempted = true;
@@ -1226,11 +1350,11 @@ pub fn order_compare_result(
         let _ = opcode;
         return Ok(Some(RichCompare::Value(result)));
     }
-    Ok(if attempted {
-        Some(RichCompare::Fallback)
-    } else {
-        None
-    })
+    if !attempted {
+        return Ok(None);
+    }
+    // 两侧都答 NI ⇒ Fallback（COMPARE_OP 对顺序比较报 TypeError）。
+    Ok(Some(RichCompare::Fallback))
 }
 
 /// **`==` 的完整语义**（`P3-42` 特殊方法派发，round 44）：用户类先问 `__eq__`；容器**逐元素**
