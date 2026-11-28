@@ -123,6 +123,20 @@ pub enum ExecError {
         sent: NonNull<Header>,
         return_target: usize,
     },
+    /// **A-4 P3c**：`FOR_ITER` 命中生成器 ⇒ 生成器帧作为**委托帧**压进同一 `execute_stack`
+    /// （不再 `resume_generator → execute`）。`generator`／`sent` 都是**新引用**。
+    DeferredGeneratorIter {
+        generator: NonNull<Header>,
+        sent: NonNull<Header>,
+        jump_target: usize,
+    },
+    /// **A-4 P3c**：`next(gen)`／`next(gen, default)` 命中生成器 ⇒ 同上，完成语义是 `Next`。
+    /// `default` 是**新引用**（无 default 为 `None`）。
+    DeferredGeneratorNext {
+        generator: NonNull<Header>,
+        sent: NonNull<Header>,
+        default: Option<NonNull<Header>>,
+    },
     /// **A-4 P0（round 297）· 挂起内核**：某条 opcode 在 `frame.suspension` 授权区间内需要调用
     /// **用户 Python 函数** ⇒ `call_callable` 已把帧**准备完毕**（参数绑定／`f_back`／`enter_call`
     /// 都记过）却没跑函数体；这个错误把帧交回 [`execute_stack`] 压栈。
@@ -2587,11 +2601,22 @@ fn instruction_term(opcode_number: u8) -> Option<(OpGroup, &'static str)> {
 /// 委托帧与脚本调用帧共用同一个 [`FrameSlot`]／`execute_stack`：让出值回填父帧继续父帧的
 /// `YIELD_VALUE`、返回时回填并跳 `END_SEND`、异常按 `SEND` 偏移走父帧异常表；**每帧不新开
 /// 原生 `execute`**（因此不吃 D1；深度计 `recursion_limit`）。
+/// **A-4 P3c**：委托帧的**完成语义**。
+#[derive(Clone, Copy)]
+pub(crate) enum DelegateMode {
+    /// `yield from`（A-2a）：让出 ⇒ 父帧继续；返回 ⇒ 返回值压父帧并跳 `END_SEND`。
+    Send { return_target: usize },
+    /// `FOR_ITER` 命中生成器：让出 ⇒ 值压父帧、父帧继续；返回 ⇒ 压 NULL 占位并跳耗尽目标。
+    ForIter { jump_target: usize },
+    /// `next(gen)`：让出 ⇒ 值即 CALL 结果；返回 ⇒ `StopIteration(返回值)`（带 default 时压默认值）。
+    Next,
+}
+
 struct DelegateSlot {
     /// 被委托的生成器（本槽持有一份引用：出栈时清 `running`、按需标 `finished` 并归还）。
     generator: NonNull<Header>,
-    /// 内层 `return` 时父帧要跳到的 `END_SEND` 码元位置。
-    return_target: usize,
+    /// 完成语义（`Send`／`ForIter`／`Next`）。
+    mode: DelegateMode,
 }
 
 struct FrameSlot<'a> {
@@ -2666,7 +2691,7 @@ impl<'a> FrameSlot<'a> {
         frame: Owned<'a, Frame>,
         generator: NonNull<Header>,
         sent: NonNull<Header>,
-        return_target: usize,
+        mode: DelegateMode,
     ) -> Result<Self, ExecError> {
         let mut slot = match Self::new(instance, frame) {
             Ok(slot) => slot,
@@ -2688,7 +2713,7 @@ impl<'a> FrameSlot<'a> {
             }
             return Err(error.into());
         }
-        slot.delegate = Some(DelegateSlot { generator, return_target });
+        slot.delegate = Some(DelegateSlot { generator, mode });
         Ok(slot)
     }
 
@@ -2958,6 +2983,20 @@ fn execute_stack<'a>(
                 instance.leave_call();
             }
             // **A-2a**：异常逃出委托帧 ⇒ 生成器作废（置 finished／清 running／还引用）。
+            // **A-4 P3c**：先记下委托语义与"是否 CO_ITERABLE_COROUTINE"（`finish_delegate` 会
+            // 清掉 delegate 字段）。
+            let delegate_mode = child.delegate.as_ref().map(|delegate| delegate.mode);
+            let delegate_iterable_coroutine = child.delegate.as_ref().is_some_and(|delegate| {
+                // SAFETY: delegate.generator 由本槽持有，存活。
+                let object = unsafe { &*delegate.generator.as_ptr().cast::<GeneratorObject>() };
+                let frame_header = object.frame();
+                // SAFETY: 帧由生成器持有，存活。
+                let frame = unsafe { &*frame_header.as_ptr().cast::<Frame>() };
+                frame
+                    .code()
+                    .map(|code| unsafe { code.cast::<CodeObject>().as_ref() }.flags() & 0x100 != 0)
+                    .unwrap_or(false)
+            });
             child.finish_delegate(instance, true);
             let resume_op = child.resume_op;
             if let Some(overridden) = child.override_result.take() {
@@ -2967,6 +3006,38 @@ fn execute_stack<'a>(
             }
             let next_default = child.next_default.take();
             drop(child);
+            let mut exception = exception;
+            if matches!(delegate_mode, Some(DelegateMode::Next)) && delegate_iterable_coroutine {
+                // **A-4 P3c**：与 `resume_generator` 的 CO_ITERABLE_COROUTINE 分支同口径：
+                // 体里逃出的 `StopIteration` ⇒ `RuntimeError: generator raised StopIteration`
+                // （带 cause／context）。
+                // SAFETY: exception 是存活对象。
+                let raised = unsafe { exception.get().as_ref() }.ty();
+                let stop = instance.hot_type(HotId::StopIteration).expect("StopIteration 已登记");
+                if instance.is_subtype(raised, stop) {
+                    let message = "generator raised StopIteration";
+                    let wrapper = crate::builtin_objects::exception_instance(
+                        instance,
+                        "RuntimeError",
+                        vec![instance.new_str(message)],
+                    );
+                    // 原异常给 cause／context 各一份（外加错误自己那份 ⇒ 先加两份）。
+                    // SAFETY: exception 存活。
+                    unsafe {
+                        instance.incref_object(exception.get().as_ptr());
+                        instance.incref_object(exception.get().as_ptr());
+                    }
+                    let _ = crate::builtin_objects::ExceptionObject::set_cause_context_suppress(
+                        instance,
+                        wrapper,
+                        Some(exception.get()),
+                        Some(exception.get()),
+                        true,
+                    );
+                    exception.discard();
+                    exception = crate::raise_guard::RaiseRef::from_owned(instance, wrapper);
+                }
+            }
             if stack.is_empty() {
                 // 底帧没接住 ⇒ 交回 `call_callable`（它会按"调用者上下文"补链并上抛）。
                 return Err(ExecError::Raised { exception });
@@ -3052,10 +3123,7 @@ fn execute_stack<'a>(
                 let mut child = stack.pop().expect("上面已判非底");
                 instance.leave_call();
                 // **A-2a**：委托帧要收生成器记账（置 finished／清 running／还引用）。
-                let delegate_target = child
-                    .delegate
-                    .as_ref()
-                    .map(|delegate| delegate.return_target);
+                let delegate_mode = child.delegate.as_ref().map(|delegate| delegate.mode);
                 let resume_op = child.resume_op;
                 let override_result = child.override_result.take();
                 let next_default = child.next_default.take();
@@ -3099,6 +3167,61 @@ fn execute_stack<'a>(
                     }
                     continue;
                 }
+                // **A-4 P3c**：生成器委托帧的完成语义（`yield from`／`FOR_ITER`／`next`）。
+                if let Some(mode) = delegate_mode {
+                    match mode {
+                        DelegateMode::Send { return_target } => {
+                            if let Some(default) = next_default {
+                                // SAFETY: 默认值只在 `next` 模式用；这里归本槽归还。
+                                unsafe { instance.release_object(default.as_ptr()) };
+                            }
+                            // **接管语义**：`Frame::push` 接手 `raw`（新引用）。
+                            parent.frame.get().push(raw)?;
+                            parent.decoder.set_position(return_target);
+                        }
+                        DelegateMode::ForIter { jump_target } => {
+                            if let Some(default) = next_default {
+                                // SAFETY: 同上。
+                                unsafe { instance.release_object(default.as_ptr()) };
+                            }
+                            // 生成器跑完：`for` 只要"耗尽"占位，返回值丢弃。
+                            // SAFETY: `raw` 是本分支的新引用。
+                            unsafe { instance.release_object(raw.as_ptr()) };
+                            push(instance, parent.frame.get(), instance.singletons().null())?;
+                            parent.decoder.set_position(jump_target);
+                        }
+                        DelegateMode::Next => {
+                            if let Some(default) = next_default {
+                                // `next(gen, default)`：生成器正常收尾 ⇒ 用默认值（`.value` 不用）。
+                                // SAFETY: `raw` 是本分支的新引用。
+                                unsafe { instance.release_object(raw.as_ptr()) };
+                                if let Err(error) = parent.frame.get().push(default) {
+                                    // SAFETY: push 失败 ⇒ 默认值那份归本驱动归还。
+                                    unsafe { instance.release_object(default.as_ptr()) };
+                                    return Err(error.into());
+                                }
+                            } else {
+                                // `next(gen)`：`StopIteration(<返回值>)` 抛在 CALL 位置。
+                                let error =
+                                    crate::builtin_objects::stop_iteration(instance, Some(raw));
+                                match error {
+                                    ExecError::Raised { exception } => {
+                                        match dispatch_into_frame(instance, parent, exception) {
+                                            Ok(()) => continue,
+                                            Err(ExecError::Raised { exception }) => {
+                                                pending_raise = Some(exception);
+                                                continue;
+                                            }
+                                            Err(other) => return Err(other),
+                                        }
+                                    }
+                                    other => return Err(other),
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if let Some(default) = next_default {
                     // `next()` 正常返回：默认值不再需要，子帧返回值即 CALL 结果。
                     // SAFETY: 这份由本槽持有。
@@ -3122,10 +3245,6 @@ fn execute_stack<'a>(
                 // `Frame::push` 直接接手；不能用借用语义的 `runtime::push`（那会再加一份 ⇒ 每次
                 // 脚本调用漏一个返回值引用——`bad_exit_does_not_leak` 实测抓到的就是这个）。
                 parent.frame.get().push(raw)?;
-                // **A-2a**：内层生成器返回 ⇒ 父帧跳 `END_SEND`（把返回值从"接收者"里摘出来）。
-                if let Some(target) = delegate_target {
-                    parent.decoder.set_position(target);
-                }
                 continue;
             }
             Ok(FrameEvent::Yield(value)) => {
@@ -3149,6 +3268,11 @@ fn execute_stack<'a>(
                 instance.leave_call();
                 // 让出只是挂起：清 running、保留生成器（不标 finished）。
                 child.finish_delegate(instance, false);
+                // **A-4 P3**：`next(obj, default)` 让出 ⇒ 默认值不再需要。
+                if let Some(default) = child.next_default.take() {
+                    // SAFETY: 这份由本槽持有。
+                    unsafe { instance.release_object(default.as_ptr()) };
+                }
                 if let Some(overridden) = child.override_result.take() {
                     // SAFETY: 这份由本槽持有；完成帧不该让出，走到这里只做归还。
                     unsafe { instance.release_object(overridden.as_ptr()) };
@@ -3186,6 +3310,82 @@ fn execute_stack<'a>(
                 stack.push(slot);
                 continue;
             }
+            Err(ExecError::DeferredGeneratorIter {
+                generator,
+                sent,
+                jump_target,
+            }) => {
+                // **A-4 P3c**：`FOR_ITER` 命中生成器 ⇒ 把生成器帧作为委托帧压栈
+                // （不再 `resume_generator → execute`）。`running` 已由 handler 置位；
+                // `finish_delegate` 出栈时清 `running`／按需标 `finished`。
+                let frame_header =
+                    unsafe { (&*generator.as_ptr().cast::<GeneratorObject>()).frame() };
+                // SAFETY: 帧由生成器持有，这里新增一份引用交给守卫。
+                unsafe { instance.incref_object(frame_header.as_ptr()) };
+                let child: Owned<'a, Frame> = Owned::new(frame_header.cast::<Frame>(), instance);
+                let slot = match FrameSlot::new_delegate(
+                    instance,
+                    child,
+                    generator,
+                    sent,
+                    DelegateMode::ForIter { jump_target },
+                ) {
+                    Ok(slot) => slot,
+                    Err(error) => {
+                        // `enter_call`／`running` 已由 handler 记账 ⇒ 建槽失败要还回去。
+                        instance.leave_call();
+                        let object =
+                            unsafe { &*generator.as_ptr().cast::<GeneratorObject>() };
+                        object.set_running(false);
+                        // SAFETY: `new_delegate` 失败已归还 generator／sent。
+                        unsafe { instance.release_object(generator.as_ptr()) };
+                        return Err(error);
+                    }
+                };
+                // **P3c**：首次恢复即"已启动"。
+                // SAFETY: generator 由本槽持有，存活。
+                unsafe { &*generator.as_ptr().cast::<GeneratorObject>() }.mark_started();
+                stack.push(slot);
+                continue;
+            }
+            Err(ExecError::DeferredGeneratorNext {
+                generator,
+                sent,
+                default,
+            }) => {
+                let frame_header =
+                    unsafe { (&*generator.as_ptr().cast::<GeneratorObject>()).frame() };
+                // SAFETY: 帧由生成器持有，这里新增一份引用交给守卫。
+                unsafe { instance.incref_object(frame_header.as_ptr()) };
+                let child: Owned<'a, Frame> = Owned::new(frame_header.cast::<Frame>(), instance);
+                let mut slot = match FrameSlot::new_delegate(
+                    instance,
+                    child,
+                    generator,
+                    sent,
+                    DelegateMode::Next,
+                ) {
+                    Ok(slot) => slot,
+                    Err(error) => {
+                        instance.leave_call();
+                        let object =
+                            unsafe { &*generator.as_ptr().cast::<GeneratorObject>() };
+                        object.set_running(false);
+                        // SAFETY: `new_delegate` 失败已归还 generator／sent；default 仍归本臂。
+                        if let Some(value) = default {
+                            unsafe { instance.release_object(value.as_ptr()) };
+                        }
+                        unsafe { instance.release_object(generator.as_ptr()) };
+                        return Err(error);
+                    }
+                };
+                // **P3c**：首次恢复即"已启动"（`send` 的 just-started 判定依赖它）。
+                // SAFETY: generator 由本槽持有，存活。
+                unsafe { &*generator.as_ptr().cast::<GeneratorObject>() }.mark_started();
+                slot.next_default = default;
+                stack.push(slot);
+                continue;
+            }
             Err(ExecError::SuspendScriptCall { frame: child_frame }) => {
                 // **A-4 P0**：父帧 opcode 挂起 ⇒ 压子帧；返回时结果进父帧续点并回卷重放。
                 // SAFETY: `child_frame` 是 `call_callable` 用 `mem::forget` 转移过来的**新引用**。
@@ -3212,7 +3412,7 @@ fn execute_stack<'a>(
                     child,
                     generator,
                     sent,
-                    return_target,
+                    DelegateMode::Send { return_target },
                 ) {
                     Ok(slot) => slot,
                     Err(error) => {

@@ -63,59 +63,51 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // SAFETY: iterator 在帧值栈上，存活。
                     let ty = unsafe { iterator.as_ref() }.ty();
                     if ty == instance.hot_type(HotId::Generator).expect("generator 已登记") {
-                        // 生成器：`FOR_ITER` 的"取下一个"就是**恢复生成器的帧**（驱动实测骨架
-                        // `CALL → GET_ITER → FOR_ITER`）；让出就压让出的值，跑完就走耗尽路径。
+                        // **A-4 P3c**：`FOR_ITER` 的"取下一个"把生成器帧作为**委托帧**压进同一
+                        // `execute_stack`（不再 `resume_generator → execute`）：
+                        // 让出 ⇒ 值压父帧、父帧继续；返回 ⇒ 压 NULL 占位并跳耗尽目标；
+                        // 异常 ⇒ 父帧异常表（由驱动统一派发）。
                         // SAFETY: 类型身份已确认。
                         let generator = unsafe { &*iterator.as_ptr().cast::<GeneratorObject>() };
-                        if !generator.finished() {
-                            let frame_header = generator.frame();
-                            let generator_frame = Owned::new(
-                                // SAFETY: frame_header 由生成器持有，存活；这里新增一份引用。
-                                {
-                                    unsafe { instance.incref_object(frame_header.as_ptr()) };
-                                    frame_header.cast::<Frame>()
-                                },
-                                instance,
-                            );
-                            // 顺序**不能反**：`resume` 会用恢复点里的值栈**覆盖**当前值栈，
-                            // 所以先恢复，再压"送进去的值"（首轮是 `None`，会被序言的 `POP_TOP` 丢掉；
-                            // 之后 `x = yield v` 的取值就来自这里）。
-                            if generator_frame.get().is_suspended() {
-                                generator_frame.get().resume()?;
-                            }
-                            push(instance, generator_frame.get(), instance.singletons().none())?;
-                            let outcome = execute(instance, &generator_frame);
-                            match outcome {
-                                Ok(ExecOutcome::Yielded(value)) => {
-                                    frame.get().push(value)?;
-                                }
-                                Ok(ExecOutcome::Returned(_)) => {
-                                    generator.mark_finished();
-                                    push(instance, frame.get(), instance.singletons().null())?;
-                                    let target = instruction.jump_target().ok_or(
-                                        ExecError::Unsupported {
-                                            opcode: opcode_number,
-                                            what: "BC-55：这条指令没有跳转目标",
-                                        },
-                                    )?;
-                                    decoder.set_position(target);
-                                }
-                                Err(error) => return Err(error),
-                            }
-                        } else {
+                        let target = instruction.jump_target().ok_or(
+                            ExecError::Unsupported {
+                                opcode: opcode_number,
+                                what: "BC-55：这条指令没有跳转目标",
+                            },
+                        )?;
+                        if generator.finished() {
                             push(instance, frame.get(), instance.singletons().null())?;
-                            let target =
-                                instruction
-                                    .jump_target()
-                                    .ok_or(ExecError::Unsupported {
-                                        opcode: opcode_number,
-                                        what: "BC-55：这条指令没有跳转目标",
-                                    })?;
                             decoder.set_position(target);
+                            return Ok(Step::Continue);
                         }
-                        return Ok(Step::Continue);
+                        // 重入守卫（与 `resume_generator` 同文案）。
+                        if generator.running() {
+                            let word = instance.type_name(ty);
+                            return Err(raise_builtin(
+                                instance,
+                                "ValueError",
+                                &format!("{word} already executing"),
+                            ));
+                        }
+                        // 委托帧计入**语义**递归额度（`recursion_limit`；同 A-2a SEND 口径）。
+                        if instance.enter_call().is_err() {
+                            return Err(instance.raise_builtin_error(
+                                "RecursionError",
+                                "maximum recursion depth exceeded",
+                            ));
+                        }
+                        generator.set_running(true);
+                        // SAFETY: iterator 在父帧值栈上，存活；新增一份交给委托帧。
+                        unsafe { instance.incref_object(iterator.as_ptr()) };
+                        // "送进去的值"是 `None`（`for` 不 send）；新增一份，`new_delegate` 接手。
+                        let sent = instance.retain(instance.singletons().none());
+                        return Err(ExecError::DeferredGeneratorIter {
+                            generator: iterator,
+                            sent,
+                            jump_target: target,
+                        });
                     }
-                    // **A-4 P3**：用户脚本 `__next__` ⇒ 走挂起内核。子帧的 `StopIteration`
+// **A-4 P3**：用户脚本 `__next__` ⇒ 走挂起内核。子帧的 `StopIteration`
                     // 由驱动捕获进续点（`capture_stop_iteration`），重放时翻成"耗尽"跳转。
                     if user_next_is_script(instance, iterator) {
                         let ip = frame.get().instruction_pointer();
@@ -195,7 +187,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                         }
                         return Ok(Step::Continue);
                     }
-                    // **协议迭代器也接** ✓（task-18 真 bug 修 ✗）：先前这里对"非本层接线的迭代器"**直接报
+                                        // **协议迭代器也接** ✓（task-18 真 bug 修 ✗）：先前这里对"非本层接线的迭代器"**直接报
                     // 未接线** ✗ ⇒ 用户类（`__iter__`／`__next__`）与 `open()` 的文件对象在 `for` 里全进不去 ✓。
                     // `advance_iterator` 自己就带 `__next__` 协议分支 ✓（`OM-11` 属性通道 ✓，`next()` 同一条 ✓）
                     // ⇒ 这一格判断本来就是**多余**的 ✓；耗尽仍照下面那条 FOR_ITER 的跳转收尾 ✓。
