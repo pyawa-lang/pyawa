@@ -83,7 +83,12 @@ tools/ci/mobile_build.sh android   # 自动探测 NDK／linker；staticlib＋cdy
   ⑧ **wasm 的原生递归深度受宿主引擎限制**：脚本→脚本递归走显式帧栈（可 1000），但「内建回调
   → 脚本」仍靠 Rust 递归；`-zstack-size` 只扩线性内存栈，**扩不了宿主引擎的 wasm 调用栈** ⇒
   实测（Node v24.22.1）约 500–600 层 Python 回调即 `RangeError` trap（不可捕获）⇒ wasm 保持
-  `PYAWA_NATIVE_DEPTH` 默认 64（详见 `DIV-11`）；⑨ wasm32 的 `usize` 是 32 位 ⇒ ABI 值线格式按 **wasm32 布局**（`pa_host` **12 字节**），JS 侧不得
+  `PYAWA_NATIVE_DEPTH` 默认 64（详见 `DIV-11`）。**A-4（round 304，E9）起**：A-4 已覆盖的路径
+  （六种 rich compare／用户迭代器＋`map`・`filter`／生成器作迭代器／`repr`・`str` 用户回调）已改走
+  堆上挂起内核，wasm release 实测 **900 层成功、不 trap**（1200 层可捕获 `RecursionError`）；
+  **仍受限**：P3b（`zip`／`islice` 等其它专用迭代器链）、P5（`sorted`／`list.sort`）、
+  `coroutine`／`await`、用户脚本 `__new__`、A-1 worklist 的元素 dunder 本身等**未覆盖**路径仍可能
+  撞宿主调用栈；⑨ wasm32 的 `usize` 是 32 位 ⇒ ABI 值线格式按 **wasm32 布局**（`pa_host` **12 字节**），JS 侧不得
   按 64 位宿主布局读写。
 - **Windows 上不做 memcheck（W6 口径）**：Windows 无 valgrind，Rust 1.98 stable 也无可用 ASan ⛔
   工具链 ⇒ 内存错误闸门仍以 **Linux `slowcheck`／valgrind** 为准；Windows CI job 只做**功能测试**

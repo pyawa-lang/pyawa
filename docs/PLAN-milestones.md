@@ -606,6 +606,7 @@ os **1/1**；首跑暴露的 CRLF 问题已由 `ee2c809e` 的 universal-newlines
 | **E6** | 文档：`RELEASE.md` 增 Web 行与限制 | 文档与实现一致 |
 | **E7 ✓（2026-11-21 进 main）** | 库嵌入档：多实例隔离／宿主函数／stdout 经宿主 `fs_write` | `tests/wasm/e7_embedding.js` PASS（main `a8d6ad8a`） |
 | **E8 ✓（2026-11-21 进 main）** | 可移植子集：10 个纯计算/Rust 模块脚本，node 运行＋canonical raw JSON；`compare.py --subset-file` 做 Linux×WASM 同结果 | E8 子集 10/10 一致（CI `portability-compare`；main `a8d6ad8a`） |
+| **E9 ✓（round 304）** | **A-4 深链在 wasm 上不吃宿主引擎调用栈**：六种 rich compare／用户迭代器＋`map`・`filter`／生成器作迭代器／`repr`・`str` 用户回调四类链 | `tests/wasm/e9_a4_recursion.js`：wasm release 上 900 层成功（不 trap）、1200 层可捕获 `RecursionError` 且实例仍可用；CI wasm job 实跑 PASS |
 
 **不在本单**：`wasm32-wasi` 宿主、Web Worker 多线程、浏览器文件系统（OPFS）。
 
@@ -679,6 +680,14 @@ compare（内建/混合/host 仍走旧路径）：ABI 默认原生预算 **64** 
 1200 层可捕获 `RecursionError`，语义/调用次数/反射/异常 traceback/refcount 与 python3 3.14.4 对拍一致。
 **P1 ✓（round 298）**：六种 rich compare（`__eq__`／`__ne__`／`__lt__`／`__le__`／`__gt__`／`__ge__`）全部接入挂起内核，混合情形（用户×内建／内建×用户／用户子类）的 dunder 同样挂起、一次派发（修掉 P0 登记的"问两次"偏差；内建侧由 `builtin_richcompare` 按 `tp_richcompare` 槽语义回答）；**P2 ✓（round 299）**：用户类实例化（原生 `__new__` 槽 ＋ 脚本 `__init__`）与用户可调用对象（脚本 `__call__`）接入完成模式 `CallCompletion`（`Result`／`Override`，子帧交回驱动、`__init__` 返回值按参照校验、自定义元类 `__call__` 按参照派发）；用户脚本 `__new__` 仍嵌套。**P3 ✓（round 300）**：用户迭代器协议（`GET_ITER`／`FOR_ITER`／`next(obj[, default])` 的用户`__iter__`／`__next__` 走挂起内核，`StopIteration` 作耗尽捕获）＋ **A-3 并入**：`map`／`filter`链用**堆上显式 worklist**（900 层不再逐层原生递归）。**余项**：生成器作迭代器（`for x in gen`）仍 `resume_generator → execute` 嵌套（P3c）；`zip`／`islice` 等其他专用迭代器链仍原生递归（受 `recursion_limit`／A-0，不吃 D1）。**P3c ✓（round 301）**：生成器作迭代器（`for x in gen`／`next(gen)`）的生成器帧作为**委托帧**压进同一 `execute_stack`（`DelegateMode` 扩 `ForIter`／`Next`；running 守卫、`enter_call` 深度记账、`StopIteration.value`／默认值、PEP479 既有口径），ABI 默认 64 下200／900 层成功。**P4 ✓（round 302）**：`repr(obj)`／`str(obj)` 的用户脚本 `__repr__`／`__str__`（含 `str` 回退）走 `CallCompletion::Text` 挂起；返回值必须是 `str`（含子类，否则参照 TypeError）；A-1 内建容器 worklist 不动，`list`／`dict` 套深链用户对象 repr 的**内部 recur** 已挂起。**余项**：A-1 worklist 的**元素 dunder 本身**仍每元素一次原生调用（P4b）；`format`／f-string `!r`／`!s`／`__format__` 未挂起。**P5（有状态内建）待做**；`coroutine`／`await` 的 SEND 仍原生递归
 （状态标记显式排除 0x80／0x100／0x200 帧）。
+
+**E9 ✓（round 304）**：wasm 上的 A-4 深链验收（`PLAN §12.21 E9`）。round 291 spike 曾在 wasm
+（Node v24.22.1）实测约 500–600 层 Python 回调即 `RangeError` trap；A-4 P1–P4 把 compare／用户
+迭代器＋`map`・`filter`／生成器作迭代器／`repr`・`str` 用户回调改走堆上挂起内核后，
+`tests/wasm/e9_a4_recursion.js` 在 wasm **release** 上实测四条链 **900 层成功、不 trap**，
+**1200 层**四条链都抛可捕获 `RecursionError`（不是 `RangeError`/trap）且实例随后仍可用。
+**边界**：只验证 A-4 已覆盖路径；P3b（`zip`／`islice` 等专用迭代器链）／P5（`sorted`／`list.sort`）／
+`coroutine`／`await`／用户脚本 `__new__` 等**未覆盖**路径仍受宿主调用栈限制（wasm 默认预算仍 64）。
 
 ### 12.23 Windows 原生 CLI：**已落地（2026-11-17，选项 A）**
 
