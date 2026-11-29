@@ -61,6 +61,12 @@ pub(crate) enum NativePlan {
     /// A-4 P5a-2：`sorted`／`list.sort`／`min`／`max` 的 key 阶段（P5a-2b 接 driver）。
     #[allow(dead_code)] // P5a-2b 接线后使用
     Key(crate::builtin_objects::key_store::KeyPlan),
+    /// **A-4 P3b2b-1b-②**：`next(it[,default])` 对 FilterLike 脚本谓词链的续点。
+    ChainNext {
+        plan: crate::builtin_objects::chain_plan::ChainPlan,
+        /// 新引用；`next(it, default)` 的默认值（耗尽时交回）。
+        default: Option<NonNull<Header>>,
+    },
 }
 
 /// **A-4 P5a-1b**：`NativePlan::resume` 的统一结果（driver 只按这四支处理）。
@@ -90,6 +96,12 @@ impl NativePlan {
             }
             Self::Key(store) => store.for_each_ref(visit),
             Self::Sort(job) => job.for_each_ref(visit),
+            Self::ChainNext { plan, default } => {
+                plan.for_each_ref(visit);
+                if let Some(default) = default {
+                    visit(default.as_ptr());
+                }
+            }
         }
     }
 
@@ -102,6 +114,13 @@ impl NativePlan {
             }
             Self::Key(store) => store.release(instance),
             Self::Sort(job) => job.release(instance),
+            Self::ChainNext { plan, default } => {
+                plan.release(instance);
+                if let Some(default) = default {
+                    // SAFETY: 该引用由续点持有。
+                    unsafe { instance.release_object(default.as_ptr()) };
+                }
+            }
         }
     }
 }

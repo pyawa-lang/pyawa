@@ -1,0 +1,118 @@
+//! **A-4 P3b2b-1b-②**：`next(takewhile/dropwhile/filterfalse 脚本谓词链[, default])`。
+//!
+//! 走 `NativePlan::ChainNext`（CALL 结果语义，不是 FOR_ITER 出口）；测试值/default/
+//! StopIteration(args=()、value=None)/异常/惰性/30 次 refcount 0。
+#![allow(unused_unsafe)]
+
+use std::process::Command;
+fn cs(s:&str)->std::ffi::CString{std::ffi::CString::new(s).expect("NUL")}
+fn err(st:*mut pyawa_abi::pa_state)->String{let p=unsafe{pyawa_abi::pa_errmsg(st)};if p.is_null(){String::new()}else{unsafe{std::ffi::CStr::from_ptr(p)}.to_string_lossy().into_owned()}}
+fn run(st:*mut pyawa_abi::pa_state,src:&str)->i32{let s=cs(src);let m=cs("python");unsafe{pyawa_abi::pa_exec_string(st,s.as_ptr(),-1,core::ptr::null(),m.as_ptr(),core::ptr::null())}}
+fn g(st:*mut pyawa_abi::pa_state,n:&str)->Option<i64>{let n=cs(n);if unsafe{pyawa_abi::pa_getglobal(st,n.as_ptr())}!=0{return None;}let mut v=0;let rc=unsafe{pyawa_abi::pa_tointeger(st,-1,&mut v)};unsafe{pyawa_abi::pa_pop(st,1)};(rc==0).then_some(v)}
+
+const ABI_SCRIPT:&str=r#"import itertools
+import sys
+
+v_take = next(itertools.takewhile(lambda x: x < 3, iter([1, 2, 3])))
+v_drop = next(itertools.dropwhile(lambda x: x < 3, iter([1, 2, 3])))
+v_filter = next(itertools.filterfalse(lambda x: x % 2 == 0, iter([2, 3])))
+try:
+    next(itertools.takewhile(lambda x: False, iter([1])))
+    stop_ok = 0
+except StopIteration as e:
+    stop_ok = int(e.args == () and e.value is None)
+default_ok = int(next(itertools.takewhile(lambda x: False, iter([1])), "d") == "d")
+class Boom:
+    def __iter__(self):
+        yield 1
+        raise ValueError("boom")
+try:
+    list(itertools.takewhile(lambda x: True, Boom()))
+    boom_ok = 0
+except ValueError as e:
+    boom_ok = int(str(e) == "boom")
+consumed = []
+def gen():
+    for i in range(5):
+        consumed.append(i)
+        yield i
+v_lazy = next(itertools.takewhile(lambda x: x < 2, gen()))
+lazy_ok = int(v_lazy == 0 and consumed == [0])
+
+def refs_probe():
+    s = object(); base = sys.getrefcount(s)
+    for _ in range(30):
+        it = itertools.takewhile(lambda v: True, [s])
+        x = next(it); x = None; it = None
+        it = itertools.dropwhile(lambda v: False, [s])
+        x = next(it); x = None; it = None
+        it = itertools.filterfalse(lambda v: False, [s])
+        x = next(it); x = None; it = None
+    return sys.getrefcount(s) - base
+refs = refs_probe()
+"#;
+#[test]
+fn abi_next_filterlike_chains() {
+    std::thread::Builder::new().stack_size(64*1024*1024).spawn(||{
+        let st=pyawa_runtime::paL_newstate(); assert!(!st.is_null());
+        let rc=run(st,ABI_SCRIPT); assert_eq!(rc,0,"exec：{}",err(st));
+        for (name,want) in [("v_take",1),("v_drop",3),("v_filter",3),("stop_ok",1),("default_ok",1),("boom_ok",1),("v_lazy",0),("lazy_ok",1),("refs",0)] {
+            assert_eq!(g(st,name),Some(want),"{name}；exec：{}",err(st));
+        }
+        unsafe{pyawa_abi::pa_destroy(st)};
+    }).expect("thread").join().expect("join");
+}
+#[test]
+fn cli_next_filterlike_chains_match_reference() {
+    let root=std::env::temp_dir().join(format!("pyawa-next-{}",std::process::id()));
+    let _=std::fs::remove_dir_all(&root); std::fs::create_dir_all(&root).expect("tmp");
+    let path=root.join("probe.py"); std::fs::write(&path,CLI_SCRIPT).expect("write");
+    let out=Command::new(env!("CARGO_BIN_EXE_pyawa")).arg(&path).current_dir(&root).env("PYAWA_NATIVE_DEPTH","2").output().expect("run");
+    let _=std::fs::remove_dir_all(&root);
+    assert!(out.status.success(),"status {:?}\nstdout:\n{}\nstderr:\n{}",out.status,String::from_utf8_lossy(&out.stdout),String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout),CLI_EXPECTED);
+    assert!(out.stderr.is_empty(),"stderr：{}",String::from_utf8_lossy(&out.stderr));
+}
+const CLI_SCRIPT:&str=r#"import itertools
+import sys
+
+v_take = next(itertools.takewhile(lambda x: x < 3, iter([1, 2, 3])))
+v_drop = next(itertools.dropwhile(lambda x: x < 3, iter([1, 2, 3])))
+v_filter = next(itertools.filterfalse(lambda x: x % 2 == 0, iter([2, 3])))
+try:
+    next(itertools.takewhile(lambda x: False, iter([1])))
+    stop_ok = 0
+except StopIteration as e:
+    stop_ok = int(e.args == () and e.value is None)
+default_ok = int(next(itertools.takewhile(lambda x: False, iter([1])), "d") == "d")
+class Boom:
+    def __iter__(self):
+        yield 1
+        raise ValueError("boom")
+try:
+    list(itertools.takewhile(lambda x: True, Boom()))
+    boom_ok = 0
+except ValueError as e:
+    boom_ok = int(str(e) == "boom")
+consumed = []
+def gen():
+    for i in range(5):
+        consumed.append(i)
+        yield i
+v_lazy = next(itertools.takewhile(lambda x: x < 2, gen()))
+lazy_ok = int(v_lazy == 0 and consumed == [0])
+
+def refs_probe():
+    s = object(); base = sys.getrefcount(s)
+    for _ in range(30):
+        it = itertools.takewhile(lambda v: True, [s])
+        x = next(it); x = None; it = None
+        it = itertools.dropwhile(lambda v: False, [s])
+        x = next(it); x = None; it = None
+        it = itertools.filterfalse(lambda v: False, [s])
+        x = next(it); x = None; it = None
+    return sys.getrefcount(s) - base
+refs = refs_probe()
+print(v_take, v_drop, v_filter, stop_ok, default_ok, boom_ok, v_lazy, lazy_ok, refs)
+"#;
+const CLI_EXPECTED:&str="1 3 3 1 1 1 0 1 0\n";

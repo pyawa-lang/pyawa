@@ -929,6 +929,12 @@ pub fn next_value(
             },
         };
     }
+    // **A-4 P3b2b-1b-②**：FilterLike 脚本谓词链的 `next(it[,default])` 走 ChainPlan 续点。
+    if filterlike_has_script(instance, iterator, 0)
+        && crate::executor::call::outer_call_is_builtin_next(instance)
+    {
+        return next_filterlike_plan(instance, iterator, default);
+    }
     // **A-4 P3**：用户脚本 `__next__` 且外层字节码 CALL 直命中内建 `next` ⇒ 把脚本帧交给驱动
     // （完成模式：正常返回即 `next()` 结果；带 `default` 时 `StopIteration` 由驱动换成默认值）。
     if user_next_is_script(instance, iterator)
@@ -973,6 +979,151 @@ pub fn next_value(
         }
         Err(other) => Err(other),
     }
+}
+
+/// **A-4 P3b2b-1b-②**：`next(FilterLike 脚本谓词链[, default])` 的挂起推进。
+pub(crate) fn next_filterlike_plan(
+    instance: &Instance,
+    iterator: NonNull<Header>,
+    default: Option<NonNull<Header>>,
+) -> Result<NonNull<Header>, ExecError> {
+    let default = default.map(|value| instance.retain(value));
+    let plan = crate::builtin_objects::chain_plan::ChainPlan::new(instance, iterator)?;
+    drive_next_filterlike(instance, plan, default, None)
+}
+
+fn drive_next_filterlike(
+    instance: &Instance,
+    mut plan: crate::builtin_objects::chain_plan::ChainPlan,
+    mut default: Option<NonNull<Header>>,
+    mut decision: Option<bool>,
+) -> Result<NonNull<Header>, ExecError> {
+    use crate::builtin_objects::chain_plan::ChainStep;
+    loop {
+        let step = match plan.step(instance, decision) {
+            Ok(step) => step,
+            Err(error) => {
+                plan.release(instance);
+                if let Some(default) = default {
+                    unsafe { instance.release_object(default.as_ptr()) };
+                }
+                return Err(error);
+            }
+        };
+        match step {
+            ChainStep::NeedPredicate { level, item } => {
+                let predicate = plan.predicate(level);
+                let Some(caller) = instance.current_frame() else {
+                    plan.release(instance);
+                    if let Some(default) = default {
+                        unsafe { instance.release_object(default.as_ptr()) };
+                    }
+                    return Err(ExecError::Unsupported {
+                        opcode: 0,
+                        what: "next ChainPlan 缺少当前帧",
+                    });
+                };
+                // SAFETY: caller 正在执行本次 next 调用。
+                let caller = unsafe { &*caller.as_ptr().cast::<crate::frame::Frame>() };
+                caller.set_native_plan(crate::frame::NativePlan::ChainNext { plan, default });
+                caller.set_call_completion(crate::frame::CallCompletion::NativeChild);
+                match crate::executor::call::call_callable(
+                    instance,
+                    predicate,
+                    None,
+                    vec![instance.retain(item)],
+                    Vec::new(),
+                    0,
+                ) {
+                    Err(crate::ExecError::DeferredScriptCall {
+                        frame,
+                        result_override,
+                        next_default,
+                        text_label,
+                        native_child: true,
+                    }) => {
+                        return Err(crate::ExecError::DeferredScriptCall {
+                            frame,
+                            result_override,
+                            next_default,
+                            text_label,
+                            native_child: true,
+                        });
+                    }
+                    Err(error) => {
+                        caller.clear_call_completion(instance);
+                        caller.clear_native_plan(instance);
+                        return Err(error);
+                    }
+                    Ok(value) => {
+                        let truthy = match instance.truthiness_of(value) {
+                            Ok(truthy) => truthy,
+                            Err(error) => {
+                                unsafe { instance.release_object(value.as_ptr()) };
+                                caller.clear_call_completion(instance);
+                                caller.clear_native_plan(instance);
+                                return Err(error);
+                            }
+                        };
+                        // SAFETY: value 归本函数。
+                        unsafe { instance.release_object(value.as_ptr()) };
+                        caller.clear_call_completion(instance);
+                        match caller.take_native_plan() {
+                            Some(crate::frame::NativePlan::ChainNext { plan: next, default: next_default }) => {
+                                plan = next;
+                                default = next_default;
+                            }
+                            _ => unreachable!("刚存 ChainNext"),
+                        }
+                        decision = Some(truthy);
+                    }
+                }
+            }
+            ChainStep::Item(item) => {
+                plan.release(instance);
+                if let Some(default) = default {
+                    // SAFETY: 新引用由本函数持有。
+                    unsafe { instance.release_object(default.as_ptr()) };
+                }
+                return Ok(item);
+            }
+            ChainStep::Exhausted => {
+                plan.release(instance);
+                return match default {
+                    Some(default) => Ok(default),
+                    None => Err(crate::executor::raise_builtin_with_args_public(
+                        instance,
+                        "StopIteration",
+                        Vec::new(),
+                    )),
+                };
+            }
+        }
+    }
+}
+
+/// driver 续跑：脚本谓词子帧返回的 bool（新引用）→ 继续 ChainPlan。
+pub(crate) fn resume_next_filterlike(
+    instance: &Instance,
+    plan: crate::builtin_objects::chain_plan::ChainPlan,
+    default: Option<NonNull<Header>>,
+    raw: NonNull<Header>,
+) -> Result<NonNull<Header>, ExecError> {
+    let truthy = match instance.truthiness_of(raw) {
+        Ok(truthy) => truthy,
+        Err(error) => {
+            // SAFETY: raw 由 driver 交出。
+            unsafe { instance.release_object(raw.as_ptr()) };
+            plan.release(instance);
+            if let Some(default) = default {
+                unsafe { instance.release_object(default.as_ptr()) };
+            }
+            return Err(error);
+        }
+    };
+    // SAFETY: raw 由 driver 交出。
+    unsafe { instance.release_object(raw.as_ptr()) };
+    drive_next_filterlike(instance, plan, default, Some(truthy))
 }
 
 /// 带**原生递归深度**的迭代器推进（内建迭代器链／trampoline 之前；A-0）。
