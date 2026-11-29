@@ -209,122 +209,46 @@ pub(crate) fn list_sort_native(
     }
     // SAFETY: 绑定的是本类型的存活对象。
     let object = unsafe { &*list.as_ptr().cast::<ListObject>() };
-    let items = object.items().to_vec();
     // **P5a-pre**：长度＋**结构版本号**基线必须在 **key 阶段之前**取 —— key 是用户代码，可能
     // `append`／`clear`／切片赋值改本表（参照 `list modified during sort`）。长度抓不到
     // `append`＋`pop` 净零改动，故配 `ListObject::version`（结构变化 +1，改值不算）。
     let original_length = object.len();
     let original_version = object.version();
-    // 装饰：key 只算**一次** ✓（与 `sorted` 同口径 ✓；`key=None` 时就用元素本身 ✓）。
-    // **引用账**（`OM-20` ✓）：每项由本函数各持**两份** —— 一份当"将来交给列表的元素" ✓、
-    // 一份当"排序用的键" ✓（`key=None` 时键＝`retain(元素)` ✓，所以最后**对称各还一份** ✓）。
-    let mut decorated: Vec<(NonNull<Header>, NonNull<Header>)> = Vec::with_capacity(items.len());
-    let mut key_error: Option<crate::ExecError> = None;
-    for item in items.iter() {
-        // SAFETY: item 由列表持有；若 key 在本次调用中改表，先保留的这一份仍有效。
-        unsafe { instance.incref_object(item.as_ptr()) };
-        let item_key = match key {
-            Some(callable) if callable != instance.singletons().none() => {
-                match crate::executor::call::call_value(instance, callable, &[*item], &[]) {
-                    Ok(item_key) => item_key,
-                    Err(error) => {
-                        // 这一份是本轮保留的元素引用，尚未交给 decorated ⇒ 归还后再走清理。
-                        // SAFETY: 同上。
-                        unsafe { instance.release_object(item.as_ptr()) };
-                        key_error = Some(error);
-                        break;
-                    }
-                }
-            }
-            // SAFETY: 同一条：键那一份自己留 ✓。
-            _ => {
-                unsafe { instance.incref_object(item.as_ptr()) };
-                *item
+    // **A-4 P5a-2b**：key 阶段交 core KeyDriver；length/version 基线在 key **之前**。
+    let items: Vec<NonNull<Header>> = object
+        .items()
+        .iter()
+        .map(|item| instance.retain(*item))
+        .collect();
+    let continuation: crate::KeyContinuation = Box::new(|instance, store| {
+        if let Err(error) = store.check_list_version(instance) {
+            store.release(instance);
+            return Err(error);
+        }
+        let perm = match store.sort_indices(instance) {
+            Ok(perm) => perm,
+            Err(error) => {
+                store.release(instance);
+                return Err(error);
             }
         };
-        decorated.push((*item, item_key));
-        // key 阶段改表检测：**在碰下一项之前**报错（也避免继续用快照里的悬垂指针）。
-        if object.len() != original_length || object.version() != original_version {
-            key_error = Some(instance.raise_builtin_error(
-                "ValueError",
-                "list modified during sort",
-            ));
-            break;
+        let mut perm = perm;
+        if store.is_reverse() {
+            perm.reverse();
         }
-    }
-    if let Some(error) = key_error {
-        // 装饰期两份引用＋（出错时尚未装饰的）余下元素引用都要归还。
-        for (item, item_key) in &decorated {
-            // SAFETY: 装饰期两份都由本函数持有。
-            unsafe {
-                instance.release_object(item.as_ptr());
-                instance.release_object(item_key.as_ptr());
-            }
+        if let Err(error) = store.writeback_permuted(instance, &perm) {
+            return Err(error);
         }
-        // 余下项只是 `object.items()` 的**借用快照**（没有额外引用）⇒ 无需归还；
-        // 已 retain 的那些都在 `decorated` 里，上面已逐对归还。
-        return Err(error);
-    }
-    let mut failure: Option<String> = None;
-    // **A-0**：比较可能报 `RecursionError`（内部原生递归超限）⇒ 先记下，排序结束后优先上抛。
-    let mut sort_error: Option<crate::ExecError> = None;
-    decorated.sort_by(|left, right| match instance.order_of(left.1, right.1) {
-        Ok(Some(ordering)) => ordering,
-        Ok(None) => {
-            failure.get_or_insert_with(|| {
-                format!(
-                    "'<' not supported between instances of '{}' and '{}'",
-                    instance.type_name(instance.type_of(left.1)),
-                    instance.type_name(instance.type_of(right.1))
-                )
-            });
-            core::cmp::Ordering::Equal
-        }
-        Err(error) => {
-            sort_error.get_or_insert(error);
-            core::cmp::Ordering::Equal
-        }
+        Ok(instance.retain(instance.singletons().none()))
     });
-    if let Some(error) = sort_error {
-        for (item, item_key) in decorated {
-            unsafe {
-                instance.release_object(item.as_ptr());
-                instance.release_object(item_key.as_ptr());
-            }
-        }
-        return Err(error);
-    }
-    if reverse {
-        decorated.reverse();
-    }
-    if object.len() != original_length || object.version() != original_version {
-        // 清掉装饰期的两份引用，再报参照口径的 `ValueError` ✓（列表本身保持被改后的样子 ✓）。
-        for (item, item_key) in decorated {
-            unsafe {
-                instance.release_object(item.as_ptr());
-                instance.release_object(item_key.as_ptr());
-            }
-        }
-        return Err(instance.raise_builtin_error(
-            "ValueError",
-            "list modified during sort",
-        ));
-    }
-    // 写回：**原地** ✓ —— 先逐项弹出旧引用并归还 ✓，再按新序 `append` ✓（元素那一份**转交**列表 ✓），
-    // 键那一份是临时 ⇒ 还掉 ✓（两边各正好一份 ✓ ⇒ 不重不漏 ✓）。
-    while let Some(old) = object.pop_last() {
-        // SAFETY: 旧引用由列表持有 ⇒ 归还引擎 ✓。
-        unsafe { instance.release_object(old.as_ptr()) };
-    }
-    for (item, item_key) in decorated {
-        object.append(item);
-        // SAFETY: 键那一份由本函数持有 ⇒ 归还 ✓。
-        unsafe { instance.release_object(item_key.as_ptr()) };
-    }
-    if let Some(message) = failure {
-        return Err(instance.raise_builtin_error("TypeError", &message));
-    }
-    Ok(instance.retain(instance.singletons().none()))
+    crate::keyed(
+        instance,
+        items,
+        key,
+        reverse,
+        Some((list, original_length, original_version)),
+        continuation,
+    )
 }
 
 pub(crate) fn list_reverse_native(

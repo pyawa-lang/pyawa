@@ -51,6 +51,56 @@ pub struct ResumePoint {
 }
 
 
+/// **A-4 P5a-1**：通用"native 多步续跑"计划（driver 只负责子帧返回 → `resume`）。
+pub(crate) enum NativePlan {
+    /// A-4 P4b：A-1 `repr` worklist 的元素 dunder 续点。
+    Repr(Vec<crate::builtin_objects::repr_worklist::ReprResume>),
+    /// A-4 P5a-2：`sorted`／`list.sort`／`min`／`max` 的 key 阶段（P5a-2b 接 driver）。
+    #[allow(dead_code)] // P5a-2b 接线后使用
+    Key(crate::builtin_objects::key_store::KeyPlan),
+}
+
+/// **A-4 P5a-1b**：`NativePlan::resume` 的统一结果（driver 只按这四支处理）。
+pub(crate) enum NativeStep {
+    /// 完成：压回父帧值栈（新引用）。
+    Done(NonNull<Header>),
+    /// 需要再跑一个 native 续跑子帧（由 driver 建 `FrameSlot` 压栈）。
+    Child {
+        frame: NonNull<Header>,
+        override_result: Option<NonNull<Header>>,
+        next_default: Option<NonNull<Header>>,
+        text_label: Option<TextProtocol>,
+    },
+    /// 异常已被父帧异常表接住，driver 继续。
+    Handled,
+    /// 未被接住／机器错误：driver 按 `Raised` 走 pending_raise，其余上抛。
+    Error(crate::ExecError),
+}
+
+impl NativePlan {
+    pub(crate) fn for_each_ref(&self, visit: &mut dyn FnMut(*mut Header)) {
+        match self {
+            Self::Repr(states) => {
+                for state in states {
+                    state.for_each_ref(visit);
+                }
+            }
+            Self::Key(store) => store.for_each_ref(visit),
+        }
+    }
+
+    pub(crate) fn release(self, instance: &Instance) {
+        match self {
+            Self::Repr(states) => {
+                for state in states {
+                    state.release(instance);
+                }
+            }
+            Self::Key(store) => store.release(instance),
+        }
+    }
+}
+
 /// **A-4 P0（round 297）**：挂起内核的**每帧续点**（一条 opcode 最多一个）。
 ///
 /// 语义：某条 opcode 需要调用用户 Python 代码时，不嵌套 `execute`，而是：
@@ -87,7 +137,7 @@ pub struct Suspension {
     pub pending_exception: Option<NonNull<Header>>,
     /// **A-4 P4b-2**：挂起的 A-1 `repr` worklist（元素用户 `__repr__` 的子帧返回后续跑）。
     /// 快照持有容器/pending 引用与 `repr_guard` 地址 ⇒ 进 `frame_traverse`、清帧归还。
-    pub(crate) repr_plan: Option<Vec<crate::builtin_objects::repr_worklist::ReprResume>>,
+    pub(crate) native_plan: Option<NativePlan>,
 }
 
 /// **A-4 P2（round 299）**：字节码 `CALL` 的**一次性完成模式**（按帧）。
@@ -114,7 +164,7 @@ pub enum CallCompletion {
     Text(TextProtocol),
     /// **A-4 P4b-2**：A-1 `repr` worklist 里"元素用户 `__repr__`"的子帧；返回后由驱动
     /// 用续点里的 worklist 快照继续渲染整个容器（不是 CALL 的最终结果）。
-    ReprChild,
+    NativeChild,
 }
 
 /// **A-4 P4**：文本 dunder 的协议标签（`repr` 用 `__repr__`、`str` 用 `__str__`）。
@@ -206,7 +256,7 @@ py_object! {
             /// 只由 `call_callable` 在类实例化／实例 `__call__` 的**内层调用**前置位，一次性消费。
             call_completion: RefCell<Option<CallCompletion>>,
             /// **A-4 P4b-2**：A-1 `repr` worklist 是否允许在元素脚本 dunder 处挂起（CALL 内一次性）。
-            repr_plan_armed: Cell<bool>,
+            native_plan_armed: Cell<bool>,
         }
     }
 }
@@ -256,7 +306,7 @@ impl Frame {
         // **A-4 P0**：续点的 `memo` 是本帧持有的引用 ⇒ 清帧必须归还；延迟目标只是借用。
         self.finish_suspension(instance);
         self.deferred_target.set(None);
-        self.repr_plan_armed.set(false);
+        self.native_plan_armed.set(false);
         // **A-4 P2/P3**：未消费的完成模式（`Override`／`NextDefault`）也是本帧持有的引用。
         if let Some(mode) = self.call_completion.borrow_mut().take() {
             match mode {
@@ -264,7 +314,7 @@ impl Frame {
                     // SAFETY: 这份由本帧持有。
                     unsafe { instance.release_object(value.as_ptr()) };
                 }
-                CallCompletion::Result | CallCompletion::Text(_) | CallCompletion::ReprChild => {}
+                CallCompletion::Result | CallCompletion::Text(_) | CallCompletion::NativeChild => {}
             }
         }
     }
@@ -354,7 +404,7 @@ impl Frame {
             suspension: RefCell::new(None),
             deferred_target: Cell::new(None),
             call_completion: RefCell::new(None),
-            repr_plan_armed: Cell::new(false),
+            native_plan_armed: Cell::new(false),
         }
     }
 
@@ -731,7 +781,7 @@ impl Frame {
             cursor: 0,
             capture_stop_iteration: false,
             pending_exception: None,
-            repr_plan: None,
+            native_plan: None,
         });
     }
 
@@ -796,10 +846,7 @@ impl Frame {
     }
 
     /// **A-4 P4b-2**：挂起 A-1 `repr` worklist（必要时新建续点；快照所有权转移给本条）。
-    pub(crate) fn set_repr_plan(
-        &self,
-        states: Vec<crate::builtin_objects::repr_worklist::ReprResume>,
-    ) {
+    pub(crate) fn set_native_plan(&self, plan: NativePlan) {
         let mut slot = self.suspension.borrow_mut();
         if slot.is_none() {
             *slot = Some(Suspension {
@@ -811,39 +858,34 @@ impl Frame {
                 cursor: 0,
                 capture_stop_iteration: false,
                 pending_exception: None,
-                repr_plan: None,
+                native_plan: None,
             });
         }
-        slot.as_mut().expect("刚建好").repr_plan = Some(states);
+        slot.as_mut().expect("刚建好").native_plan = Some(plan);
     }
 
     /// **A-4 P4b-2**：取走 repr worklist 快照（所有权交给调用方）。
-    pub(crate) fn take_repr_plan(
-        &self,
-    ) -> Option<Vec<crate::builtin_objects::repr_worklist::ReprResume>> {
+    pub(crate) fn take_native_plan(&self) -> Option<NativePlan> {
         self.suspension
             .borrow_mut()
             .as_mut()
-            .and_then(|state| state.repr_plan.take())
+            .and_then(|state| state.native_plan.take())
     }
 
     /// **A-4 P4b-2**：放弃 repr worklist（归还引用/摘 guard；保留续点本身）。
-    pub(crate) fn clear_repr_plan(&self, instance: &Instance) {
-        let states = self.take_repr_plan();
-        if let Some(states) = states {
-            for state in states {
-                state.release(instance);
-            }
+    pub(crate) fn clear_native_plan(&self, instance: &Instance) {
+        if let Some(plan) = self.take_native_plan() {
+            plan.release(instance);
         }
     }
 
     /// **A-4 P4b-2**：本帧是否允许 A-1 worklist 在元素脚本 dunder 处挂起。
-    pub(crate) fn repr_plan_armed(&self) -> bool {
-        self.repr_plan_armed.get()
+    pub(crate) fn native_plan_armed(&self) -> bool {
+        self.native_plan_armed.get()
     }
 
-    pub(crate) fn set_repr_plan_armed(&self, armed: bool) {
-        self.repr_plan_armed.set(armed);
+    pub(crate) fn set_native_plan_armed(&self, armed: bool) {
+        self.native_plan_armed.set(armed);
     }
 
     /// **A-4 P3**：清掉未消费的完成模式并归还它持有的引用（`next` 默认值等）。
@@ -854,7 +896,7 @@ impl Frame {
                     // SAFETY: 这份由完成模式持有。
                     unsafe { instance.release_object(value.as_ptr()) };
                 }
-                CallCompletion::Result | CallCompletion::Text(_) | CallCompletion::ReprChild => {}
+                CallCompletion::Result | CallCompletion::Text(_) | CallCompletion::NativeChild => {}
             }
         }
     }
@@ -892,10 +934,8 @@ impl Frame {
             // SAFETY: 这份由续点持有。
             unsafe { instance.release_object(exception.as_ptr()) };
         }
-        if let Some(plan) = state.repr_plan {
-            for state in plan {
-                state.release(instance);
-            }
+        if let Some(plan) = state.native_plan {
+            plan.release(instance);
         }
     }
 
@@ -1069,10 +1109,8 @@ unsafe fn frame_traverse(ptr: *mut Header, visit: &mut dyn FnMut(*mut Header)) {
         if let Some(exception) = state.pending_exception {
             visit(exception.as_ptr());
         }
-        if let Some(plan) = state.repr_plan.as_ref() {
-            for state in plan {
-                state.for_each_ref(visit);
-            }
+        if let Some(plan) = state.native_plan.as_ref() {
+            plan.for_each_ref(visit);
         }
     }
     // **A-4 P2/P3**：未消费的完成模式（`Override`／`NextDefault`）也是本帧持有的引用。
@@ -1159,7 +1197,7 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
     // **A-4 P0**：续点 `memo` 的引用要归还；延迟目标只是借用。
     frame.finish_suspension(instance);
     frame.deferred_target.set(None);
-    frame.repr_plan_armed.set(false);
+    frame.native_plan_armed.set(false);
     // **A-4 P2/P3**：未消费的完成模式（`Override`／`NextDefault`）也要归还。
     if let Some(mode) = frame.call_completion.borrow_mut().take() {
         match mode {
@@ -1167,7 +1205,7 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
                 // SAFETY: 这份由本帧持有。
                 unsafe { instance.release_object(value.as_ptr()) };
             }
-            CallCompletion::Result | CallCompletion::Text(_) | CallCompletion::ReprChild => {}
+            CallCompletion::Result | CallCompletion::Text(_) | CallCompletion::NativeChild => {}
         }
     }
 }

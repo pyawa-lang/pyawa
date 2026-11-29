@@ -536,7 +536,7 @@ pub(crate) fn container_repr(
         .map(|frame| {
             // SAFETY: 当前帧由执行栈持有，存活。
             let frame = unsafe { &*frame.as_ptr().cast::<crate::frame::Frame>() };
-            frame.repr_plan_armed()
+            frame.native_plan_armed()
         })
         .unwrap_or(false);
     let mut worklist = match ReprWorklist::start(instance, object, kind)? {
@@ -560,9 +560,9 @@ pub(crate) fn container_repr(
                         };
                         // SAFETY: caller 是正在执行本次调用的帧，存活。
                         let caller = unsafe { &*caller.as_ptr().cast::<crate::frame::Frame>() };
-                        caller.set_repr_plan_armed(false);
-                        caller.set_repr_plan(worklist.pause());
-                        caller.set_call_completion(crate::frame::CallCompletion::ReprChild);
+                        caller.set_native_plan_armed(false);
+                        caller.set_native_plan(crate::frame::NativePlan::Repr(worklist.pause()));
+                        caller.set_call_completion(crate::frame::CallCompletion::NativeChild);
                         match crate::executor::call::call_callable(
                             instance,
                             dunder,
@@ -575,12 +575,12 @@ pub(crate) fn container_repr(
                                 if !matches!(
                                     error,
                                     ExecError::DeferredScriptCall {
-                                        repr_child: true,
+                                        native_child: true,
                                         ..
                                     }
                                 ) {
                                     caller.clear_call_completion(instance);
-                                    caller.clear_repr_plan(instance);
+                                    caller.clear_native_plan(instance);
                                 }
                                 return Err(error);
                             }
@@ -588,7 +588,11 @@ pub(crate) fn container_repr(
                                 // 非脚本兜底（如生成器函数只造生成器对象）：按元素值处理，
                                 // 继续同步 worklist（不把半个子帧留到驱动）。
                                 caller.clear_call_completion(instance);
-                                let states = caller.take_repr_plan().expect("刚存过");
+                                let plan = caller.take_native_plan().expect("刚存过");
+                                let states = match plan {
+                                    crate::frame::NativePlan::Repr(states) => states,
+                                    crate::frame::NativePlan::Key(_) => unreachable!("repr path 不会拿到 KeyPlan"),
+                                };
                                 let text = match repr_value_text(instance, value) {
                                     Ok(text) => text,
                                     Err(error) => {
@@ -641,7 +645,7 @@ pub(crate) fn repr_value_text(
 ///
 /// - `Done`：整棵容器 repr 文本（调用方建 str 压回 CALL）；
 /// - `NeedChild`：下一段需要**用户脚本 `__repr__`** 的元素 ⇒ 调用方把 `states` 存进续点、
-///   置 `CallCompletion::ReprChild` 并调用该 dunder（子帧返回后再进来）。
+///   置 `CallCompletion::NativeChild` 并调用该 dunder（子帧返回后再进来）。
 pub(crate) enum ReprContinuation {
     Done(String),
     NeedChild {

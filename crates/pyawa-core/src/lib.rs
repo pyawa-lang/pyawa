@@ -25,6 +25,7 @@ pub use builtin::compile::{
 pub use builtin::dict::dict_init_native;
 pub use builtin::object::object_text_native;
 pub use builtin_objects::str_method_native;
+pub use builtin_objects::key_store::{keyed, KeyContinuation, KeyStore};
 pub use builtin::typing::{
     build_typing_types, generic_init_subclass_native, idfunc_native, make_function,
     no_default_singleton, placeholder_type, typevar_new_kwargs, PLACEHOLDER_NAMES,

@@ -3156,21 +3156,6 @@ fn candidate_items(
     Ok(args.iter().map(|item| instance.retain(*item)).collect())
 }
 
-/// 求 `key(值)`；没给 `key` 时就是值本身（都返回**新引用**，由调用方归还）。
-fn decorated_key(
-    instance: &Instance,
-    value: NonNull<Header>,
-    key: Option<NonNull<Header>>,
-) -> Result<NonNull<Header>, ExecError> {
-    match key {
-        // **`call_value` 的实参是借用视图**（内部自己 incref）⇒ 直接传借用即可。
-        // **P5a-pre**：先前这里先 `retain` 一份再当**借用**传 ⇒ 每次 key 调用漏一份
-        // （成功/异常都漏；实测 `sorted(data, key=脚本)` 每元素每轮 +1 引用）。
-        Some(callable) => pyawa_core::call_value(instance, callable, &[value], &[]),
-        None => Ok(instance.retain(value)),
-    }
-}
-
 /// `min`／`max` 的公共实现：`want` 是"这个序才算更优"。
 fn extremum(
     instance: &Instance,
@@ -3199,50 +3184,10 @@ fn extremum(
         let message = format!("{function}() iterable argument is empty");
         return Err(instance.raise_builtin_error("ValueError", &message));
     }
-    let mut best = items[0];
-    let mut best_key = decorated_key(instance, best, key)?;
-    for item in items.iter().skip(1) {
-        let item_key = decorated_key(instance, *item, key)?;
-        let ordering = match instance.order_of(item_key, best_key) {
-            Ok(ordering) => ordering,
-            Err(error) => {
-                instance.release(item_key);
-                instance.release(best_key);
-                for item in &items {
-                    instance.release(*item);
-                }
-                return Err(error);
-            }
-        };
-        match ordering {
-            Some(ordering) if ordering == want => {
-                instance.release(best_key);
-                best = *item;
-                best_key = item_key;
-            }
-            Some(_) => instance.release(item_key),
-            None => {
-                // 实测消息把**正在比的那个**放前面：`min(1, 'a')` ⇒ `'str' and 'int'`
-                let message = format!(
-                    "'<' not supported between instances of '{}' and '{}'",
-                    type_name(instance, item_key),
-                    type_name(instance, best_key)
-                );
-                instance.release(item_key);
-                instance.release(best_key);
-                for item in &items {
-                    instance.release(*item);
-                }
-                return Err(instance.raise_builtin_error("TypeError", &message));
-            }
-        }
-    }
-    let result = instance.retain(best);
-    instance.release(best_key);
-    for item in &items {
-        instance.release(*item);
-    }
-    Ok(result)
+    let want_max = want == core::cmp::Ordering::Greater;
+    let continuation: pyawa_core::KeyContinuation =
+        Box::new(move |instance, store| store.extreme(instance, want_max));
+    pyawa_core::keyed(instance, items, key, false, None, continuation)
 }
 
 /// `min(*args, key=None, default=…)`。
@@ -3293,78 +3238,21 @@ fn sorted_native(
             return Err(instance.raise_builtin_error("TypeError", &message));
         }
     };
-    // 装饰：把每个元素与它的 key 配对（key 只算**一次**，与参照实现一致）
-    let mut decorated: Vec<(NonNull<Header>, NonNull<Header>)> = Vec::with_capacity(items.len());
-    for (position, item) in items.iter().enumerate() {
-        match decorated_key(instance, *item, key) {
-            Ok(item_key) => decorated.push((*item, item_key)),
+    let continuation: pyawa_core::KeyContinuation = Box::new(|instance, store| {
+        let perm = match store.sort_indices(instance) {
+            Ok(perm) => perm,
             Err(error) => {
-                // **P5a-pre**：key 抛异常时把装饰期两份引用＋本项/余下 items 的元素引用
-                // 全部归还（先前 `?` 直接返回 ⇒ 每次 key 异常漏一批评分引用；实测
-                // `sorted(data, key=坏 key)` 前者每元素 +1）。
-                for (item, item_key) in &decorated {
-                    instance.release(*item);
-                    instance.release(*item_key);
-                }
-                for leftover in &items[position..] {
-                    instance.release(*leftover);
-                }
+                store.release(instance);
                 return Err(error);
             }
+        };
+        let mut perm = perm;
+        if store.is_reverse() {
+            perm.reverse();
         }
-    }
-    let mut failure: Option<String> = None;
-    // **A-0**：比较可能报 `RecursionError`（内部原生递归超限）⇒ 先记下，排序结束后优先上抛。
-    let mut sort_error: Option<ExecError> = None;
-    decorated.sort_by(|left, right| match instance.order_of(left.1, right.1) {
-        Ok(Some(ordering)) => ordering,
-        Ok(None) => {
-            failure.get_or_insert_with(|| {
-                format!(
-                    "'<' not supported between instances of '{}' and '{}'",
-                    type_name(instance, left.1),
-                    type_name(instance, right.1)
-                )
-            });
-            core::cmp::Ordering::Equal
-        }
-        Err(error) => {
-            sort_error.get_or_insert(error);
-            core::cmp::Ordering::Equal
-        }
+        store.into_list_permuted(instance, &perm)
     });
-    if let Some(error) = sort_error {
-        for (_, item_key) in &decorated {
-            instance.release(*item_key);
-        }
-        for item in &items {
-            instance.release(*item);
-        }
-        return Err(error);
-    }
-    if let Some(message) = failure {
-        for (_, item_key) in &decorated {
-            instance.release(*item_key);
-        }
-        for item in &items {
-            instance.release(*item);
-        }
-        return Err(instance.raise_builtin_error("TypeError", &message));
-    }
-    // `reverse=True`：参照实现是**排完再反转**（等值元素保持原序）
-    if reverse {
-        decorated.reverse();
-    }
-    let result = instance.new_list(
-        decorated.iter().map(|(item, _)| instance.retain(*item)).collect(),
-    );
-    for (_, item_key) in &decorated {
-        instance.release(*item_key);
-    }
-    for item in &items {
-        instance.release(*item);
-    }
-    Ok(result)
+    pyawa_core::keyed(instance, items, key, reverse, None, continuation)
 }
 
 // ---- `sum`／`all`／`any`（上一条把迭代入口铺好之后就能做；合约见 `SPEC-c-modules.md` §5.2.2）----
