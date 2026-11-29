@@ -30,6 +30,12 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     }
                                     push(instance, frame.get(), iterator)?;
                                     release(instance, iterator);
+                                    if iterator == iterable {
+                                        // `iter(迭代器) is 它自己`：`iter_value` 新增的那份由上面的
+                                        // release 归还；**pop 出来的旧引用**也要还（否则每次
+                                        // GET_ITER 泄漏迭代器及其 target）。
+                                        release(instance, iterable);
+                                    }
                                 }
                                 Err(ExecError::SuspendScriptCall { frame: child }) => {
                                     return Err(ExecError::SuspendScriptCall { frame: child });
@@ -51,6 +57,10 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                             }
                             push(instance, frame.get(), iterator)?;
                             release(instance, iterator);
+                            if iterator == iterable {
+                                // 同上：identity 迭代器的旧 pop 引用必须归还。
+                                release(instance, iterable);
+                            }
                         }
                         Err(error) => {
                             release(instance, iterable);
