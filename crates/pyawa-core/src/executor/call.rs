@@ -346,6 +346,28 @@ pub(crate) fn text_dunder(
     })
 }
 
+/// **A-4 P5b-2a**：任意名字的**实例脚本方法**（只接非 static 的 `function`；
+/// reflected／子类优先级等交给调用方回退，P5b-2b）。
+pub(crate) fn script_instance_method(
+    instance: &Instance,
+    object: NonNull<Header>,
+    name: &str,
+) -> Option<(NonNull<Header>, NonNull<Header>)> {
+    if instance.is_type_object(object) || instance.has_host_object_ops(object) {
+        return None;
+    }
+    let ty = instance.type_of(object);
+    let (owner, found) = instance.type_lookup_owner(ty, name)?;
+    if Some(owner) == instance.hot_type(HotId::Object) {
+        return None;
+    }
+    if instance.type_name(instance.type_of(found)) == "function" {
+        Some((found, object))
+    } else {
+        None
+    }
+}
+
 /// **A-4 P4b-2**：元素用户 `__repr__` 的脚本入口（A-1 worklist 挂起判据）。
 pub(crate) fn repr_script_dunder(
     instance: &Instance,
