@@ -3239,18 +3239,10 @@ fn sorted_native(
         }
     };
     let continuation: pyawa_core::KeyContinuation = Box::new(|instance, store| {
-        let perm = match store.sort_indices(instance) {
-            Ok(perm) => perm,
-            Err(error) => {
-                store.release(instance);
-                return Err(error);
-            }
-        };
-        let mut perm = perm;
-        if store.is_reverse() {
-            perm.reverse();
-        }
-        store.into_list_permuted(instance, &perm)
+        let epilogue: pyawa_core::SortEpilogue = Box::new(|instance, store, perm| {
+            store.into_list_permuted(instance, &perm)
+        });
+        store.sort_suspending(instance, epilogue)
     });
     pyawa_core::keyed(instance, items, key, reverse, None, continuation)
 }

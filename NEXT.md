@@ -23,10 +23,10 @@
 - **已采用（round 306／A-4 P5a-pre）**：`sorted`／`list.sort` 的**用户比较异常按参照原样上抛**（不再吞成 TypeError）＋ **`list.sort` key/比较阶段改动检测**（长度＋`ListObject.version`，含 append+pop 净零）报 `ValueError: list modified during sort`；顺带修 `sorted(key=脚本)` 的引用泄漏。P5a 挂起仍等 P4b
 - **已采用（round 307／fix-compile）**：嵌套括号／嵌套调用解析**线性化**（去指数重解析/实参 AST 复制；200 层 ~0.01s、~12MB；字节码/语义不变）
 - **已采用（round 308／A-4 P5a）**：`sorted`／`list.sort`／`min`／`max` 的 **key 阶段**走 `NativePlan::Key` 续点（`KeyStore` 安全原语＋stdlib continuation；比较仍原生＝P5b；ABI 64 下 200／900、1200 可捕获；P5a-pre 异常/version 语义保持）
-- **仅报告不采用**：JSPI／asyncio-on-wasm（`docs/rounds/spikes/`）
+- **已采用（round 311／A-4 P5b）**：`sorted`／`list.sort` 的**比较回调**走显式稳定归并＋`NativePlan::Sort` 挂起（用户 `__lt__`；reverse 稳定、cmp_to_key 接线；ABI 64 200／900、1200 可捕获；比较次数/顺序不承诺 TimSort）
 - **架构决定（2026-11-21）**：ADR-005 accepted；长期目标＝L2 宿主拥有事件循环，L1 event 域为底座，L3 不承诺；详见 `docs/DESIGN-event-source.md`、`PLAN §12.27`。
 - **下一步（按序）**：
-  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、D ✓（round 294）、A-2b ✓（round 296）、**A-4 P0 ✓（round 297）**、**A-4 P1 ✓（round 298）**、**A-4 P2 ✓（round 299）**、**A-4 P3 ✓（round 300）**；**A-4 P3c ✓（round 301）**、**A-4 P4 ✓（round 302）**；**A-4 P3b ✓（round 303）**；**A-4 P4b ✓（round 305）**；**A-4 P5a-pre ✓（round 306）**、**A-4 P5a ✓（round 308，key 阶段挂起）**；余项 **P5b（比较/TimSort）**、**P5c（print/dict）**、**其余未覆盖专用链（zip_longest／chain／takewhile…）**；
+  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、D ✓（round 294）、A-2b ✓（round 296）、**A-4 P0 ✓（round 297）**、**A-4 P1 ✓（round 298）**、**A-4 P2 ✓（round 299）**、**A-4 P3 ✓（round 300）**；**A-4 P3c ✓（round 301）**、**A-4 P4 ✓（round 302）**；**A-4 P3b ✓（round 303）**；**A-4 P4b ✓（round 305）**；**A-4 P5a-pre ✓（round 306）**、**A-4 P5a ✓（round 308，key 阶段挂起）**、**A-4 P5b ✓（round 311，比较挂起）**；余项 **P5c（print/dict）**、**`min`/`max` extreme 比较**、**其余未覆盖专用链（zip_longest／chain／takewhile…）**；
   1. S1 规格 ✓ 草案：`SPEC-capabilities.md` §9.10（`CP-40`…`CP-46`）＋`SPEC-c-abi.md` §15.6（`AB-82`…`AB-87`）；host awaitable 不在 S1（`AB-86`）；
   2. S1.1 规格 ✓ 草案：host awaitable 对象协议（`AB-88`…`AB-91`）；
      S2 Spike C ✓：宿主 loop 驱动含 `await` 的协程五态可行（报告已进 main）；

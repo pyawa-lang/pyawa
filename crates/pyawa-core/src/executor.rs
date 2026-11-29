@@ -2963,6 +2963,63 @@ impl crate::frame::NativePlan {
     ) -> crate::frame::NativeStep {
         let states = match self {
             crate::frame::NativePlan::Repr(states) => states,
+            crate::frame::NativePlan::Sort(job) => {
+                // 子帧返回 `right < left` 的 bool（或 NotImplemented ⇒ 有限回退到 order_of）。
+                let pending = job
+                    .state
+                    .as_ref()
+                    .and_then(|state| state.pending_keys());
+                let outcome = if raw == instance.not_implemented() {
+                    match pending {
+                        Some((right_key, left_key)) => match instance.order_of(right_key, left_key) {
+                            Ok(Some(core::cmp::Ordering::Less)) => Ok(true),
+                            Ok(Some(_)) => Ok(false),
+                            Ok(None) => Err(instance.raise_builtin_error(
+                                "TypeError",
+                                &format!(
+                                    "'<' not supported between instances of '{}' and '{}'",
+                                    instance.type_name(instance.type_of(right_key)),
+                                    instance.type_name(instance.type_of(left_key))
+                                ),
+                            )),
+                            Err(error) => Err(error),
+                        },
+                        None => Err(instance.raise_builtin_error(
+                            "SystemError",
+                            "sort 挂起缺少比较对",
+                        )),
+                    }
+                } else {
+                    instance.truthiness_of(raw)
+                };
+                // SAFETY: raw 归驱动归还。
+                unsafe { instance.release_object(raw.as_ptr()) };
+                let decision = match outcome {
+                    Ok(decision) => decision,
+                    Err(error) => {
+                        job.release(instance);
+                        return native_error_step(instance, parent, error);
+                    }
+                };
+                return match crate::builtin_objects::key_store::drive_sort(
+                    instance, job, Some(decision),
+                ) {
+                    Ok(value) => crate::frame::NativeStep::Done(value),
+                    Err(ExecError::DeferredScriptCall {
+                        frame,
+                        result_override,
+                        next_default,
+                        text_label,
+                        native_child: true,
+                    }) => crate::frame::NativeStep::Child {
+                        frame,
+                        override_result: result_override,
+                        next_default,
+                        text_label,
+                    },
+                    Err(error) => native_error_step(instance, parent, error),
+                };
+            }
             crate::frame::NativePlan::Key(plan) => {
                 return match crate::builtin_objects::key_store::advance_key_plan(
                     instance, plan, Some(raw),
@@ -3064,8 +3121,9 @@ impl crate::frame::NativePlan {
                                 .expect("刚存过");
                             states = match plan {
                                 crate::frame::NativePlan::Repr(states) => states,
-                                crate::frame::NativePlan::Key(_) => {
-                                    unreachable!("repr path 不会拿到 KeyPlan")
+                                crate::frame::NativePlan::Key(_)
+                                | crate::frame::NativePlan::Sort(_) => {
+                                    unreachable!("repr path 不会拿到 Key/SortPlan")
                                 }
                             };
                         }
