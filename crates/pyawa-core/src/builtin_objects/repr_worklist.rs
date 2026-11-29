@@ -111,7 +111,6 @@ struct Frame<'a> {
 /// `guard` 是**仍然留在地址链上**的条目（挂起期间循环守卫必须保活），恢复时由
 /// [`ReprScope::adopt`] 接手、`Drop` 时摘除。**不是 RAII 值**：不实现 `Drop`（它需要
 /// `&Instance`）；消费方必须 `from_resume`（交给 Frame）或 `release`（放弃）。
-#[allow(dead_code)] // A-4 P4b-2 接入后使用
 pub(crate) struct ReprResume {
     object: NonNull<Header>,
     guard: usize,
@@ -120,8 +119,19 @@ pub(crate) struct ReprResume {
     expecting: Expect,
 }
 
-#[allow(dead_code)] // A-4 P4b-2 接入后使用
 impl ReprResume {
+    /// **A-4 P4b-2**：遍历快照持有的引用（容器 + 正在等待的 list 元素），供 GC 根使用。
+    pub(crate) fn for_each_ref(&self, visit: &mut dyn FnMut(*mut Header)) {
+        visit(self.object.as_ptr());
+        if let Body::List {
+            pending: Some(item),
+            ..
+        } = &self.body
+        {
+            visit(item.as_ptr());
+        }
+    }
+
     /// **放弃**这份快照：归还容器/pending 那份引用，并摘掉 `repr_guard` 条目。
     pub(crate) fn release(self, instance: &Instance) {
         if let Body::List { pending: Some(item), .. } = &self.body {
@@ -136,8 +146,7 @@ impl ReprResume {
 
 impl<'a> Frame<'a> {
     /// **A-4 P4b-1**：把本帧搬进可恢复快照（`repr_guard` 地址**留在链上**，不摘）。
-    #[allow(dead_code)] // A-4 P4b-2 接入后使用
-    fn into_resume(self) -> ReprResume {
+        fn into_resume(self) -> ReprResume {
         // `Frame` 有 `Drop`（归还引用/摘守卫）⇒ 用 `ManuallyDrop` 手工搬字段，避免提前清理。
         let this = core::mem::ManuallyDrop::new(self);
         // SAFETY: `this` 是已忘掉 Drop 的 Frame；字段按值读出，之后不再使用。
@@ -156,8 +165,7 @@ impl<'a> Frame<'a> {
     }
 
     /// **A-4 P4b-1**：从快照恢复一帧（`ReprScope::adopt` 接手地址链条目，不再 push）。
-    #[allow(dead_code)] // A-4 P4b-2 接入后使用
-    fn from_resume(instance: &'a Instance, state: ReprResume) -> Self {
+        fn from_resume(instance: &'a Instance, state: ReprResume) -> Self {
         Frame {
             instance,
             object: state.object,
@@ -362,7 +370,7 @@ fn make_frame<'a>(
 /// 保守判定：只要存在"用户能改变文本"的通道（用户层 `__repr__`、宿主属性钩子、实例字典里
 /// 的同名项、子类换了 repr 槽）就不内联，退回 [`crate::executor::protocol::element_repr`]，
 /// 保证协议、异常与副作用与旧实现完全一致。
-fn inline_kind(instance: &Instance, object: NonNull<Header>) -> Option<ContainerKind> {
+pub(crate) fn inline_kind(instance: &Instance, object: NonNull<Header>) -> Option<ContainerKind> {
     if instance.is_type_object(object) {
         return None;
     }
@@ -499,14 +507,12 @@ impl<'a> ReprWorklist<'a> {
     }
 
     /// 把工作栈搬到可恢复快照（每帧的 `repr_guard` 地址**留在链上**）。
-    #[allow(dead_code)] // A-4 P4b-2 接入后使用
-    pub(crate) fn pause(self) -> Vec<ReprResume> {
+        pub(crate) fn pause(self) -> Vec<ReprResume> {
         self.stack.into_iter().map(Frame::into_resume).collect()
     }
 
     /// 从快照恢复工作栈（`ReprScope::adopt` 接手地址条目）。
-    #[allow(dead_code)] // A-4 P4b-2 接入后使用
-    pub(crate) fn resume(instance: &'a Instance, states: Vec<ReprResume>) -> Self {
+        pub(crate) fn resume(instance: &'a Instance, states: Vec<ReprResume>) -> Self {
         Self {
             stack: states
                 .into_iter()
@@ -525,18 +531,149 @@ pub(crate) fn container_repr(
     object: NonNull<Header>,
     kind: ContainerKind,
 ) -> Result<String, ExecError> {
+    let suspendable = instance
+        .current_frame()
+        .map(|frame| {
+            // SAFETY: 当前帧由执行栈持有，存活。
+            let frame = unsafe { &*frame.as_ptr().cast::<crate::frame::Frame>() };
+            frame.repr_plan_armed()
+        })
+        .unwrap_or(false);
     let mut worklist = match ReprWorklist::start(instance, object, kind)? {
         ReprStart::Worklist(worklist) => worklist,
         ReprStart::Cycle(text) => return Ok(text),
     };
     loop {
         match worklist.step(instance)? {
-            // 非内建容器元素：仍走原 `element_repr`（用户 `__repr__` 协议／D1 预算不变）。
             Step::NeedChild(child) => {
+                // **A-4 P4b-2**：外层 CALL 是 `repr(容器)`／`str(容器)` ⇒ 元素用户脚本
+                // `__repr__` 不再嵌套 `execute`，把 worklist 存进续点后把子帧交驱动。
+                if suspendable {
+                    if let Some((dunder, this)) =
+                        crate::executor::call::repr_script_dunder(instance, child)
+                    {
+                        let Some(caller) = instance.current_frame() else {
+                            return Err(ExecError::Unsupported {
+                                opcode: 0,
+                                what: "repr worklist 挂起缺少当前帧",
+                            });
+                        };
+                        // SAFETY: caller 是正在执行本次调用的帧，存活。
+                        let caller = unsafe { &*caller.as_ptr().cast::<crate::frame::Frame>() };
+                        caller.set_repr_plan_armed(false);
+                        caller.set_repr_plan(worklist.pause());
+                        caller.set_call_completion(crate::frame::CallCompletion::ReprChild);
+                        match crate::executor::call::call_callable(
+                            instance,
+                            dunder,
+                            this,
+                            Vec::new(),
+                            Vec::new(),
+                            0,
+                        ) {
+                            Err(error) => {
+                                if !matches!(
+                                    error,
+                                    ExecError::DeferredScriptCall {
+                                        repr_child: true,
+                                        ..
+                                    }
+                                ) {
+                                    caller.clear_call_completion(instance);
+                                    caller.clear_repr_plan(instance);
+                                }
+                                return Err(error);
+                            }
+                            Ok(value) => {
+                                // 非脚本兜底（如生成器函数只造生成器对象）：按元素值处理，
+                                // 继续同步 worklist（不把半个子帧留到驱动）。
+                                caller.clear_call_completion(instance);
+                                let states = caller.take_repr_plan().expect("刚存过");
+                                let text = match repr_value_text(instance, value) {
+                                    Ok(text) => text,
+                                    Err(error) => {
+                                        for state in states {
+                                            state.release(instance);
+                                        }
+                                        return Err(error);
+                                    }
+                                };
+                                worklist = ReprWorklist::resume(instance, states);
+                                worklist.accept(text);
+                            }
+                        }
+                        continue;
+                    }
+                }
+                // 非内建容器元素：仍走原 `element_repr`（用户 `__repr__` 协议／D1 预算不变）。
                 let text = crate::executor::protocol::element_repr(instance, child)?;
                 worklist.accept(text);
             }
             Step::Done(text) => return Ok(text),
+        }
+    }
+}
+
+/// 校验并取出 `__repr__` 返回值文本（str 子类接受；否则参照 TypeError）。
+pub(crate) fn repr_value_text(
+    instance: &Instance,
+    value: NonNull<Header>,
+) -> Result<String, ExecError> {
+    // SAFETY: value 是调用方交出的新引用，存活。
+    let ty = unsafe { value.as_ref() }.ty();
+    if !instance.is_subtype(ty, instance.singletons().str_type()) {
+        // SAFETY: 类型名由注册表持有。
+        let type_name = unsafe { ty.as_ref() }.name();
+        // SAFETY: value 归本函数归还。
+        unsafe { instance.release_object(value.as_ptr()) };
+        return Err(instance.raise_builtin_error(
+            "TypeError",
+            &format!("__repr__ returned non-string (type {type_name})"),
+        ));
+    }
+    let text = instance.text_value(value).unwrap_or_default();
+    // SAFETY: value 归本函数归还。
+    unsafe { instance.release_object(value.as_ptr()) };
+    Ok(text)
+}
+
+/// **A-4 P4b-2**：从"元素子帧已返回文本"继续 worklist。
+///
+/// - `Done`：整棵容器 repr 文本（调用方建 str 压回 CALL）；
+/// - `NeedChild`：下一段需要**用户脚本 `__repr__`** 的元素 ⇒ 调用方把 `states` 存进续点、
+///   置 `CallCompletion::ReprChild` 并调用该 dunder（子帧返回后再进来）。
+pub(crate) enum ReprContinuation {
+    Done(String),
+    NeedChild {
+        states: Vec<ReprResume>,
+        dunder: NonNull<Header>,
+        this: Option<NonNull<Header>>,
+    },
+}
+
+pub(crate) fn continue_worklist(
+    instance: &Instance,
+    states: Vec<ReprResume>,
+    child_text: String,
+) -> Result<ReprContinuation, ExecError> {
+    let mut worklist = ReprWorklist::resume(instance, states);
+    worklist.accept(child_text);
+    loop {
+        match worklist.step(instance)? {
+            Step::NeedChild(child) => {
+                if let Some((dunder, this)) =
+                    crate::executor::call::repr_script_dunder(instance, child)
+                {
+                    return Ok(ReprContinuation::NeedChild {
+                        states: worklist.pause(),
+                        dunder,
+                        this,
+                    });
+                }
+                let text = crate::executor::protocol::element_repr(instance, child)?;
+                worklist.accept(text);
+            }
+            Step::Done(text) => return Ok(ReprContinuation::Done(text)),
         }
     }
 }
