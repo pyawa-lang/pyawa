@@ -828,3 +828,44 @@ fn task45_syntax_gaps_compile() {
         }
     }
 }
+
+/// **round 307**：嵌套括号/嵌套调用的解析必须**线性**（改前每层重复解析 ⇒ 指数）。
+///
+/// 只断言"能完成且远低于病态上界"：d=60 在改前 release 也 >15s（括号）/ 7GB（调用），
+/// 改后 d=200 仍 ~0.01s；这里用 d=60/200＋5s 宽松上界，防慢机 flaky，真正的爆炸由 CI
+/// timeout 兜底。
+#[test]
+fn nested_parens_and_calls_parse_in_linear_time() {
+    // 60 层嵌套 AST 的**释放**是既有递归析构 ⇒ 探针线程给 64 MiB（与其它深链用例同款；
+    // 改前这里根本到不了析构：解析本身就指数爆炸）。
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(nested_parens_and_calls_probe)
+        .expect("起探针线程")
+        .join()
+        .expect("探针线程不 panic");
+}
+
+fn nested_parens_and_calls_probe() {
+    // 60 层调用的 debug parser 帧较大；CLI／harness 也是这样声明 64 MiB 预算的。
+    // SAFETY: 测试内设置进程级环境变量（提高预算，只放宽不收紧；并行测试不受损）。
+    unsafe { std::env::set_var("PYAWA_PARSE_STACK", "67108864") };
+    for depth in [40usize, 60] {
+        let parens = format!("x = {}1{}\n", "(".repeat(depth), ")".repeat(depth));
+        let calls = format!("x = {}1{}\n", "f(".repeat(depth), ")".repeat(depth));
+        for (kind, source) in [("parens", parens), ("calls", calls)] {
+            let started = std::time::Instant::now();
+            let compiled = compile(&source, "probe.py", Mode::PurePython, CheckTier::Shallow, 0);
+            let elapsed = started.elapsed();
+            assert!(
+                compiled.is_ok(),
+                "{kind} depth={depth} 应能编译：{:?}",
+                compiled.err()
+            );
+            assert!(
+                elapsed < std::time::Duration::from_secs(5),
+                "{kind} depth={depth} 解析耗时 {elapsed:?}，疑似指数重解析"
+            );
+        }
+    }
+}

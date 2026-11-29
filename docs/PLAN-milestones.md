@@ -800,5 +800,4 @@ fast／wasm／windows 全绿；同一处 3 轮不过则停手升级。**开发�
 | **Proactor 数据面计划 ✓（P1–P4 已落地；P5 规格＋provider＋guest 面已落地）** | Windows Proactor／subprocess／pipe 数据面：P1 文件/pipe ＃69／＃72、P2 socket（AcceptEx/ConnectEx/BindLocal）＃79、P3 subprocess ＃72／＃79、**P4 默认策略已切 Proactor**（round 282）；**P5 IPv6：`CP-47` 规格已定 ＋ `R2` Windows provider 数据面已接（round 285：socket/bind/connect/accept/getsockname/getpeername、ConnectEx/BindLocal、inet_pton/ntop、IPV6_V6ONLY）＋ `R3` guest `_socket` 地址线（4 元组／18B wire）与 asyncio `::1` e2e 已接（round 286）**；边界：只接**数字** IPv6（DNS／`getaddrinfo` 名字解析不在 v1）、不带 `scope_id`／`flowinfo`（link-local 另立条款）、`inet_pton`／`ntop` 的真实实现只在 Windows CLI | 计划：`docs/rounds/spikes/2026-11-22-proactor-dataplane-plan.md` |
 | **Windows asyncio 评估＋selector 落地 ✓（2026-11-22）**；**round 282 切回 Proactor 默认 ✓** | 2026-11-22 selector shim（P1–P3 未接时的临时策略；Windows CI `asyncio.run` 冒烟）；P1–P3 全绿后按 `P4` 删除 shim，CLI 走 CPython 默认 Proactor（round 282），selector 保留为脚本显式逃生口 | 评估＋代码；见 `docs/rounds/spikes/2026-11-22-windows-asyncio-assessment.md`、`docs/rounds/spikes/2026-11-22-proactor-dataplane-plan.md` |
 | **S4 文档/承诺 ✓（2026-11-21）** | DESIGN/PLAN/RELEASE/NEXT 收口；CLI asyncio 模式 B 不变，L3 不承诺 | 文档一致；本行即收口记录 |
-
-
+- **round 307（fix-compile）**：嵌套括号／嵌套调用的解析**线性化**（去掉括号的试解析→重解析与调用的实参 AST 复制；200 层括号/调用 ~0.01s、~12MB；字节码/语义不变）。\n
