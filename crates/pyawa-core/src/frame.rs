@@ -431,9 +431,12 @@ impl Frame {
         *self.namespace.borrow()
     }
 
-    /// **`f_generator`**（round 83）：设置本帧所属的生成器／协程（**接手一份新引用** ✓）。
-    pub fn set_generator(&self, generator: NonNull<Header>) -> Option<NonNull<Header>> {
-        core::mem::replace(&mut *self.generator.borrow_mut(), Some(generator))
+    /// **`f_generator`**（round 83）：设置本帧所属的生成器／协程（**借用**，不持有引用）。
+    ///
+    /// **round 315**：改成借用以**断开 generator↔frame 强引用环**；生成器对象持有帧，
+    /// `generator_clear` 在释放帧前把这里清 None（外部若还持有帧也不会留下悬垂）。
+    pub fn set_generator_borrowed(&self, generator: Option<NonNull<Header>>) -> Option<NonNull<Header>> {
+        core::mem::replace(&mut *self.generator.borrow_mut(), generator)
     }
 
     /// 本帧所属的生成器／协程（**借用**）。
@@ -1081,9 +1084,6 @@ unsafe fn frame_traverse(ptr: *mut Header, visit: &mut dyn FnMut(*mut Header)) {
     }
     if let Some(exception) = *frame.pending_raise.borrow() {
         visit(exception.as_ptr());
-    }
-    if let Some(generator) = *frame.generator.borrow() {
-        visit(generator.as_ptr());
     }
     if let Some(parent) = *frame.f_back.borrow() {
         visit(parent.as_ptr());
