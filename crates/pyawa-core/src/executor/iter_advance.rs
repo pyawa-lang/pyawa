@@ -494,7 +494,7 @@ fn advance_chain_worklist(
                         }
                     }
                 }
-                return Ok(Some(instance.new_tuple(items)));
+                value = Some(instance.new_tuple(items));
             }
             ChainTask::Chain { iterator, outer, inner, waiting } => {
                 if waiting {
@@ -512,7 +512,7 @@ fn advance_chain_worklist(
                     continue;
                 }
                 match value.take() {
-                    Some(item) => return Ok(Some(item)),
+                    Some(item) => value = Some(item),
                     None => {
                         let inner = inner.expect("非 waiting 的 chain 任务必有 inner");
                         release(instance, inner);
@@ -536,7 +536,7 @@ fn advance_chain_worklist(
                         let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
                         state.set_kind(crate::builtin_objects::ItStateKind::Pairwise { inner, previous: Some(item) });
                         release(instance, last);
-                        return Ok(Some(pair));
+                        value = Some(pair);
                     }
                     None => {
                         // SAFETY: iterator 是本链上的存活 pairwise 对象。
@@ -553,18 +553,19 @@ fn advance_chain_worklist(
                     Some(item) => {
                         batch.push(item);
                         if batch.len() >= size {
-                            return Ok(Some(instance.new_tuple(batch)));
-                        }
+                            value = Some(instance.new_tuple(batch));
+                        } else {
                         tasks.push(ChainTask::Batched { iterator, inner, size, batch });
                         current = inner;
                         continue;
+                        }
                     }
                     None => {
                         // SAFETY: iterator 是本链上的存活 batched 对象。
                         let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
                         state.set_kind(crate::builtin_objects::ItStateKind::Batched { inner, size: size as i64, done: true });
                         if batch.is_empty() { return Ok(None); }
-                        return Ok(Some(instance.new_tuple(batch)));
+                        value = Some(instance.new_tuple(batch));
                     }
                 }
             }
@@ -578,32 +579,34 @@ fn advance_chain_worklist(
                             let crate::builtin_objects::ItStateKind::Cycle { cache, .. } = state.kind() else { unreachable!() };
                             (&*cache.as_ptr().cast::<crate::ListObject>()).append(item);
                         }
-                        return Ok(Some(item));
+                        value = Some(item);
+                    } else {
+                        // SAFETY: iterator 是本链上的存活 cycle 对象。
+                        let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                        let crate::builtin_objects::ItStateKind::Cycle { cache, .. } = state.kind() else { unreachable!() };
+                        state.set_kind(crate::builtin_objects::ItStateKind::Cycle { inner, cache, filling: false, index: 0 });
+                        // SAFETY: cache 由本迭代器持有。
+                        let list = unsafe { &*cache.as_ptr().cast::<crate::ListObject>() };
+                        if list.is_empty() { return Ok(None); }
+                        let length = list.len() as i64;
+                        let item = list.item(0).expect("cache 非空");
+                        unsafe { instance.incref_object(item.as_ptr()) };
+                        state.set_kind(crate::builtin_objects::ItStateKind::Cycle { inner, cache, filling: false, index: 1 % length });
+                        value = Some(item);
                     }
+                } else {
+                    // 重放态任务（理论上不会 push 这种任务；安全兜底）。
                     // SAFETY: iterator 是本链上的存活 cycle 对象。
                     let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
                     let crate::builtin_objects::ItStateKind::Cycle { cache, .. } = state.kind() else { unreachable!() };
-                    state.set_kind(crate::builtin_objects::ItStateKind::Cycle { inner, cache, filling: false, index: 0 });
-                    // SAFETY: cache 由本迭代器持有。
                     let list = unsafe { &*cache.as_ptr().cast::<crate::ListObject>() };
                     if list.is_empty() { return Ok(None); }
                     let length = list.len() as i64;
-                    let item = list.item(0).expect("cache 非空");
+                    let item = list.item(index as usize).expect("游标");
                     unsafe { instance.incref_object(item.as_ptr()) };
-                    state.set_kind(crate::builtin_objects::ItStateKind::Cycle { inner, cache, filling: false, index: 1 % length });
-                    return Ok(Some(item));
+                    state.set_kind(crate::builtin_objects::ItStateKind::Cycle { inner, cache, filling: false, index: (index + 1) % length });
+                    value = Some(item);
                 }
-                // 重放态任务（理论上不会 push 这种任务；安全兜底）。
-                // SAFETY: iterator 是本链上的存活 cycle 对象。
-                let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
-                let crate::builtin_objects::ItStateKind::Cycle { cache, .. } = state.kind() else { unreachable!() };
-                let list = unsafe { &*cache.as_ptr().cast::<crate::ListObject>() };
-                if list.is_empty() { return Ok(None); }
-                let length = list.len() as i64;
-                let item = list.item(index as usize).expect("游标");
-                unsafe { instance.incref_object(item.as_ptr()) };
-                state.set_kind(crate::builtin_objects::ItStateKind::Cycle { inner, cache, filling: false, index: (index + 1) % length });
-                return Ok(Some(item));
             }
         }
     }
