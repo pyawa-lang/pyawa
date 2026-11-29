@@ -1,6 +1,6 @@
 # NEXT（2026-11-29 · A-4 P4b format 挂起）
 
-- **HEAD**：`64d391fd`（round 318 前）· **工作区**：干净
+- **HEAD**：`837be4fd`（round 318 前）· **工作区**：干净
 - **主线／分支**：`main`（PR-only／squash-only）＋ `feat/*`；本片 `feat/a4-p4b-format`
 - **本轮（round 318）**：`format()`＋f-string `!s`/`!r`/`!a`/`__format__`
   - `CallCompletion::Text`（TextProtocol 扩 `Format`/`Ascii`）
