@@ -3040,6 +3040,44 @@ impl crate::frame::NativePlan {
                     Err(error) => native_error_step(instance, parent, error),
                 };
             }
+            crate::frame::NativePlan::DictUpdate(plan) => {
+                return match crate::builtin::dict::resume_dict_update(instance, plan, raw) {
+                    Ok(value) => crate::frame::NativeStep::Done(value),
+                    Err(ExecError::DeferredScriptCall {
+                        frame,
+                        result_override,
+                        next_default,
+                        text_label,
+                        native_child: true,
+                    }) => crate::frame::NativeStep::Child {
+                        frame,
+                        override_result: result_override,
+                        next_default,
+                        text_label,
+                    },
+                    Err(error) => native_error_step(instance, parent, error),
+                };
+            }
+            crate::frame::NativePlan::Print(plan) => {
+                return match crate::executor::print_plan::resume_print(instance, plan, raw) {
+                    Ok(()) => crate::frame::NativeStep::Done(
+                        instance.retain(instance.singletons().none()),
+                    ),
+                    Err(ExecError::DeferredScriptCall {
+                        frame,
+                        result_override,
+                        next_default,
+                        text_label,
+                        native_child: true,
+                    }) => crate::frame::NativeStep::Child {
+                        frame,
+                        override_result: result_override,
+                        next_default,
+                        text_label,
+                    },
+                    Err(error) => native_error_step(instance, parent, error),
+                };
+            }
             crate::frame::NativePlan::Key(plan) => {
                 return match crate::builtin_objects::key_store::advance_key_plan(
                     instance, plan, Some(raw),
@@ -3143,7 +3181,9 @@ impl crate::frame::NativePlan {
                                 crate::frame::NativePlan::Repr(states) => states,
                                 crate::frame::NativePlan::Key(_)
                                 | crate::frame::NativePlan::Sort(_)
-                                | crate::frame::NativePlan::ChainNext { .. } => {
+                                | crate::frame::NativePlan::ChainNext { .. }
+                                    | crate::frame::NativePlan::Print(_)
+                                    | crate::frame::NativePlan::DictUpdate(_) => {
                                     unreachable!("repr path 不会拿到 Key/SortPlan")
                                 }
                             };
@@ -3820,6 +3860,7 @@ pub mod values;
 pub mod ctrls;
 pub mod runtime;
 pub mod format;
+pub mod print_plan;
 pub mod iter;
 pub mod iter_advance;
 pub mod protocol;

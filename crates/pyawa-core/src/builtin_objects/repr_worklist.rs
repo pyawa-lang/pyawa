@@ -593,7 +593,9 @@ pub(crate) fn container_repr(
                                     crate::frame::NativePlan::Repr(states) => states,
                                     crate::frame::NativePlan::Key(_)
                                     | crate::frame::NativePlan::Sort(_)
-                                    | crate::frame::NativePlan::ChainNext { .. } => {
+                                    | crate::frame::NativePlan::ChainNext { .. }
+                                    | crate::frame::NativePlan::Print(_)
+                                    | crate::frame::NativePlan::DictUpdate(_) => {
                                         unreachable!("repr path 不会拿到 Key/SortPlan")
                                     }
                                 };

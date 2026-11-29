@@ -139,6 +139,130 @@ pub(crate) fn dict_position(
     })
 }
 /// `update(other)`：逐对并入 ✓（**已有的键替换值** ✓，新键插入 ✓；引用规矩照 `insert_raw` ✓）。
+/// **A-4 P5c（round 320）**：`dict.update(mapping)` 的 `__getitem__` 挂起续点。
+pub(crate) struct DictUpdatePlan {
+    pub(crate) target: NonNull<Header>,
+    pub(crate) source: NonNull<Header>,
+    pub(crate) keys: Vec<NonNull<Header>>,
+    pub(crate) index: usize,
+    pub(crate) current_key: Option<NonNull<Header>>,
+    pub(crate) kwargs: Vec<(NonNull<Header>, NonNull<Header>)>,
+}
+
+impl DictUpdatePlan {
+    pub(crate) fn for_each_ref(&self, visit: &mut dyn FnMut(*mut Header)) {
+        visit(self.target.as_ptr());
+        visit(self.source.as_ptr());
+        for key in &self.keys { visit(key.as_ptr()); }
+        if let Some(key) = self.current_key { visit(key.as_ptr()); }
+        for (key, value) in &self.kwargs { visit(key.as_ptr()); visit(value.as_ptr()); }
+    }
+    pub(crate) fn release(self, instance: &Instance) {
+        unsafe {
+            instance.release_object(self.target.as_ptr());
+            instance.release_object(self.source.as_ptr());
+            for key in self.keys { instance.release_object(key.as_ptr()); }
+            if let Some(key) = self.current_key { instance.release_object(key.as_ptr()); }
+            for (key, value) in self.kwargs {
+                instance.release_object(key.as_ptr());
+                instance.release_object(value.as_ptr());
+            }
+        }
+    }
+}
+
+fn dict_update_mapping_plan(
+    instance: &Instance,
+    target: NonNull<Header>,
+    source: NonNull<Header>,
+    keys: Vec<NonNull<Header>>,
+    kwargs: &[(NonNull<Header>, NonNull<Header>)],
+) -> Result<NonNull<Header>, crate::ExecError> {
+    unsafe { instance.incref_object(target.as_ptr()); instance.incref_object(source.as_ptr()); }
+    let mut kw = Vec::new();
+    for (key, value) in kwargs.iter().copied() {
+        if instance.text_of(key).is_none() {
+            unsafe { instance.release_object(target.as_ptr()); instance.release_object(source.as_ptr()); }
+            return Err(instance.raise_builtin_error("TypeError", "keywords must be strings"));
+        }
+        unsafe { instance.incref_object(key.as_ptr()); instance.incref_object(value.as_ptr()); }
+        kw.push((key, value));
+    }
+    let plan = DictUpdatePlan { target, source, keys, index: 0, current_key: None, kwargs: kw };
+    drive_dict_update(instance, plan)
+}
+
+fn drive_dict_update(instance: &Instance, mut plan: DictUpdatePlan) -> Result<NonNull<Header>, crate::ExecError> {
+    loop {
+        if let Some(key) = plan.current_key.take() {
+            // __getitem__ 的原生返回已由调用方处理；这里只走下一键。
+            unsafe { instance.release_object(key.as_ptr()) };
+        }
+        if plan.index >= plan.keys.len() {
+            // kwargs 在映射之后写入（参照顺序）。
+            for (key, value) in plan.kwargs.drain(..) {
+                dict_put_owned(instance, plan.target, key, value)?;
+            }
+            plan.release(instance);
+            return Ok(instance.retain(instance.singletons().none()));
+        }
+        let key = plan.keys[plan.index];
+        plan.index += 1;
+        let method = match crate::executor::attribute_lookup(instance, plan.source, "__getitem__") {
+            Ok(crate::executor::Attribute::Method { function, this }) => {
+                (function, Some(this), key)
+            }
+            Ok(crate::executor::Attribute::Value(method))
+            | Ok(crate::executor::Attribute::Owned(method)) => (method, Some(plan.source), key),
+            Err(error) => {
+                plan.release(instance);
+                crate::executor::runtime::discard_error(instance, &error);
+                return Err(instance.raise_builtin_error("TypeError", "mapping is not subscriptable"));
+            }
+        };
+        let Some(caller) = instance.current_frame() else {
+            plan.release(instance);
+            return Err(crate::ExecError::Unsupported { opcode: 0, what: "dict.update 缺少当前帧" });
+        };
+        // SAFETY: caller 正在执行本次 update 调用。
+        let caller = unsafe { &*caller.as_ptr().cast::<crate::frame::Frame>() };
+        plan.current_key = Some(instance.retain(key));
+        caller.set_native_plan(crate::frame::NativePlan::DictUpdate(plan));
+        caller.set_call_completion(crate::frame::CallCompletion::NativeChild);
+        match crate::executor::call::call_callable(instance, method.0, method.1, vec![instance.retain(method.2)], Vec::new(), 0) {
+            Err(crate::ExecError::DeferredScriptCall { frame, result_override, next_default, text_label, native_child: true }) => {
+                return Err(crate::ExecError::DeferredScriptCall { frame, result_override, next_default, text_label, native_child: true });
+            }
+            Err(error) => {
+                caller.clear_call_completion(instance);
+                caller.clear_native_plan(instance);
+                return Err(error);
+            }
+            Ok(value) => {
+                caller.clear_call_completion(instance);
+                let mut next = match caller.take_native_plan() {
+                    Some(crate::frame::NativePlan::DictUpdate(plan)) => plan,
+                    _ => unreachable!("刚存 DictUpdatePlan"),
+                };
+                let key = next.current_key.take().unwrap();
+                dict_put_owned(instance, next.target, key, value)?;
+                plan = next;
+            }
+        }
+    }
+}
+
+pub(crate) fn resume_dict_update(
+    instance: &Instance,
+    plan: DictUpdatePlan,
+    raw: NonNull<Header>,
+) -> Result<NonNull<Header>, crate::ExecError> {
+    let mut plan = plan;
+    let key = plan.current_key.take().unwrap();
+    dict_put_owned(instance, plan.target, key, raw)?;
+    drive_dict_update(instance, plan)
+}
+
 pub(crate) fn dict_update_native(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
@@ -178,13 +302,9 @@ pub(crate) fn dict_update_native(
                 pairs.push((key, value));
             }
         } else if let Some(keys) = mapping_keys(instance, *other)? {
-            // **映射协议** ✓（第 411 轮，task-22 B5-② ✓）：参照的 `dict.update(m)` 接受任何
-            // **有 `keys()` 的映射** ✓（真 `enum.py` 的 `__members__` 在参照里是 `mappingproxy` ✓——
-            // 本层 `MappingProxyType` 恰好就是 `dict`（既有偏差 ✓）所以这条没被触发，但语义照参照补齐 ✓）。
-            for key in keys {
-                let value = crate::executor::subscript::subscript_read(instance, *other, key)?;
-                pairs.push((key, value));
-            }
+            // **映射协议** ✓：`keys()` 后的 `__getitem__` 走 `NativePlan::DictUpdate` 续点；
+            // kwargs 也由 plan 在映射之后写入（参照顺序）。
+            return dict_update_mapping_plan(instance, mapping, *other, keys, kwargs);
         } else {
             // **③ 键值对可迭代**（task-25 ① ✓）：与 `dict |=` 走**同一处真相**
             //（[`dict_update_sequence`] ✓）。`multiprocessing/__init__.py:23` 的
