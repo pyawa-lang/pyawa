@@ -115,7 +115,7 @@ pub enum ExecError {
         text_label: Option<crate::frame::TextProtocol>,
         /// **A-4 P4b-2**：`true` ⇒ 这是 A-1 `repr` worklist 里的元素 `__repr__` 子帧；返回后
         /// 由驱动用父帧 `Suspension.repr_plan` 续跑整个容器（不是 CALL 的最终结果）。
-        repr_child: bool,
+        native_child: bool,
     },
     /// **A-2a（`yield from` 显式委托）**：字节码 `SEND` 命中的是**生成器** ⇒ 把内层生成器帧
     /// 作为**委托帧**压进同一个 [`execute`] 驱动栈（不再 `resume_generator → execute` 递归，
@@ -2657,7 +2657,7 @@ struct FrameSlot<'a> {
     /// **A-4 P4**：`Some(protocol)` ⇒ 本槽是 `repr`／`str` 的文本 dunder 帧：返回值必须是 `str`。
     text_label: Option<crate::frame::TextProtocol>,
     /// **A-4 P4b-2**：本槽是 A-1 worklist 的元素 `__repr__` 子帧（返回后续跑 worklist）。
-    repr_child: bool,
+    native_child: bool,
 }
 
 impl<'a> FrameSlot<'a> {
@@ -2692,7 +2692,7 @@ impl<'a> FrameSlot<'a> {
             override_result: None,
             next_default: None,
             text_label: None,
-            repr_child: false,
+            native_child: false,
         })
     }
 
@@ -2953,6 +2953,146 @@ pub(crate) fn init_return_type_error(
 
 /// **把异常派发进某一帧自己的异常表**（`pending_raise` 路径与 A-4 P2 的
 /// `__init__` 返回非 `None` 路径共用；都按该帧最近一条指令的偏移 `call_offset`）。
+impl crate::frame::NativePlan {
+    /// **A-4 P5a-1b**：native 多步续跑的统一入口。`raw` 是子帧返回值新引用（本方法消费）。
+    fn resume(
+        self,
+        instance: &Instance,
+        parent: &mut FrameSlot<'_>,
+        raw: NonNull<Header>,
+    ) -> crate::frame::NativeStep {
+        let states = match self {
+            crate::frame::NativePlan::Repr(states) => states,
+            crate::frame::NativePlan::Key(plan) => {
+                return match crate::builtin_objects::key_store::advance_key_plan(
+                    instance, plan, Some(raw),
+                ) {
+                    Ok(value) => crate::frame::NativeStep::Done(value),
+                    Err(ExecError::DeferredScriptCall {
+                        frame,
+                        result_override,
+                        next_default,
+                        text_label,
+                        native_child: true,
+                    }) => crate::frame::NativeStep::Child {
+                        frame,
+                        override_result: result_override,
+                        next_default,
+                        text_label,
+                    },
+                    Err(error) => native_error_step(instance, parent, error),
+                };
+            }
+        };
+        // 先校验元素返回值（失败也要清 worklist：释放容器/摘 guard）。
+        let text = match crate::builtin_objects::repr_worklist::repr_value_text(instance, raw) {
+            Ok(text) => text,
+            Err(error) => {
+                for state in states {
+                    state.release(instance);
+                }
+                return native_error_step(instance, parent, error);
+            }
+        };
+        let mut states = states;
+        let mut text = text;
+        loop {
+            match crate::builtin_objects::repr_worklist::continue_worklist(
+                instance, states, text,
+            ) {
+                Ok(crate::builtin_objects::repr_worklist::ReprContinuation::Done(done)) => {
+                    parent.frame.get().finish_suspension(instance);
+                    return crate::frame::NativeStep::Done(instance.new_str(&done));
+                }
+                Ok(crate::builtin_objects::repr_worklist::ReprContinuation::NeedChild {
+                    states: next,
+                    dunder,
+                    this,
+                }) => {
+                    parent
+                        .frame
+                        .get()
+                        .set_native_plan(crate::frame::NativePlan::Repr(next));
+                    parent
+                        .frame
+                        .get()
+                        .set_call_completion(crate::frame::CallCompletion::NativeChild);
+                    match crate::executor::call::call_callable(
+                        instance,
+                        dunder,
+                        this,
+                        Vec::new(),
+                        Vec::new(),
+                        0,
+                    ) {
+                        Err(ExecError::DeferredScriptCall {
+                            frame: next_frame,
+                            result_override,
+                            next_default,
+                            text_label,
+                            native_child: true,
+                        }) => {
+                            return crate::frame::NativeStep::Child {
+                                frame: next_frame,
+                                override_result: result_override,
+                                next_default,
+                                text_label,
+                            };
+                        }
+                        Err(error) => {
+                            parent.frame.get().clear_call_completion(instance);
+                            parent.frame.get().clear_native_plan(instance);
+                            return native_error_step(instance, parent, error);
+                        }
+                        Ok(value) => {
+                            parent.frame.get().clear_call_completion(instance);
+                            let next_text =
+                                match crate::builtin_objects::repr_worklist::repr_value_text(
+                                    instance, value,
+                                ) {
+                                    Ok(text) => text,
+                                    Err(error) => {
+                                        parent.frame.get().clear_native_plan(instance);
+                                        return native_error_step(instance, parent, error);
+                                    }
+                                };
+                            text = next_text;
+                            let plan = parent
+                                .frame
+                                .get()
+                                .take_native_plan()
+                                .expect("刚存过");
+                            states = match plan {
+                                crate::frame::NativePlan::Repr(states) => states,
+                                crate::frame::NativePlan::Key(_) => {
+                                    unreachable!("repr path 不会拿到 KeyPlan")
+                                }
+                            };
+                        }
+                    }
+                }
+                Err(error) => {
+                    parent.frame.get().clear_native_plan(instance);
+                    return native_error_step(instance, parent, error);
+                }
+            }
+        }
+    }
+}
+
+/// **A-4 P5a-1b**：把续跑里的异常按"父帧异常表 → pending_raise"统一成 [`NativeStep`]。
+fn native_error_step(
+    instance: &Instance,
+    parent: &mut FrameSlot<'_>,
+    error: ExecError,
+) -> crate::frame::NativeStep {
+    match dispatch_into_parent(instance, parent, error) {
+        Ok(None) => crate::frame::NativeStep::Handled,
+        Ok(Some(exception)) => crate::frame::NativeStep::Error(ExecError::Raised { exception }),
+        Err(other) => crate::frame::NativeStep::Error(other),
+    }
+}
+
 /// **A-4 P4b-2**：把子帧异常派发进父帧；返回 `Some(异常)` 表示父帧也没接住、要继续上抛。
 fn dispatch_into_parent(
     instance: &Instance,
@@ -3033,11 +3173,11 @@ fn execute_stack<'a>(
                 unsafe { instance.release_object(overridden.as_ptr()) };
             }
             let next_default = child.next_default.take();
-            let repr_child = child.repr_child;
+            let native_child = child.native_child;
             drop(child);
-            if repr_child {
+            if native_child {
                 let parent_slot = stack.last_mut().expect("上面已判非空");
-                parent_slot.frame.get().clear_repr_plan(instance);
+                parent_slot.frame.get().clear_native_plan(instance);
             }
             let mut exception = exception;
             if matches!(delegate_mode, Some(DelegateMode::Next)) && delegate_iterable_coroutine {
@@ -3161,7 +3301,7 @@ fn execute_stack<'a>(
                 let override_result = child.override_result.take();
                 let next_default = child.next_default.take();
                 let text_label = child.text_label.take();
-                let repr_child = child.repr_child;
+                let native_child = child.native_child;
                 child.finish_delegate(instance, true);
                 drop(child);
                 let parent = stack.last_mut().expect("父帧存在");
@@ -3202,149 +3342,55 @@ fn execute_stack<'a>(
                     }
                     continue;
                 }
-                // **A-4 P4b-2**：A-1 worklist 的元素 `__repr__` 已返回；续跑容器渲染，
-                // 可能再要下一个元素子帧（压栈后继续）、也可能完成（把最终 str 压回父帧）。
-                if repr_child {
-                    let states = parent
+                // **A-4 P5a-1b**：native 多步续跑统一入口（driver 只处理 Done/Child/Handled/Error）。
+                if native_child {
+                    let plan = parent
                         .frame
                         .get()
-                        .take_repr_plan()
-                        .expect("repr_child 帧必须有 worklist 续点");
-                    // 先校验元素返回值（失败也要清 worklist：释放容器/摘 guard）。
-                    let text = match crate::builtin_objects::repr_worklist::repr_value_text(
-                        instance, raw,
-                    ) {
-                        Ok(text) => text,
-                        Err(error) => {
-                            for state in states {
-                                state.release(instance);
-                            }
-                            match dispatch_into_parent(instance, parent, error) {
-                                Ok(None) => continue,
-                                Ok(Some(exception)) => {
-                                    pending_raise = Some(exception);
-                                    continue;
-                                }
-                                Err(other) => return Err(other),
+                        .take_native_plan()
+                        .expect("native_child 帧必须有续点");
+                    match plan.resume(instance, parent, raw) {
+                        crate::frame::NativeStep::Done(value) => {
+                            if let Err(error) = parent.frame.get().push(value) {
+                                // SAFETY: push 失败 ⇒ 这份仍归本驱动归还。
+                                unsafe { instance.release_object(value.as_ptr()) };
+                                return Err(error.into());
                             }
                         }
-                    };
-                    let mut states = states;
-                    let mut text = text;
-                    loop {
-                        match crate::builtin_objects::repr_worklist::continue_worklist(
-                            instance, states, text,
-                        ) {
-                            Ok(crate::builtin_objects::repr_worklist::ReprContinuation::Done(
-                                done,
-                            )) => {
-                                parent.frame.get().finish_suspension(instance);
-                                let value = instance.new_str(&done);
-                                if let Err(error) = parent.frame.get().push(value) {
-                                    // SAFETY: push 失败 ⇒ 这份仍归本驱动归还。
-                                    unsafe { instance.release_object(value.as_ptr()) };
-                                    return Err(error.into());
+                        crate::frame::NativeStep::Child {
+                            frame: next_frame,
+                            override_result,
+                            next_default,
+                            text_label,
+                        } => {
+                            // SAFETY: `call_callable` 用 `mem::forget` 转移了新引用。
+                            let child = Owned::new(next_frame.cast::<Frame>(), instance);
+                            let mut slot = match FrameSlot::new(instance, child) {
+                                Ok(slot) => slot,
+                                Err(error) => {
+                                    parent.frame.get().clear_native_plan(instance);
+                                    if let Some(value) = override_result {
+                                        // SAFETY: 这份由本分支持有。
+                                        unsafe { instance.release_object(value.as_ptr()) };
+                                    }
+                                    if let Some(value) = next_default {
+                                        // SAFETY: 同上。
+                                        unsafe { instance.release_object(value.as_ptr()) };
+                                    }
+                                    return Err(error);
                                 }
-                                break;
-                            }
-                            Ok(crate::builtin_objects::repr_worklist::ReprContinuation::NeedChild {
-                                states: next,
-                                dunder,
-                                this,
-                            }) => {
-                                parent.frame.get().set_repr_plan(next);
-                                parent
-                                    .frame
-                                    .get()
-                                    .set_call_completion(crate::frame::CallCompletion::ReprChild);
-                                match crate::executor::call::call_callable(
-                                    instance,
-                                    dunder,
-                                    this,
-                                    Vec::new(),
-                                    Vec::new(),
-                                    0,
-                                ) {
-                                    Err(ExecError::DeferredScriptCall {
-                                        frame: next_frame,
-                                        result_override,
-                                        next_default,
-                                        text_label,
-                                        repr_child: true,
-                                    }) => {
-                                        // SAFETY: `call_callable` 用 `mem::forget` 转移了新引用。
-                                        let child = Owned::new(next_frame.cast::<Frame>(), instance);
-                                        let mut slot = match FrameSlot::new(instance, child) {
-                                            Ok(slot) => slot,
-                                            Err(error) => {
-                                                parent.frame.get().clear_repr_plan(instance);
-                                                if let Some(value) = result_override {
-                                                    // SAFETY: 这份由本分支持有。
-                                                    unsafe { instance.release_object(value.as_ptr()) };
-                                                }
-                                                if let Some(value) = next_default {
-                                                    // SAFETY: 同上。
-                                                    unsafe { instance.release_object(value.as_ptr()) };
-                                                }
-                                                return Err(error);
-                                            }
-                                        };
-                                        slot.override_result = result_override;
-                                        slot.next_default = next_default;
-                                        slot.text_label = text_label;
-                                        slot.repr_child = true;
-                                        stack.push(slot);
-                                        break;
-                                    }
-                                    Err(error) => {
-                                        parent.frame.get().clear_call_completion(instance);
-                                        parent.frame.get().clear_repr_plan(instance);
-                                        match dispatch_into_parent(instance, parent, error) {
-                                            Ok(None) => break,
-                                            Ok(Some(exception)) => {
-                                                pending_raise = Some(exception);
-                                                break;
-                                            }
-                                            Err(other) => return Err(other),
-                                        }
-                                    }
-                                    Ok(value) => {
-                                        parent.frame.get().clear_call_completion(instance);
-                                        let next_text = match crate::builtin_objects::repr_worklist::repr_value_text(instance, value) {
-                                            Ok(text) => text,
-                                            Err(error) => {
-                                                parent.frame.get().clear_repr_plan(instance);
-                                                match dispatch_into_parent(instance, parent, error) {
-                                                    Ok(None) => break,
-                                                    Ok(Some(exception)) => {
-                                                        pending_raise = Some(exception);
-                                                        break;
-                                                    }
-                                                    Err(other) => return Err(other),
-                                                }
-                                            }
-                                        };
-                                        text = next_text;
-                                        states = parent
-                                            .frame
-                                            .get()
-                                            .take_repr_plan()
-                                            .expect("刚存过");
-                                    }
-                                }
-                            }
-                            Err(error) => {
-                                parent.frame.get().clear_repr_plan(instance);
-                                match dispatch_into_parent(instance, parent, error) {
-                                    Ok(None) => break,
-                                    Ok(Some(exception)) => {
-                                        pending_raise = Some(exception);
-                                        break;
-                                    }
-                                    Err(other) => return Err(other),
-                                }
-                            }
+                            };
+                            slot.override_result = override_result;
+                            slot.next_default = next_default;
+                            slot.text_label = text_label;
+                            slot.native_child = true;
+                            stack.push(slot);
                         }
+                        crate::frame::NativeStep::Handled => {}
+                        crate::frame::NativeStep::Error(ExecError::Raised { exception }) => {
+                            pending_raise = Some(exception);
+                        }
+                        crate::frame::NativeStep::Error(other) => return Err(other),
                     }
                     continue;
                 }
@@ -3502,7 +3548,7 @@ fn execute_stack<'a>(
                 result_override,
                 next_default,
                 text_label,
-                repr_child,
+                native_child,
             }) => {
                 // SAFETY: `call_callable` 用 `mem::forget` **转移**了这份引用（新引用契约）。
                 // SAFETY: `child_frame` 是 `call_callable` 用 `mem::forget` 转移过来的**新引用**。
@@ -3524,7 +3570,7 @@ fn execute_stack<'a>(
                 slot.override_result = result_override;
                 slot.next_default = next_default;
                 slot.text_label = text_label;
-                slot.repr_child = repr_child;
+                slot.native_child = native_child;
                 stack.push(slot);
                 continue;
             }

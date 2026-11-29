@@ -22,12 +22,12 @@
 - **已采用（round 303／A-4 P3b）**：**`zip`／`islice` 并入迭代器链 worklist**（`ChainTask` 多输入任务槽＋islice 位置回写；ABI 64 下 200／900 层成功、1200 可捕获；`itertools.islice` 负值/非正 step 按参照报错；`zip` 惰性/最短耗尽、`islice` 惰性语义对拍通过。`enumerate` 仍是既有急求值偏差；`zip_longest`/`chain` 等其余链仍原生递归）
 - **已采用（round 306／A-4 P5a-pre）**：`sorted`／`list.sort` 的**用户比较异常按参照原样上抛**（不再吞成 TypeError）＋ **`list.sort` key/比较阶段改动检测**（长度＋`ListObject.version`，含 append+pop 净零）报 `ValueError: list modified during sort`；顺带修 `sorted(key=脚本)` 的引用泄漏。P5a 挂起仍等 P4b
 - **已采用（round 307／fix-compile）**：嵌套括号／嵌套调用解析**线性化**（去指数重解析/实参 AST 复制；200 层 ~0.01s、~12MB；字节码/语义不变）
+- **已采用（round 308／A-4 P5a）**：`sorted`／`list.sort`／`min`／`max` 的 **key 阶段**走 `NativePlan::Key` 续点（`KeyStore` 安全原语＋stdlib continuation；比较仍原生＝P5b；ABI 64 下 200／900、1200 可捕获；P5a-pre 异常/version 语义保持）
 - **仅报告不采用**：JSPI／asyncio-on-wasm（`docs/rounds/spikes/`）
 - **架构决定（2026-11-21）**：ADR-005 accepted；长期目标＝L2 宿主拥有事件循环，L1 event 域为底座，L3 不承诺；详见 `docs/DESIGN-event-source.md`、`PLAN §12.27`。
 - **下一步（按序）**：
-  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、D ✓（round 294）、A-2b ✓（round 296）、**A-4 P0 ✓（round 297，挂起内核＋compare 试点）**、**A-4 P1 ✓（round 298，六种 rich compare 全族）**、**A-4 P2 ✓（round 299，实例化＋`__call__`）**、**A-4 P3 ✓（round 300，迭代＋A-3 map/filter worklist）**；**A-4 P3c ✓（round 301，生成器作迭代器）**、**A-4 P4 ✓（round 302，repr/str 用户回调）**；**A-4 P3b ✓（round 303，zip/islice worklist）**；**A-4 P4b ✓（round 305，A-1 worklist 元素 dunder 续点）**；**A-4 P5a-pre ✓（round 306，比较异常传播＋list.sort 改动检测）**；余项 **P5a（key 挂起；P4b 已具备续点机制）**、**P5b/P5c 按 spike 延后**、**其余未覆盖专用链（zip_longest／chain／takewhile…）**；
-  1. S1 规格 ✓ 草案：`SPEC-capabilities.md` §9.10（`CP-40`…`CP-46`）＋`SPEC-c-abi.md`
-     §15.6（`AB-82`…`AB-87`）；host awaitable 不在 S1（`AB-86`）；
+  0. A 本体后续轮：A-1 ✓（round 292）、A-2a ✓（round 293）、D ✓（round 294）、A-2b ✓（round 296）、**A-4 P0 ✓（round 297）**、**A-4 P1 ✓（round 298）**、**A-4 P2 ✓（round 299）**、**A-4 P3 ✓（round 300）**；**A-4 P3c ✓（round 301）**、**A-4 P4 ✓（round 302）**；**A-4 P3b ✓（round 303）**；**A-4 P4b ✓（round 305）**；**A-4 P5a-pre ✓（round 306）**、**A-4 P5a ✓（round 308，key 阶段挂起）**；余项 **P5b（比较/TimSort）**、**P5c（print/dict）**、**其余未覆盖专用链（zip_longest／chain／takewhile…）**；
+  1. S1 规格 ✓ 草案：`SPEC-capabilities.md` §9.10（`CP-40`…`CP-46`）＋`SPEC-c-abi.md` §15.6（`AB-82`…`AB-87`）；host awaitable 不在 S1（`AB-86`）；
   2. S1.1 规格 ✓ 草案：host awaitable 对象协议（`AB-88`…`AB-91`）；
      S2 Spike C ✓：宿主 loop 驱动含 `await` 的协程五态可行（报告已进 main）；
      下一步 S3：`pa_resume`/`pa_throw` ✓、`event` 域 ✓、`await_fn`/VM await ✓（1.17）；

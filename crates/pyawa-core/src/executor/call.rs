@@ -276,7 +276,7 @@ impl Drop for CallCompletionGuard<'_> {
                     // SAFETY: 这份引用由完成模式持有，未被消费 ⇒ 归还。
                     unsafe { self.instance.release_object(value.as_ptr()) };
                 }
-                FrameCallCompletion::Result | FrameCallCompletion::Text(_) | FrameCallCompletion::ReprChild => {}
+                FrameCallCompletion::Result | FrameCallCompletion::Text(_) | FrameCallCompletion::NativeChild => {}
             }
         }
     }
@@ -362,7 +362,7 @@ struct ReprArmGuard<'a> {
 
 impl Drop for ReprArmGuard<'_> {
     fn drop(&mut self) {
-        self.frame.set_repr_plan_armed(false);
+        self.frame.set_native_plan_armed(false);
     }
 }
 
@@ -567,7 +567,7 @@ pub(crate) fn call_callable(
                 if let Some(caller) = instance.current_frame() {
                     // SAFETY: caller 是正在执行本次调用的帧，存活。
                     let frame = unsafe { &*caller.as_ptr().cast::<Frame>() };
-                    frame.set_repr_plan_armed(true);
+                    frame.set_native_plan_armed(true);
                     _repr_arm = Some(ReprArmGuard { frame });
                 }
             }
@@ -707,7 +707,7 @@ pub(crate) fn call_callable(
                 if let Some(caller) = instance.current_frame() {
                     // SAFETY: caller 是正在执行本次调用的帧，存活。
                     let frame = unsafe { &*caller.as_ptr().cast::<Frame>() };
-                    frame.set_repr_plan_armed(true);
+                    frame.set_native_plan_armed(true);
                     _repr_arm = Some(ReprArmGuard { frame });
                 }
             }
@@ -1324,13 +1324,13 @@ pub(crate) fn call_callable(
             let mut result_override = None;
             let mut next_default = None;
             let mut text_label = None;
-            let mut repr_child = false;
+            let mut native_child = false;
             match mode {
                 FrameCallCompletion::Result => {}
                 FrameCallCompletion::Override(value) => result_override = Some(value),
                 FrameCallCompletion::NextDefault(value) => next_default = Some(value),
                 FrameCallCompletion::Text(label) => text_label = Some(label),
-                FrameCallCompletion::ReprChild => repr_child = true,
+                FrameCallCompletion::NativeChild => native_child = true,
             }
             let raw = frame.as_ptr().cast::<Header>();
             // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
@@ -1340,7 +1340,7 @@ pub(crate) fn call_callable(
                 result_override,
                 next_default,
                 text_label,
-                repr_child,
+                native_child,
             });
         }
         if caller.deferred_target() == Some(callable) {
@@ -1353,7 +1353,7 @@ pub(crate) fn call_callable(
                 result_override: None,
                 next_default: None,
                 text_label: None,
-                repr_child: false,
+                native_child: false,
             });
         }
     }
