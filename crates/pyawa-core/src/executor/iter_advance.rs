@@ -680,7 +680,8 @@ pub(crate) fn advance_filterlike_for_iter(
                         }
                     }
                 }
-                Some(crate::builtin_objects::chain_plan::ChainKind::StarMap) => {
+                Some(crate::builtin_objects::chain_plan::ChainKind::StarMap)
+                | Some(crate::builtin_objects::chain_plan::ChainKind::Accumulate { .. }) => {
                     crate::builtin_objects::chain_plan::ChainDecision::Callback(value)
                 }
                 None => {
@@ -708,7 +709,9 @@ pub(crate) fn advance_filterlike_for_iter(
         };
         match step {
             crate::builtin_objects::chain_plan::ChainStep::NeedCall { level, args } => {
-                let callable = plan.callable(level);
+                let Some(callable) = plan.callable(level) else {
+                    return Err(ExecError::Unsupported { opcode: 0, what: "ChainCall 缺 callable" });
+                };
                 let is_filter = matches!(plan.kind_at(level), crate::builtin_objects::chain_plan::ChainKind::Filter { .. });
                 if !caller.suspension_matches(opcode, ip) {
                     caller.begin_suspension(opcode, ip, 0);
@@ -1041,7 +1044,9 @@ fn drive_next_filterlike(
         };
         match step {
             ChainStep::NeedCall { level, args } => {
-                let callable = plan.callable(level);
+                let Some(callable) = plan.callable(level) else {
+                    return Err(ExecError::Unsupported { opcode: 0, what: "ChainCall 缺 callable" });
+                };
                 let is_filter = matches!(plan.kind_at(level), ChainKind::Filter { .. });
                 let Some(caller) = instance.current_frame() else {
                     for arg in args { unsafe { instance.release_object(arg.as_ptr()) }; }
@@ -1150,7 +1155,7 @@ pub(crate) fn resume_next_filterlike(
                 return Err(error);
             }
         },
-        Some(ChainKind::StarMap) => ChainDecision::Callback(raw),
+        Some(ChainKind::StarMap) | Some(ChainKind::Accumulate { .. }) => ChainDecision::Callback(raw),
         None => {
             unsafe { instance.release_object(raw.as_ptr()) };
             plan.release(instance);

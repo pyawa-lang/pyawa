@@ -14,12 +14,13 @@ use crate::{ExecError, Header, HotId};
 pub(crate) enum ChainKind {
     Filter { mode: u8, started: bool, done: bool },
     StarMap,
+    Accumulate { total: Option<NonNull<Header>> },
 }
 
 pub(crate) struct ChainFrame {
     pub(crate) iterator: NonNull<Header>,
     pub(crate) inner: NonNull<Header>,
-    pub(crate) callable: NonNull<Header>,
+    pub(crate) callable: Option<NonNull<Header>>,
     pub(crate) kind: ChainKind,
     pub(crate) item: Option<NonNull<Header>>,
     pub(crate) script: bool,
@@ -71,10 +72,13 @@ impl ChainPlan {
         let state = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
         let (inner, callable, kind) = match state.kind() {
             crate::builtin_objects::ItStateKind::FilterLike { inner, predicate, mode, state: flag } => {
-                (inner, predicate, ChainKind::Filter { mode, started: mode == 1 && flag, done: mode == 0 && flag })
+                (inner, Some(predicate), ChainKind::Filter { mode, started: mode == 1 && flag, done: mode == 0 && flag })
             }
             crate::builtin_objects::ItStateKind::Starmap { inner, function } => {
-                (inner, function, ChainKind::StarMap)
+                (inner, Some(function), ChainKind::StarMap)
+            }
+            crate::builtin_objects::ItStateKind::Accumulate { inner, function, total } => {
+                (inner, function, ChainKind::Accumulate { total })
             }
             _ => {
                 return Err(ExecError::Unsupported { opcode: 0, what: "ChainPlan 状态不对" });
@@ -84,7 +88,12 @@ impl ChainPlan {
         unsafe {
             instance.incref_object(object.as_ptr());
             instance.incref_object(inner.as_ptr());
-            instance.incref_object(callable.as_ptr());
+            if let Some(callable) = callable {
+                instance.incref_object(callable.as_ptr());
+            }
+            if let ChainKind::Accumulate { total: Some(total) } = &kind {
+                instance.incref_object(total.as_ptr());
+            }
         }
         Ok(ChainFrame {
             iterator: object,
@@ -92,7 +101,7 @@ impl ChainPlan {
             callable,
             kind,
             item: None,
-            script: instance.type_name(instance.type_of(callable)) == "function",
+            script: callable.is_some_and(|callable| instance.type_name(instance.type_of(callable)) == "function"),
         })
     }
 
@@ -116,7 +125,10 @@ impl ChainPlan {
                     instance.raise_builtin_error("SystemError", "ChainPlan 缺少回调结果")
                 })?;
                 match decision {
-                    ChainDecision::Predicate(truthy) => match self.apply(instance, level, truthy) {
+                    ChainDecision::Predicate(truthy) => {
+                        let outcome = self.apply(instance, level, truthy);
+                        self.sync_frame(instance, level);
+                        match outcome {
                         Outcome::Yield(item) => {
                             if level == 0 { return Ok(ChainStep::Item(item)); }
                             self.pending = Pending::Item(item);
@@ -134,13 +146,27 @@ impl ChainPlan {
                             self.level = level - 1;
                             continue;
                         }
-                    },
-                    ChainDecision::Callback(value) => {
-                        // 只有 StarMap 走这里；2b 的 Accumulate 会更新 total。
-                        if let Some(item) = self.frames[level].item.take() {
-                            // SAFETY: 本层持有 tuple/list。
-                            unsafe { instance.release_object(item.as_ptr()) };
                         }
+                    }
+                    ChainDecision::Callback(value) => {
+                        let pending_item = self.frames[level].item.take();
+                        match &mut self.frames[level].kind {
+                            ChainKind::StarMap => {
+                                if let Some(item) = pending_item {
+                                    unsafe { instance.release_object(item.as_ptr()) };
+                                }
+                            }
+                            ChainKind::Accumulate { total } => {
+                                if let Some(item) = pending_item {
+                                    unsafe { instance.release_object(item.as_ptr()) };
+                                }
+                                if let Some(old) = total.replace(instance.retain(value)) {
+                                    unsafe { instance.release_object(old.as_ptr()) };
+                                }
+                            }
+                            ChainKind::Filter { .. } => unreachable!("Filter 不应有 Callback"),
+                        }
+                        self.sync_frame(instance, level);
                         if level == 0 { return Ok(ChainStep::Item(value)); }
                         self.pending = Pending::Item(value);
                         self.level = level - 1;
@@ -175,23 +201,70 @@ impl ChainPlan {
                 }
                 Pending::Item(item) => {
                     self.frames[level].item = Some(item);
+                    // Accumulate 首项：直接作为 total，不调回调。
+                    let first_accumulate = matches!(self.frames[level].kind, ChainKind::Accumulate { total: None });
+                    if first_accumulate {
+                        let first = self.frames[level].item.take().expect("pending item");
+                        if let ChainKind::Accumulate { total } = &mut self.frames[level].kind {
+                            *total = Some(instance.retain(first));
+                        }
+                        self.sync_frame(instance, level);
+                        if level == 0 { return Ok(ChainStep::Item(first)); }
+                        self.pending = Pending::Item(first);
+                        self.level = level - 1;
+                        continue;
+                    }
+                    let kind_is_accumulate = matches!(self.frames[level].kind, ChainKind::Accumulate { .. });
+                    let callable = self.frames[level].callable;
+                    // 默认 accumulate（func=None）：内建加法快路，不挂起。
+                    if kind_is_accumulate && callable.is_none() {
+                        let ChainKind::Accumulate { total: Some(previous) } = self.frames[level].kind else {
+                            unreachable!("首项已处理")
+                        };
+                        let value = match crate::executor::iter::concat_public(instance, previous, item, 0) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                unsafe { instance.release_object(item.as_ptr()) };
+                                self.frames[level].item = None;
+                                return Err(error);
+                            }
+                        };
+                        unsafe { instance.release_object(item.as_ptr()) };
+                        self.frames[level].item = None;
+                        if let ChainKind::Accumulate { total } = &mut self.frames[level].kind {
+                            if let Some(old) = total.replace(instance.retain(value)) {
+                                unsafe { instance.release_object(old.as_ptr()) };
+                            }
+                        }
+                        self.sync_frame(instance, level);
+                        if level == 0 { return Ok(ChainStep::Item(value)); }
+                        self.pending = Pending::Item(value);
+                        self.level = level - 1;
+                        continue;
+                    }
                     let args = match &self.frames[level].kind {
                         ChainKind::Filter { .. } => vec![instance.retain(item)],
                         ChainKind::StarMap => match expand_star_args(instance, item) {
                             Ok(args) => args,
                             Err(error) => {
-                                // SAFETY: item 由本层持有。
                                 unsafe { instance.release_object(item.as_ptr()) };
                                 self.frames[level].item = None;
                                 return Err(error);
                             }
                         },
+                        ChainKind::Accumulate { total: Some(previous) } => {
+                            vec![instance.retain(*previous), instance.retain(item)]
+                        }
+                        ChainKind::Accumulate { total: None } => unreachable!("首项已处理"),
                     };
                     if self.frames[level].script {
                         self.awaiting = Some(level);
                         return Ok(ChainStep::NeedCall { level, args });
                     }
-                    let callable = self.frames[level].callable;
+                    let Some(callable) = callable else {
+                        for arg in args { unsafe { instance.release_object(arg.as_ptr()) }; }
+                        return Err(instance.raise_builtin_error("TypeError", "accumulate 缺少累计函数"));
+                    };
                     let value = match crate::executor::call::call_value(instance, callable, &args, &[]) {
                         Ok(value) => value,
                         Err(error) => {
@@ -212,6 +285,7 @@ impl ChainPlan {
                             }
                         },
                         ChainKind::StarMap => ChainDecision::Callback(value),
+                        ChainKind::Accumulate { .. } => ChainDecision::Callback(value),
                     };
                     self.awaiting = Some(level);
                     decision = Some(next_decision);
@@ -269,7 +343,39 @@ impl ChainPlan {
         }
     }
 
-    pub(crate) fn callable(&self, level: usize) -> NonNull<Header> {
+    fn sync_frame(&self, instance: &Instance, level: usize) {
+        let frame = &self.frames[level];
+        let state = unsafe { &*frame.iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+        match &frame.kind {
+            ChainKind::Filter { mode, started, done } => {
+                state.set_kind(crate::builtin_objects::ItStateKind::FilterLike {
+                    inner: frame.inner,
+                    predicate: frame.callable.expect("filter predicate"),
+                    mode: *mode,
+                    state: if *mode == 0 { *done } else { *started },
+                });
+            }
+            ChainKind::StarMap => {}
+            ChainKind::Accumulate { total: Some(total) } => {
+                let old = match state.kind() {
+                    crate::builtin_objects::ItStateKind::Accumulate { total, .. } => total,
+                    _ => None,
+                };
+                unsafe { instance.incref_object(total.as_ptr()) };
+                state.set_kind(crate::builtin_objects::ItStateKind::Accumulate {
+                    inner: frame.inner,
+                    function: frame.callable,
+                    total: Some(*total),
+                });
+                if let Some(old) = old {
+                    unsafe { instance.release_object(old.as_ptr()) };
+                }
+            }
+            ChainKind::Accumulate { total: None } => {}
+        }
+    }
+
+    pub(crate) fn callable(&self, level: usize) -> Option<NonNull<Header>> {
         self.frames[level].callable
     }
 
@@ -285,7 +391,8 @@ impl ChainPlan {
         for frame in &self.frames {
             visit(frame.iterator.as_ptr());
             visit(frame.inner.as_ptr());
-            visit(frame.callable.as_ptr());
+            if let Some(callable) = frame.callable { visit(callable.as_ptr()); }
+            if let ChainKind::Accumulate { total: Some(total) } = &frame.kind { visit(total.as_ptr()); }
             if let Some(item) = frame.item { visit(item.as_ptr()); }
         }
         if let Pending::Item(item) = self.pending { visit(item.as_ptr()); }
@@ -301,7 +408,12 @@ impl ChainPlan {
             }
             unsafe {
                 instance.release_object(frame.inner.as_ptr());
-                instance.release_object(frame.callable.as_ptr());
+                if let Some(callable) = frame.callable {
+                    instance.release_object(callable.as_ptr());
+                }
+                if let ChainKind::Accumulate { total: Some(total) } = &frame.kind {
+                    instance.release_object(total.as_ptr());
+                }
                 instance.release_object(frame.iterator.as_ptr());
             }
         }
@@ -325,6 +437,7 @@ fn is_chain(instance: &Instance, object: NonNull<Header>) -> bool {
         || instance.hot_type_is(HotId::Dropwhile, ty)
         || instance.hot_type_is(HotId::Filterfalse, ty)
         || instance.hot_type_is(HotId::Starmap, ty)
+        || instance.hot_type_is(HotId::Accumulate, ty)
 }
 
 fn expand_star_args(instance: &Instance, item: NonNull<Header>) -> Result<Vec<NonNull<Header>>, ExecError> {
@@ -346,7 +459,7 @@ mod tests {
         ChainFrame {
             iterator: instance.retain(inner),
             inner: instance.retain(inner),
-            callable: instance.new_int(0),
+            callable: Some(instance.new_int(0)),
             kind: ChainKind::Filter { mode, started: false, done: false },
             item: None,
             script: true,
@@ -356,7 +469,7 @@ mod tests {
         ChainFrame {
             iterator: instance.retain(inner),
             inner: instance.retain(inner),
-            callable: instance.new_int(0),
+            callable: Some(instance.new_int(0)),
             kind: ChainKind::StarMap,
             item: None,
             script: true,

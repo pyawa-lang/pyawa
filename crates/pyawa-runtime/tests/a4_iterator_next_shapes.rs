@@ -1,4 +1,5 @@
-//! **A-4 P3b2b-1b-②／2a**：`next(FilterLike/starmap 脚本回调链[, default])` 与 starmap 语义。
+//! **A-4 P3b2b**：`next(FilterLike/starmap/accumulate 脚本回调链[, default])` 语义。
+//! 覆盖 starmap 展开、accumulate 首项/空/单元素/混链/refcount。
 #![allow(unused_unsafe)]
 
 use std::process::Command;
@@ -71,21 +72,42 @@ def star_refs_probe():
         x = None
     return sys.getrefcount(s) - base
 star_refs = star_refs_probe()
+
+acc_add_ok = int([x for x in itertools.accumulate([1, 2, 3, 4])] == [1, 3, 6, 10])
+acc_func_ok = int([x for x in itertools.accumulate([1, 2, 3], lambda a, b: a * b)] == [1, 2, 6])
+acc_edge_ok = int([x for x in itertools.accumulate([5])] == [5] and [x for x in itertools.accumulate([])] == [])
+acc_star_ok = int([x for x in itertools.accumulate(itertools.starmap(lambda a, b: (a + b,), [(1, 2), (3, 4)]), lambda x, y: (x[0] + y[0],))] == [(3,), (10,)])
+star_acc_ok = int([x for x in itertools.starmap(lambda *a: a, itertools.accumulate([(1,), (2,)], lambda x, y: (x[0] + y[0],)))] == [(1,), (3,)])
+try:
+    for _ in itertools.accumulate([1, 2], lambda a, b: 1 / 0):
+        pass
+    acc_boom_ok = 0
+except ZeroDivisionError:
+    acc_boom_ok = 1
+
+def acc_refs_probe():
+    s = object(); base = sys.getrefcount(s)
+    for _ in range(30):
+        for x in itertools.accumulate([s], lambda a, b: b):
+            pass
+        x = None
+    return sys.getrefcount(s) - base
+acc_refs = acc_refs_probe()
 "#;
 #[test]
-fn abi_next_filterlike_and_starmap() {
+fn abi_next_iterator_families() {
     std::thread::Builder::new().stack_size(64*1024*1024).spawn(||{
         let st=pyawa_runtime::paL_newstate(); assert!(!st.is_null());
         let rc=run(st,ABI_SCRIPT); assert_eq!(rc,0,"exec：{}",err(st));
-        for (name,want) in [("v_take",1),("v_drop",3),("v_filter",3),("stop_ok",1),("default_ok",1),("boom_ok",1),("v_lazy",0),("lazy_ok",1),("refs",0),("v_star",3),("star_tuple_ok",1),("star_typeerr_ok",1),("star_boom_ok",1),("star_refs",0)] {
+        for (name,want) in [("v_take",1),("v_drop",3),("v_filter",3),("stop_ok",1),("default_ok",1),("boom_ok",1),("v_lazy",0),("lazy_ok",1),("refs",0),("v_star",3),("star_tuple_ok",1),("star_typeerr_ok",1),("star_boom_ok",1),("star_refs",0),("acc_add_ok",1),("acc_func_ok",1),("acc_edge_ok",1),("acc_star_ok",1),("star_acc_ok",1),("acc_boom_ok",1),("acc_refs",0)] {
             assert_eq!(g(st,name),Some(want),"{name}；exec：{}",err(st));
         }
         unsafe{pyawa_abi::pa_destroy(st)};
     }).expect("thread").join().expect("join");
 }
 #[test]
-fn cli_next_filterlike_and_starmap_match_reference() {
-    let root=std::env::temp_dir().join(format!("pyawa-nextstar-{}",std::process::id()));
+fn cli_next_iterator_families_match_reference() {
+    let root=std::env::temp_dir().join(format!("pyawa-iterfam-{}",std::process::id()));
     let _=std::fs::remove_dir_all(&root); std::fs::create_dir_all(&root).expect("tmp");
     let path=root.join("probe.py"); std::fs::write(&path,CLI_SCRIPT).expect("write");
     let out=Command::new(env!("CARGO_BIN_EXE_pyawa")).arg(&path).current_dir(&root).env("PYAWA_NATIVE_DEPTH","2").output().expect("run");
@@ -158,6 +180,27 @@ def star_refs_probe():
         x = None
     return sys.getrefcount(s) - base
 star_refs = star_refs_probe()
-print(v_take, v_drop, v_filter, stop_ok, default_ok, boom_ok, v_lazy, lazy_ok, refs, v_star, star_tuple_ok, star_typeerr_ok, star_boom_ok, star_refs)
+
+acc_add_ok = int([x for x in itertools.accumulate([1, 2, 3, 4])] == [1, 3, 6, 10])
+acc_func_ok = int([x for x in itertools.accumulate([1, 2, 3], lambda a, b: a * b)] == [1, 2, 6])
+acc_edge_ok = int([x for x in itertools.accumulate([5])] == [5] and [x for x in itertools.accumulate([])] == [])
+acc_star_ok = int([x for x in itertools.accumulate(itertools.starmap(lambda a, b: (a + b,), [(1, 2), (3, 4)]), lambda x, y: (x[0] + y[0],))] == [(3,), (10,)])
+star_acc_ok = int([x for x in itertools.starmap(lambda *a: a, itertools.accumulate([(1,), (2,)], lambda x, y: (x[0] + y[0],)))] == [(1,), (3,)])
+try:
+    for _ in itertools.accumulate([1, 2], lambda a, b: 1 / 0):
+        pass
+    acc_boom_ok = 0
+except ZeroDivisionError:
+    acc_boom_ok = 1
+
+def acc_refs_probe():
+    s = object(); base = sys.getrefcount(s)
+    for _ in range(30):
+        for x in itertools.accumulate([s], lambda a, b: b):
+            pass
+        x = None
+    return sys.getrefcount(s) - base
+acc_refs = acc_refs_probe()
+print(v_take, v_drop, v_filter, stop_ok, default_ok, boom_ok, v_lazy, lazy_ok, refs, v_star, star_tuple_ok, star_typeerr_ok, star_boom_ok, star_refs, acc_add_ok, acc_func_ok, acc_edge_ok, acc_star_ok, star_acc_ok, acc_boom_ok, acc_refs)
 "#;
-const CLI_EXPECTED:&str="1 3 3 1 1 1 0 1 0 3 1 1 1 0\n";
+const CLI_EXPECTED:&str="1 3 3 1 1 1 0 1 0 3 1 1 1 0 1 1 1 1 1 1 0\n";
