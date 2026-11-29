@@ -3239,10 +3239,7 @@ fn sorted_native(
         }
     };
     let continuation: pyawa_core::KeyContinuation = Box::new(|instance, store| {
-        let epilogue: pyawa_core::SortEpilogue = Box::new(|instance, store, mut perm| {
-            if store.is_reverse() {
-                perm.reverse();
-            }
+        let epilogue: pyawa_core::SortEpilogue = Box::new(|instance, store, perm| {
             store.into_list_permuted(instance, &perm)
         });
         store.sort_suspending(instance, epilogue)

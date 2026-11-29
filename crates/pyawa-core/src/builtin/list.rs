@@ -221,13 +221,10 @@ pub(crate) fn list_sort_native(
         .map(|item| instance.retain(*item))
         .collect();
     let continuation: crate::KeyContinuation = Box::new(|instance, store| {
-        let epilogue: crate::SortEpilogue = Box::new(|instance, store, mut perm| {
+        let epilogue: crate::SortEpilogue = Box::new(|instance, store, perm| {
             if let Err(error) = store.check_list_version(instance) {
                 store.release(instance);
                 return Err(error);
-            }
-            if store.is_reverse() {
-                perm.reverse();
             }
             if let Err(error) = store.writeback_permuted(instance, &perm) {
                 return Err(error);

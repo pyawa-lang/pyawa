@@ -515,6 +515,22 @@ pub(crate) fn advance_key_plan(
             plan.index += 1;
             continue;
         };
+        // 类作为 key（如 `cmp_to_key` 生成的 K）：走普通调用，避免 NativeChild 完成模式
+        // 被类实例化的 `__init__` 抢走（那会把 __init__ 的 None 当成 key）。
+        if instance.is_type_object(key_callable) {
+            let outcome = crate::executor::call::call_value(instance, key_callable, &[item], &[]);
+            match outcome {
+                Ok(value) => {
+                    plan.keys.push(value);
+                    plan.index += 1;
+                    continue;
+                }
+                Err(error) => {
+                    plan.release(instance);
+                    return Err(error);
+                }
+            }
+        }
         let Some(caller) = instance.current_frame() else {
             // 无 caller 帧（非 execute 路径）：退回一次性原生调用，语义与旧路径一致。
             let outcome = crate::executor::call::call_value(instance, key_callable, &[item], &[]);
@@ -660,6 +676,7 @@ fn advance_after_native(
 #[allow(dead_code)] // P5b-2b 接 stdlib epilogue 后使用
 pub(crate) struct SortState {
     keys: Vec<NonNull<Header>>,
+    reverse: bool,
     indices: Vec<usize>,
     buffer: Vec<usize>,
     width: usize,
@@ -687,10 +704,11 @@ pub(crate) enum SortStep {
 
 impl SortState {
     #[allow(dead_code)] // P5b-2b 使用
-    pub(crate) fn new(keys: Vec<NonNull<Header>>) -> Self {
+    pub(crate) fn new(keys: Vec<NonNull<Header>>, reverse: bool) -> Self {
         let n = keys.len();
         Self {
             keys,
+            reverse,
             indices: (0..n).collect(),
             buffer: vec![0usize; n],
             width: 1,
@@ -796,16 +814,22 @@ pub(crate) fn advance_sort(
         } else {
             let right_key = state.keys[state.indices[state.right]];
             let left_key = state.keys[state.indices[state.left]];
-            if let Some((dunder, this)) = script_lt(instance, right_key, left_key) {
+            // 升序比 `right < left`；reverse 比 `left < right`（true 都表示"取 right"）。
+            let (first, second) = if state.reverse {
+                (left_key, right_key)
+            } else {
+                (right_key, left_key)
+            };
+            if let Some((dunder, this)) = script_lt(instance, first, second) {
                 return Ok(SortStep::NeedChild {
                     state: Box::new(state),
                     dunder,
                     this,
-                    right_key,
-                    left_key,
+                    right_key: first,
+                    left_key: second,
                 });
             }
-            match instance.order_of(right_key, left_key) {
+            match instance.order_of(first, second) {
                 Ok(Some(Ordering::Less)) => true,
                 Ok(Some(_)) => false,
                 Ok(None) => {
@@ -814,8 +838,8 @@ pub(crate) fn advance_sort(
                         "TypeError",
                         &format!(
                             "'<' not supported between instances of '{}' and '{}'",
-                            instance.type_name(instance.type_of(right_key)),
-                            instance.type_name(instance.type_of(left_key))
+                            instance.type_name(instance.type_of(first)),
+                            instance.type_name(instance.type_of(second))
                         ),
                     ));
                 }
@@ -849,7 +873,7 @@ mod sort_state_tests {
     fn stable_merge_keeps_equal_order() {
         let instance = Instance::new();
         let keys = ints(&instance, &[1, 1, 0, 1, 0]);
-        let mut state = Some(SortState::new(keys));
+        let mut state = Some(SortState::new(keys, false));
         let indices = loop {
             match advance_sort(&instance, state.take().expect("state"), None).expect("sort") {
                 SortStep::Done(indices) => break indices,
@@ -865,7 +889,7 @@ mod sort_state_tests {
         let instance = Instance::new();
         for values in [vec![], vec![7]] {
             let keys = ints(&instance, &values);
-            let state = SortState::new(keys);
+            let state = SortState::new(keys, false);
             match advance_sort(&instance, state, None).expect("sort") {
                 SortStep::Done(indices) => assert_eq!(indices, (0..values.len()).collect::<Vec<_>>()),
                 SortStep::NeedChild { .. } => panic!("不应要求子帧"),
@@ -933,8 +957,9 @@ impl KeyStore {
             let perm: Vec<usize> = (0..self.items.len()).collect();
             return epilogue(instance, self, perm);
         }
+        let reverse = self.reverse;
         let job = SortJob {
-            state: Some(SortState::new(keys)),
+            state: Some(SortState::new(keys, reverse)),
             rest: Some(self),
             epilogue: Some(epilogue),
             pending: None,
