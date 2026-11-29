@@ -606,7 +606,7 @@ os **1/1**；首跑暴露的 CRLF 问题已由 `ee2c809e` 的 universal-newlines
 | **E6** | 文档：`RELEASE.md` 增 Web 行与限制 | 文档与实现一致 |
 | **E7 ✓（2026-11-21 进 main）** | 库嵌入档：多实例隔离／宿主函数／stdout 经宿主 `fs_write` | `tests/wasm/e7_embedding.js` PASS（main `a8d6ad8a`） |
 | **E8 ✓（2026-11-21 进 main）** | 可移植子集：10 个纯计算/Rust 模块脚本，node 运行＋canonical raw JSON；`compare.py --subset-file` 做 Linux×WASM 同结果 | E8 子集 10/10 一致（CI `portability-compare`；main `a8d6ad8a`） |
-| **E9 ✓（round 304）** | **A-4 深链在 wasm 上不吃宿主引擎调用栈**：六种 rich compare／用户迭代器＋`map`・`filter`／生成器作迭代器／`repr`・`str` 用户回调四类链 | `tests/wasm/e9_a4_recursion.js`：wasm release 上 900 层成功（不 trap）、1200 层可捕获 `RecursionError` 且实例仍可用；CI wasm job 实跑 PASS |
+| **E9 ✓（round 304；P5a key 扩展 round 310）** | **A-4 深链在 wasm 上不吃宿主引擎调用栈**：六种 rich compare／用户迭代器＋`map`・`filter`／生成器作迭代器／`repr`・`str` 用户回调四类链 ＋ **P5a key 链**（`sorted`／`list.sort`／`min`／`max` 的 key 回调） | `tests/wasm/e9_a4_recursion.js`：wasm release 上 900 层成功（不 trap）、1200 层可捕获 `RecursionError` 且实例仍可用；CI wasm job 实跑 PASS |
 
 **不在本单**：`wasm32-wasi` 宿主、Web Worker 多线程、浏览器文件系统（OPFS）。
 
@@ -686,8 +686,15 @@ compare（内建/混合/host 仍走旧路径）：ABI 默认原生预算 **64** 
 迭代器＋`map`・`filter`／生成器作迭代器／`repr`・`str` 用户回调改走堆上挂起内核后，
 `tests/wasm/e9_a4_recursion.js` 在 wasm **release** 上实测四条链 **900 层成功、不 trap**，
 **1200 层**四条链都抛可捕获 `RecursionError`（不是 `RangeError`/trap）且实例随后仍可用。
-**边界**：只验证 A-4 已覆盖路径；P3b（`zip`／`islice` 等专用迭代器链）／P5（`sorted`／`list.sort`）／
-`coroutine`／`await`／用户脚本 `__new__` 等**未覆盖**路径仍受宿主调用栈限制（wasm 默认预算仍 64）。
+**边界**：只验证 A-4 已覆盖路径；P3b（`zip`／`islice` 等专用迭代器链）／P4b（元素 repr 续点）／
+P5b（比较/TimSort）／P5c（print/dict）／`coroutine`／`await`／用户脚本 `__new__` 等**未覆盖**路径
+仍受宿主调用栈限制（wasm 默认预算仍 64）。
+
+**round 310（E9-key 扩展）**：P5a（`sorted`／`list.sort`／`min`／`max` 的 key 阶段走
+`NativePlan::Key` 续点）进 main 后，E9 增加四条 **key 链** 的 wasm 验收：`sorted([n], key=递归 key)`、
+`list.sort(key=递归 key)`、`min``/``max(key=递归 key)`，各 **900 层成功、不 trap**；**1200 层**
+四条都抛可捕获 `RecursionError`（不是 `RangeError`/trap）且实例仍可用；既有 compare／gen-for／
+map／repr 四链保持不变。**仍不覆盖**：P5b（比较回调挂起）／P5c（print/dict）／P3b／P4b／coroutine。
 
 **P5a-pre ✓（round 306；A-4 P5 的第一片，独立于 P4b）**：`sorted`／`list.sort` 的两处语义
 对齐（不含挂起）：① `order_of_at` 不再把用户 `__lt__` 抛出的异常吞成
