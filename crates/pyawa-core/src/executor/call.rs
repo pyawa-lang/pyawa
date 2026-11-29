@@ -276,7 +276,7 @@ impl Drop for CallCompletionGuard<'_> {
                     // SAFETY: 这份引用由完成模式持有，未被消费 ⇒ 归还。
                     unsafe { self.instance.release_object(value.as_ptr()) };
                 }
-                FrameCallCompletion::Result | FrameCallCompletion::Text(_) => {}
+                FrameCallCompletion::Result | FrameCallCompletion::Text(_) | FrameCallCompletion::ReprChild => {}
             }
         }
     }
@@ -344,6 +344,26 @@ fn text_dunder(
         let this = if is_static { None } else { Some(object) };
         (found, this, "__repr__")
     })
+}
+
+/// **A-4 P4b-2**：元素用户 `__repr__` 的脚本入口（A-1 worklist 挂起判据）。
+pub(crate) fn repr_script_dunder(
+    instance: &Instance,
+    object: NonNull<Header>,
+) -> Option<(NonNull<Header>, Option<NonNull<Header>>)> {
+    text_dunder(instance, object, "__repr__").map(|(function, this, _)| (function, this))
+}
+
+/// **A-4 P4b-2**：容器 `repr`/`str` 的 CALL 期间置位"允许 worklist 挂起"的 RAII 守卫；
+/// 任何返回路径（含挂起错误）都会清位（worklist 自己消费时也会提前清）。
+struct ReprArmGuard<'a> {
+    frame: &'a Frame,
+}
+
+impl Drop for ReprArmGuard<'_> {
+    fn drop(&mut self) {
+        self.frame.set_repr_plan_armed(false);
+    }
 }
 
 /// **A-4 P4**：挂起一次文本 dunder 调用（`repr`／`str` 完成模式）。
@@ -521,6 +541,8 @@ pub(crate) fn call_callable(
     } else {
         unsafe { ty.as_ref() }.slots().call
     };
+    // **A-4 P4b-2**：容器 repr/str 的 CALL 期间"允许 worklist 挂起"守卫（任何返回都会清位）。
+    let mut _repr_arm: Option<ReprArmGuard<'_>> = None;
     // **A-4 P4**：`repr(obj)` 的用户脚本 `__repr__` ⇒ 挂起（仅外层字节码 CALL 直命中 repr）。
     if !callable_is_metatype
         && unsafe { callable.as_ref() }.ty()
@@ -538,6 +560,16 @@ pub(crate) fn call_callable(
                 return suspend_text_call(
                     instance, dunder, this, dunder_name, "__repr__", args, kwargs, opcode,
                 );
+            }
+            // **A-4 P4b-2**：参数是内建容器（A-1 worklist 路径）⇒ 允许 worklist 在元素脚本
+            // dunder 处挂起；真正挂起由 `container_repr` 消费这个置位。
+            if crate::builtin_objects::repr_worklist::inline_kind(instance, args[0]).is_some() {
+                if let Some(caller) = instance.current_frame() {
+                    // SAFETY: caller 是正在执行本次调用的帧，存活。
+                    let frame = unsafe { &*caller.as_ptr().cast::<Frame>() };
+                    frame.set_repr_plan_armed(true);
+                    _repr_arm = Some(ReprArmGuard { frame });
+                }
             }
         }
     }
@@ -669,6 +701,15 @@ pub(crate) fn call_callable(
                 return suspend_text_call(
                     instance, dunder, this, dunder_name, "__str__", args, kwargs, opcode,
                 );
+            }
+            // **A-4 P4b-2**：`str(容器)` 同样允许 A-1 worklist 在元素 dunder 处挂起。
+            if crate::builtin_objects::repr_worklist::inline_kind(instance, args[0]).is_some() {
+                if let Some(caller) = instance.current_frame() {
+                    // SAFETY: caller 是正在执行本次调用的帧，存活。
+                    let frame = unsafe { &*caller.as_ptr().cast::<Frame>() };
+                    frame.set_repr_plan_armed(true);
+                    _repr_arm = Some(ReprArmGuard { frame });
+                }
             }
         }
         // **A-4 P2：自定义元类 `__call__`**（参照：`C(...)` → `type(C).__call__(C, *args, **kw)`）。
@@ -1283,11 +1324,13 @@ pub(crate) fn call_callable(
             let mut result_override = None;
             let mut next_default = None;
             let mut text_label = None;
+            let mut repr_child = false;
             match mode {
                 FrameCallCompletion::Result => {}
                 FrameCallCompletion::Override(value) => result_override = Some(value),
                 FrameCallCompletion::NextDefault(value) => next_default = Some(value),
                 FrameCallCompletion::Text(label) => text_label = Some(label),
+                FrameCallCompletion::ReprChild => repr_child = true,
             }
             let raw = frame.as_ptr().cast::<Header>();
             // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
@@ -1297,6 +1340,7 @@ pub(crate) fn call_callable(
                 result_override,
                 next_default,
                 text_label,
+                repr_child,
             });
         }
         if caller.deferred_target() == Some(callable) {
@@ -1309,6 +1353,7 @@ pub(crate) fn call_callable(
                 result_override: None,
                 next_default: None,
                 text_label: None,
+                repr_child: false,
             });
         }
     }

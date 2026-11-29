@@ -31,6 +31,22 @@ pub struct ReprScope<'a> {
     address: usize,
 }
 
+impl<'a> ReprScope<'a> {
+    /// **A-4 P4b-1**：**接手**一个已经在 `repr_guard` 地址链里的条目（不再 push）。
+    ///
+    /// 用于"挂起→恢复"：挂起时地址留在链上，恢复时重建守卫，`Drop` 仍负责摘除。
+        pub(crate) fn adopt(instance: &'a Instance, address: usize) -> Self {
+        Self { instance, address }
+    }
+
+    /// **A-4 P4b-1**：把地址所有权**交出去**（不摘链；调用方之后必须 `leave_repr` 或 `adopt`）。
+        pub(crate) fn into_address(self) -> usize {
+        let address = self.address;
+        core::mem::forget(self);
+        address
+    }
+}
+
 impl Drop for ReprScope<'_> {
     fn drop(&mut self) {
         self.instance.leave_repr(self.address);
@@ -105,6 +121,12 @@ impl Instance {
             "RecursionError",
             "maximum recursion depth exceeded while getting the repr of an object",
         )
+    }
+
+    /// **A-4 P4b-1**：当前 `repr_guard` 地址链条目数（测试/诊断用；挂起期间应保持 >0）。
+        #[cfg(test)]
+    pub(crate) fn repr_guard_len(&self) -> usize {
+        self.repr_guard.borrow().len()
     }
 
     /// 退出 `repr` 的递归守卫。
