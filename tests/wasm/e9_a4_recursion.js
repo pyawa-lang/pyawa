@@ -10,12 +10,15 @@
 //   c) 嵌套 `map` 链（P3／A-3：专用迭代器链用堆上显式 worklist）；
 //   d) 用户 `__repr__` 递归链（P4：`repr()` 的用户文本 dunder 走 `CallCompletion::Text`）。
 //   e) **P5a key 链**：`sorted([n], key=…)`／`list.sort(key=…)`／`min`／`max` 的**用户 key**
-//      里再嵌套同类调用（key 回调走挂起内核；P5a round 308 起）。
+//      里再嵌套同类调用（key 回调走挂起内核；P5a round 308 起）；
+//   f) **P5b 比较链**：`sorted([N(n), N(n)])`／`list.sort()` 的**用户 `__lt__`** 里再嵌套
+//      `sorted([N(n-1), N(n-1)])`（比较回调走显式排序驱动；P5b round 311 起）。
 //
 // 本验收：wasm release 产物上 **深度 900** 上述各链全部成功、不 trap；**深度 1200** 各链都抛
 // **可捕获** `RecursionError`（不是 `RangeError`／trap），且实例随后仍可用。
-// **未覆盖**：P5b（`sorted`／`list.sort` 的**比较回调**挂起）、P5c（`print`／`dict` 等其它有状态
-// 内建）、P3b（`zip`／`islice` 等其它专用迭代器链）、`coroutine`／`await`。
+// **未覆盖**：P5c（`print`／`dict` 等其它有状态内建）、`min`／`max` 的**比较**回调（P5b 只把
+// `sorted`／`list.sort` 的比较接入驱动）、P3b（`zip`／`islice` 等其它专用迭代器链）、
+// `coroutine`／`await`。
 //
 // 用法：node tests/wasm/e9_a4_recursion.js [wasm 路径]
 'use strict';
@@ -133,6 +136,24 @@ function main() {
     'def key_max_ok(n):',
     '    return int(max([n], key=nested_key) == n)',
     '',
+    'class N:',
+    '    def __init__(self, depth):',
+    '        self.depth = depth',
+    '    def __lt__(self, other):',
+    '        if self.depth <= 0 or other.depth <= 0:',
+    '            return True',
+    '        sorted([N(self.depth - 1), N(self.depth - 1)])',
+    '        return True',
+    '',
+    'def cmp_sorted_ok(n):',
+    '    sorted([N(n), N(n)])',
+    '    return 1',
+    '',
+    'def cmp_listsort_ok(n):',
+    '    data = [N(n), N(n)]',
+    '    data.sort()',
+    '    return 1',
+    '',
     'def eq_chain(n):',
     '    class N:',
     '        def __init__(self, child):',
@@ -184,6 +205,8 @@ function main() {
     `key_listsort900 = key_listsort_ok(${DEPTH_OK})`,
     `key_min900 = key_min_ok(${DEPTH_OK})`,
     `key_max900 = key_max_ok(${DEPTH_OK})`,
+    `cmp_sorted900 = cmp_sorted_ok(${DEPTH_OK})`,
+    `cmp_listsort900 = cmp_listsort_ok(${DEPTH_OK})`,
     '',
     'eq1200 = 0',
     'try:',
@@ -233,11 +256,24 @@ function main() {
     'except RecursionError:',
     '    key_max1200 = 1',
     '',
+    'cmp_sorted1200 = 0',
+    'try:',
+    `    cmp_sorted_ok(${DEPTH_GUARD})`,
+    'except RecursionError:',
+    '    cmp_sorted1200 = 1',
+    '',
+    'cmp_listsort1200 = 0',
+    'try:',
+    `    cmp_listsort_ok(${DEPTH_GUARD})`,
+    'except RecursionError:',
+    '    cmp_listsort1200 = 1',
+    '',
     'after_eq = int(eq_chain(30) == eq_chain(30))',
     'after_gen = int(sum(gen_chain(30)) == 0)',
     'after_map = int(next(map_chain(30)) == 30)',
     'after_repr = int(len(repr(repr_chain(30))) == 93)',
     'after_key = int(len(sorted([30], key=nested_key)) == 1 and key_listsort_ok(30) and key_min_ok(30) and key_max_ok(30))',
+    'after_cmp = int(cmp_sorted_ok(30) and cmp_listsort_ok(30))',
   ].join('\n');
 
   let run;
@@ -270,6 +306,11 @@ function main() {
     ['key_min1200', 1],
     ['key_max1200', 1],
     ['after_key', 1],
+    ['cmp_sorted900', 1],
+    ['cmp_listsort900', 1],
+    ['cmp_sorted1200', 1],
+    ['cmp_listsort1200', 1],
+    ['after_cmp', 1],
   ];
   const labels = {
     eq900: `${DEPTH_OK} 层用户 __eq__ 链应成功（不 trap）`,
@@ -293,6 +334,11 @@ function main() {
     key_min1200: `${DEPTH_GUARD} 层 min(key=递归 key) 应抛可捕获 RecursionError`,
     key_max1200: `${DEPTH_GUARD} 层 max(key=递归 key) 应抛可捕获 RecursionError`,
     after_key: 'RecursionError 之后实例仍应可用（30 层 key 链）',
+    cmp_sorted900: `${DEPTH_OK} 层 sorted 用户 __lt__ 递归链应成功（不 trap）`,
+    cmp_listsort900: `${DEPTH_OK} 层 list.sort 用户 __lt__ 递归链应成功（不 trap）`,
+    cmp_sorted1200: `${DEPTH_GUARD} 层 sorted 比较链应抛可捕获 RecursionError`,
+    cmp_listsort1200: `${DEPTH_GUARD} 层 list.sort 比较链应抛可捕获 RecursionError`,
+    after_cmp: 'RecursionError 之后实例仍应可用（30 层比较链）',
   };
   const values = {};
   for (const [name, want] of expected) {
@@ -305,7 +351,7 @@ function main() {
   // 同一实例再来一次小脚本：确认 1200 层的 RecursionError 没把实例搞坏。
   const second = exec(
     state,
-    'post = int(eq_chain(10) == eq_chain(10) and len(sorted([10], key=nested_key)) == 1)'
+    'post = int(eq_chain(10) == eq_chain(10) and len(sorted([10], key=nested_key)) == 1 and cmp_sorted_ok(10))'
   );
   if (second.rc !== PA_OK) fail(`RecursionError 之后第二次 pa_exec_string 失败 rc=${second.rc}: ${second.message}`);
   if (globalInt(state, 'post') !== 1) fail('RecursionError 之后第二次 pa_exec_string 结果不对');
@@ -313,7 +359,7 @@ function main() {
   // SAFETY: state 由 paL_newstate 交出、只销毁一次。
   wasm.pa_destroy(state);
   console.log(
-    `E9 PASS: wasm A-4 深链 ${DEPTH_OK} 层成功（compare／gen-for／map／repr／P5a key 全部不 trap），` +
+    `E9 PASS: wasm A-4 深链 ${DEPTH_OK} 层成功（compare／gen-for／map／repr／P5a key／P5b cmp 全部不 trap），` +
       `${DEPTH_GUARD} 层可捕获 RecursionError 且实例仍可用`
   );
 }
