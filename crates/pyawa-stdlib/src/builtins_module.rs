@@ -3163,8 +3163,10 @@ fn decorated_key(
     key: Option<NonNull<Header>>,
 ) -> Result<NonNull<Header>, ExecError> {
     match key {
-        // `call_value` **接手**实参表 ⇒ 先为它新增一份（`retain`），调用方那份仍归自己
-        Some(callable) => pyawa_core::call_value(instance, callable, &[instance.retain(value)], &[]),
+        // **`call_value` 的实参是借用视图**（内部自己 incref）⇒ 直接传借用即可。
+        // **P5a-pre**：先前这里先 `retain` 一份再当**借用**传 ⇒ 每次 key 调用漏一份
+        // （成功/异常都漏；实测 `sorted(data, key=脚本)` 每元素每轮 +1 引用）。
+        Some(callable) => pyawa_core::call_value(instance, callable, &[value], &[]),
         None => Ok(instance.retain(value)),
     }
 }
@@ -3293,9 +3295,23 @@ fn sorted_native(
     };
     // 装饰：把每个元素与它的 key 配对（key 只算**一次**，与参照实现一致）
     let mut decorated: Vec<(NonNull<Header>, NonNull<Header>)> = Vec::with_capacity(items.len());
-    for item in &items {
-        let item_key = decorated_key(instance, *item, key)?;
-        decorated.push((*item, item_key));
+    for (position, item) in items.iter().enumerate() {
+        match decorated_key(instance, *item, key) {
+            Ok(item_key) => decorated.push((*item, item_key)),
+            Err(error) => {
+                // **P5a-pre**：key 抛异常时把装饰期两份引用＋本项/余下 items 的元素引用
+                // 全部归还（先前 `?` 直接返回 ⇒ 每次 key 异常漏一批评分引用；实测
+                // `sorted(data, key=坏 key)` 前者每元素 +1）。
+                for (item, item_key) in &decorated {
+                    instance.release(*item);
+                    instance.release(*item_key);
+                }
+                for leftover in &items[position..] {
+                    instance.release(*leftover);
+                }
+                return Err(error);
+            }
+        }
     }
     let mut failure: Option<String> = None;
     // **A-0**：比较可能报 `RecursionError`（内部原生递归超限）⇒ 先记下，排序结束后优先上抛。
