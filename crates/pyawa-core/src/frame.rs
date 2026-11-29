@@ -61,6 +61,10 @@ pub(crate) enum NativePlan {
     /// A-4 P5a-2：`sorted`／`list.sort`／`min`／`max` 的 key 阶段（P5a-2b 接 driver）。
     #[allow(dead_code)] // P5a-2b 接线后使用
     Key(crate::builtin_objects::key_store::KeyPlan),
+    /// **A-4 P5c**：`print(file=user_obj)` 的 `write` 续点。
+    Print(crate::executor::print_plan::PrintPlan),
+    /// **A-4 P5c**：`dict.update(mapping)` 的 `__getitem__` 续点。
+    DictUpdate(crate::builtin::dict::DictUpdatePlan),
     /// **A-4 P3b2b-1b-②**：`next(it[,default])` 对 FilterLike 脚本谓词链的续点。
     ChainNext {
         plan: crate::builtin_objects::chain_plan::ChainPlan,
@@ -96,6 +100,8 @@ impl NativePlan {
             }
             Self::Key(store) => store.for_each_ref(visit),
             Self::Sort(job) => job.for_each_ref(visit),
+            Self::Print(plan) => plan.for_each_ref(visit),
+            Self::DictUpdate(plan) => plan.for_each_ref(visit),
             Self::ChainNext { plan, default } => {
                 plan.for_each_ref(visit);
                 if let Some(default) = default {
@@ -114,6 +120,8 @@ impl NativePlan {
             }
             Self::Key(store) => store.release(instance),
             Self::Sort(job) => job.release(instance),
+            Self::Print(plan) => plan.release(instance),
+            Self::DictUpdate(plan) => plan.release(instance),
             Self::ChainNext { plan, default } => {
                 plan.release(instance);
                 if let Some(default) = default {

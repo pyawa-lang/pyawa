@@ -572,17 +572,25 @@ pub(crate) fn print_native(
         }
     } else {
         let file = target.expect("上面判过 target 非空");
+        let mut pieces: Vec<NonNull<Header>> = Vec::new();
         for (index, argument) in args.iter().enumerate() {
             if index > 0 {
-                print_write_bytes(instance, file, &separator_bytes)?;
+                let Some(text) = instance.new_str_wtf8(&separator_bytes) else {
+                    return Err(instance.raise_builtin_error("UnicodeEncodeError", "print(): sep 不是合法 WTF-8"));
+                };
+                pieces.push(text);
             }
             let bytes = print_argument_bytes(instance, *argument)?;
-            print_write_bytes(instance, file, &bytes)?;
+            let Some(text) = instance.new_str_wtf8(&bytes) else {
+                return Err(instance.raise_builtin_error("UnicodeEncodeError", "print(): 实参不是合法 WTF-8"));
+            };
+            pieces.push(text);
         }
-        print_write_bytes(instance, file, &terminator_bytes)?;
-        if flush {
-            print_call_method(instance, file, "flush", &[])?;
-        }
+        let Some(end) = instance.new_str_wtf8(&terminator_bytes) else {
+            return Err(instance.raise_builtin_error("UnicodeEncodeError", "print(): end 不是合法 WTF-8"));
+        };
+        pieces.push(end);
+        pyawa_core::executor::print_plan::print_with_file(instance, file, pieces, flush)?;
     }
     // **必须 `retain`**（返回给 VM 的是**新引用** ⇒ 调用方会释放单次调用结果 ✓）。
     Ok(instance.retain(instance.singletons().none()))
@@ -616,23 +624,6 @@ fn print_argument_bytes(
     }
     let rendered = instance.object_str_native(value)?;
     Ok(rendered.into_bytes())
-}
-
-/// 把字节写成 `str` 后调目标对象的 `write`（`print(file=…)` 那条路；含代理字节也不 lossy）。
-fn print_write_bytes(
-    instance: &Instance,
-    file: NonNull<Header>,
-    bytes: &[u8],
-) -> Result<(), ExecError> {
-    let Some(text) = instance.new_str_wtf8(bytes) else {
-        return Err(instance.raise_builtin_error(
-            "UnicodeEncodeError",
-            "print(): 输出字节不是合法 WTF-8（内部不变量）",
-        ));
-    };
-    let outcome = print_call_method(instance, file, "write", &[text]).map(|_| ());
-    instance.release(text);
-    outcome
 }
 
 /// 在目标对象上取一个方法并调用（new 引用自己还；没有该方法照参照报 `AttributeError`）。
