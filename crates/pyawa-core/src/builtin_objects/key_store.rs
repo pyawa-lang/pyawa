@@ -66,31 +66,76 @@ impl KeyStore {
 
     /// 按 keys 排好的**稳定**下标排列（比较走 `Instance::order_of`；异常原样优先上抛）。
     pub fn sort_indices(&self, instance: &Instance) -> Result<Vec<usize>, crate::ExecError> {
-        let mut indices: Vec<usize> = (0..self.key_len()).collect();
+        // **A-4 P5b-1**：用**显式稳定归并**（bottom-up）替换 `sort_by` 闭包 —— 比较不再
+        // 由标准库闭包持有，后续 P5b-2 才能在每次比较处挂起用户 `__lt__`。
+        // 稳定性：`<=` 取左（相等保持原序）；比较顺序与 TimSort 不同（Python 不承诺）。
+        let n = self.key_len();
+        let mut indices: Vec<usize> = (0..n).collect();
+        if n < 2 {
+            return Ok(indices);
+        }
+        let mut buffer: Vec<usize> = vec![0usize; n];
         let mut error: Option<crate::ExecError> = None;
-        indices.sort_by(|&left, &right| {
-            if error.is_some() {
-                return Ordering::Equal;
-            }
-            match instance.order_of(self.keys[left], self.keys[right]) {
-                Ok(Some(ordering)) => ordering,
-                Ok(None) => {
-                    error = Some(instance.raise_builtin_error(
-                        "TypeError",
-                        &format!(
-                            "'<' not supported between instances of '{}' and '{}'",
-                            instance.type_name(instance.type_of(self.keys[left])),
-                            instance.type_name(instance.type_of(self.keys[right]))
-                        ),
-                    ));
-                    Ordering::Equal
+        let mut width = 1usize;
+        while width < n {
+            let mut start = 0usize;
+            while start < n {
+                let mid = (start + width).min(n);
+                let end = (start + 2 * width).min(n);
+                if mid < end {
+                    let mut left = start;
+                    let mut right = mid;
+                    let mut out = start;
+                    while left < mid && right < end {
+                        let take_left = if error.is_some() {
+                            true
+                        } else {
+                            match instance.order_of(self.keys[indices[left]], self.keys[indices[right]])
+                            {
+                                Ok(Some(Ordering::Less | Ordering::Equal)) => true,
+                                Ok(Some(Ordering::Greater)) => false,
+                                Ok(None) => {
+                                    error = Some(instance.raise_builtin_error(
+                                        "TypeError",
+                                        &format!(
+                                            "'<' not supported between instances of '{}' and '{}'",
+                                            instance.type_name(instance.type_of(self.keys[indices[right]])),
+                                            instance.type_name(instance.type_of(self.keys[indices[left]]))
+                                        ),
+                                    ));
+                                    true
+                                }
+                                Err(found) => {
+                                    error = Some(found);
+                                    true
+                                }
+                            }
+                        };
+                        if take_left {
+                            buffer[out] = indices[left];
+                            left += 1;
+                        } else {
+                            buffer[out] = indices[right];
+                            right += 1;
+                        }
+                        out += 1;
+                    }
+                    while left < mid {
+                        buffer[out] = indices[left];
+                        left += 1;
+                        out += 1;
+                    }
+                    while right < end {
+                        buffer[out] = indices[right];
+                        right += 1;
+                        out += 1;
+                    }
+                    indices[start..end].copy_from_slice(&buffer[start..end]);
                 }
-                Err(found) => {
-                    error = Some(found);
-                    Ordering::Equal
-                }
+                start = end;
             }
-        });
+            width *= 2;
+        }
         match error {
             Some(error) => Err(error),
             None => Ok(indices),
