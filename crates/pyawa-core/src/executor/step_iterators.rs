@@ -201,6 +201,23 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // 未接线** ✗ ⇒ 用户类（`__iter__`／`__next__`）与 `open()` 的文件对象在 `for` 里全进不去 ✓。
                     // `advance_iterator` 自己就带 `__next__` 协议分支 ✓（`OM-11` 属性通道 ✓，`next()` 同一条 ✓）
                     // ⇒ 这一格判断本来就是**多余**的 ✓；耗尽仍照下面那条 FOR_ITER 的跳转收尾 ✓。
+                    // **A-4 P3b2b-1b**：FilterLike 链里至少一层谓词是脚本 ⇒ 走迭代器推进挂起。
+                    if crate::executor::iter_advance::filterlike_has_script(instance, iterator, 0) {
+                        let target = instruction.jump_target().ok_or(ExecError::Unsupported {
+                            opcode: opcode_number,
+                            what: "BC-55：这条指令没有跳转目标",
+                        })?;
+                        match crate::executor::iter_advance::advance_filterlike_for_iter(
+                            instance, iterator, opcode_number,
+                        )? {
+                            Some(item) => frame.get().push(item)?,
+                            None => {
+                                push(instance, frame.get(), instance.singletons().null())?;
+                                decoder.set_position(target);
+                            }
+                        }
+                        return Ok(Step::Continue);
+                    }
                     match advance_iterator(instance, iterator, opcode_number)? {
                         Some(item) => frame.get().push(item)?,
                         None => {

@@ -19,6 +19,7 @@ mod type_runtime;
 mod constructors;
 mod representations;
 pub(crate) mod repr_worklist;
+pub(crate) mod chain_plan;
 pub mod key_store;
 pub(crate) mod formatting;
 mod memoryview;

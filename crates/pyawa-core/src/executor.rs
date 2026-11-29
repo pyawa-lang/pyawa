@@ -3020,6 +3020,26 @@ impl crate::frame::NativePlan {
                     Err(error) => native_error_step(instance, parent, error),
                 };
             }
+            crate::frame::NativePlan::ChainNext { plan, default } => {
+                return match crate::executor::iter_advance::resume_next_filterlike(
+                    instance, plan, default, raw,
+                ) {
+                    Ok(value) => crate::frame::NativeStep::Done(value),
+                    Err(ExecError::DeferredScriptCall {
+                        frame,
+                        result_override,
+                        next_default,
+                        text_label,
+                        native_child: true,
+                    }) => crate::frame::NativeStep::Child {
+                        frame,
+                        override_result: result_override,
+                        next_default,
+                        text_label,
+                    },
+                    Err(error) => native_error_step(instance, parent, error),
+                };
+            }
             crate::frame::NativePlan::Key(plan) => {
                 return match crate::builtin_objects::key_store::advance_key_plan(
                     instance, plan, Some(raw),
@@ -3122,7 +3142,8 @@ impl crate::frame::NativePlan {
                             states = match plan {
                                 crate::frame::NativePlan::Repr(states) => states,
                                 crate::frame::NativePlan::Key(_)
-                                | crate::frame::NativePlan::Sort(_) => {
+                                | crate::frame::NativePlan::Sort(_)
+                                | crate::frame::NativePlan::ChainNext { .. } => {
                                     unreachable!("repr path 不会拿到 Key/SortPlan")
                                 }
                             };

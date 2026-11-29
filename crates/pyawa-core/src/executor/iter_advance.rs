@@ -54,6 +54,40 @@ enum ChainTask {
         stop: i64,
         step: i64,
     },
+    /// **A-4 P3b2a**：`zip_longest`（多输入＋fillvalue；全空才收摊）。
+    ZipLongest {
+        inputs: Vec<NonNull<Header>>,
+        next: usize,
+        row: Vec<Option<NonNull<Header>>>,
+        fill: NonNull<Header>,
+    },
+    /// **A-4 P3b2a**：`chain`（`waiting` ⇒ 正在向外层要下一个可迭代对象）。
+    Chain {
+        iterator: NonNull<Header>,
+        outer: NonNull<Header>,
+        inner: Option<NonNull<Header>>,
+        waiting: bool,
+    },
+    /// **A-4 P3b2a**：`pairwise`（保留上一项，产出 2-tuple）。
+    Pairwise {
+        iterator: NonNull<Header>,
+        inner: NonNull<Header>,
+        previous: Option<NonNull<Header>>,
+    },
+    /// **A-4 P3b2a**：`batched`（每 `size` 个一行，尾部可短）。
+    Batched {
+        iterator: NonNull<Header>,
+        inner: NonNull<Header>,
+        size: usize,
+        batch: Vec<NonNull<Header>>,
+    },
+    /// **A-4 P3b2a**：`cycle`（`filling` 时推进 inner 并缓存）。
+    Cycle {
+        iterator: NonNull<Header>,
+        inner: NonNull<Header>,
+        filling: bool,
+        index: i64,
+    },
 }
 
 fn advance_chain_worklist(
@@ -76,7 +110,21 @@ fn advance_chain_worklist(
                             release(instance, item);
                         }
                     }
-                    ChainTask::Filter { .. } | ChainTask::Islice { .. } => {}
+                    ChainTask::ZipLongest { row, .. } => {
+                        for item in row.into_iter().flatten() {
+                            release(instance, item);
+                        }
+                    }
+                    ChainTask::Batched { batch, .. } => {
+                        for item in batch {
+                            release(instance, item);
+                        }
+                    }
+                    ChainTask::Filter { .. }
+                    | ChainTask::Islice { .. }
+                    | ChainTask::Chain { .. }
+                    | ChainTask::Pairwise { .. }
+                    | ChainTask::Cycle { .. } => {}
                 }
             }
             return Err(crate::executor::native_recursion_error(instance));
@@ -191,6 +239,84 @@ fn advance_chain_worklist(
                     stop,
                     step,
                 });
+                continue;
+            }
+            if instance.hot_type_is(HotId::ZipLongest, ty) {
+                // SAFETY: 类型刚确认。
+                let state = unsafe { &*current.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                let crate::builtin_objects::ItStateKind::ZipLongest { iterators, fillvalue } = state.kind() else {
+                    return Err(ExecError::Unsupported { opcode, what: "zip_longest 状态不对" });
+                };
+                // SAFETY: iterators 由本迭代器持有。
+                let list = unsafe { &*iterators.as_ptr().cast::<crate::ListObject>() };
+                if list.is_empty() { return Ok(None); }
+                let mut inputs = Vec::with_capacity(list.len());
+                for index in 0..list.len() { inputs.push(list.item(index).expect("范围内")); }
+                current = inputs[0];
+                tasks.push(ChainTask::ZipLongest { inputs, next: 1, row: Vec::new(), fill: fillvalue });
+                continue;
+            }
+            if instance.hot_type_is(HotId::Chain, ty) {
+                let state = unsafe { &*current.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                let crate::builtin_objects::ItStateKind::Chain { outer, current: inner } = state.kind() else {
+                    return Err(ExecError::Unsupported { opcode, what: "chain 状态不对" });
+                };
+                let iterator = current;
+                match inner {
+                    Some(inner) => {
+                        current = inner;
+                        tasks.push(ChainTask::Chain { iterator, outer, inner: Some(inner), waiting: false });
+                    }
+                    None => {
+                        current = outer;
+                        tasks.push(ChainTask::Chain { iterator, outer, inner: None, waiting: true });
+                    }
+                }
+                continue;
+            }
+            if instance.hot_type_is(HotId::Pairwise, ty) {
+                let state = unsafe { &*current.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                let crate::builtin_objects::ItStateKind::Pairwise { inner, previous } = state.kind() else {
+                    return Err(ExecError::Unsupported { opcode, what: "pairwise 状态不对" });
+                };
+                let iterator = current;
+                current = inner;
+                tasks.push(ChainTask::Pairwise { iterator, inner, previous });
+                continue;
+            }
+            if instance.hot_type_is(HotId::Batched, ty) {
+                let state = unsafe { &*current.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                let crate::builtin_objects::ItStateKind::Batched { inner, size, done } = state.kind() else {
+                    return Err(ExecError::Unsupported { opcode, what: "batched 状态不对" });
+                };
+                if done { return Ok(None); }
+                let iterator = current;
+                current = inner;
+                tasks.push(ChainTask::Batched { iterator, inner, size: size as usize, batch: Vec::new() });
+                continue;
+            }
+            if instance.hot_type_is(HotId::Cycle, ty) {
+                let state = unsafe { &*current.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                let crate::builtin_objects::ItStateKind::Cycle { inner, cache, filling, index } = state.kind() else {
+                    return Err(ExecError::Unsupported { opcode, what: "cycle 状态不对" });
+                };
+                if filling {
+                    let iterator = current;
+                    current = inner;
+                    tasks.push(ChainTask::Cycle { iterator, inner, filling: true, index });
+                    continue;
+                }
+                // SAFETY: cache 由本迭代器持有。
+                let list = unsafe { &*cache.as_ptr().cast::<crate::ListObject>() };
+                if list.is_empty() { return Ok(None); }
+                let length = list.len() as i64;
+                let item = list.item(index as usize).expect("游标在范围内");
+                // SAFETY: item 由缓存持有。
+                unsafe { instance.incref_object(item.as_ptr()) };
+                state.set_kind(crate::builtin_objects::ItStateKind::Cycle {
+                    inner, cache, filling: false, index: (index + 1) % length,
+                });
+                value = Some(item);
                 continue;
             }
             // 链底：非链式迭代器仍走既有推进（含 A-0 深度守卫）。
@@ -346,6 +472,304 @@ fn advance_chain_worklist(
                     current = inner;
                     value = None;
                 }
+            }
+            ChainTask::ZipLongest { inputs, next, mut row, fill } => {
+                row.push(value.take());
+                if next < inputs.len() {
+                    current = inputs[next];
+                    tasks.push(ChainTask::ZipLongest { inputs, next: next + 1, row, fill });
+                    continue;
+                }
+                if row.iter().all(Option::is_none) {
+                    return Ok(None);
+                }
+                let mut items = Vec::with_capacity(row.len());
+                for item in row {
+                    match item {
+                        Some(item) => items.push(item),
+                        None => {
+                            // SAFETY: fill 由迭代器持有。
+                            unsafe { instance.incref_object(fill.as_ptr()) };
+                            items.push(fill);
+                        }
+                    }
+                }
+                value = Some(instance.new_tuple(items));
+            }
+            ChainTask::Chain { iterator, outer, inner, waiting } => {
+                if waiting {
+                    let Some(next_iterable) = value.take() else { return Ok(None) };
+                    let inner = match iter_value(instance, next_iterable) {
+                        Ok(inner) => inner,
+                        Err(error) => { release(instance, next_iterable); return Err(error); }
+                    };
+                    release(instance, next_iterable);
+                    // SAFETY: iterator 是本链上的存活 chain 对象。
+                    let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                    state.set_kind(crate::builtin_objects::ItStateKind::Chain { outer, current: Some(inner) });
+                    tasks.push(ChainTask::Chain { iterator, outer, inner: Some(inner), waiting: false });
+                    current = inner;
+                    continue;
+                }
+                match value.take() {
+                    Some(item) => value = Some(item),
+                    None => {
+                        let inner = inner.expect("非 waiting 的 chain 任务必有 inner");
+                        release(instance, inner);
+                        // SAFETY: iterator 是本链上的存活 chain 对象。
+                        let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                        state.set_kind(crate::builtin_objects::ItStateKind::Chain { outer, current: None });
+                        tasks.push(ChainTask::Chain { iterator, outer, inner: None, waiting: true });
+                        current = outer;
+                        continue;
+                    }
+                }
+            }
+            ChainTask::Pairwise { iterator, inner, previous } => {
+                let Some(item) = value.take() else { return Ok(None) };
+                match previous {
+                    Some(last) => {
+                        // SAFETY: 两者存活。
+                        unsafe { instance.incref_object(last.as_ptr()); instance.incref_object(item.as_ptr()); }
+                        let pair = instance.new_tuple(vec![last, item]);
+                        // SAFETY: iterator 是本链上的存活 pairwise 对象。
+                        let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                        state.set_kind(crate::builtin_objects::ItStateKind::Pairwise { inner, previous: Some(item) });
+                        release(instance, last);
+                        value = Some(pair);
+                    }
+                    None => {
+                        // SAFETY: iterator 是本链上的存活 pairwise 对象。
+                        let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                        state.set_kind(crate::builtin_objects::ItStateKind::Pairwise { inner, previous: Some(item) });
+                        tasks.push(ChainTask::Pairwise { iterator, inner, previous: Some(item) });
+                        current = inner;
+                        continue;
+                    }
+                }
+            }
+            ChainTask::Batched { iterator, inner, size, mut batch } => {
+                match value.take() {
+                    Some(item) => {
+                        batch.push(item);
+                        if batch.len() >= size {
+                            value = Some(instance.new_tuple(batch));
+                        } else {
+                        tasks.push(ChainTask::Batched { iterator, inner, size, batch });
+                        current = inner;
+                        continue;
+                        }
+                    }
+                    None => {
+                        // SAFETY: iterator 是本链上的存活 batched 对象。
+                        let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                        state.set_kind(crate::builtin_objects::ItStateKind::Batched { inner, size: size as i64, done: true });
+                        if batch.is_empty() { return Ok(None); }
+                        value = Some(instance.new_tuple(batch));
+                    }
+                }
+            }
+            ChainTask::Cycle { iterator, inner, filling, index } => {
+                if filling {
+                    if let Some(item) = value.take() {
+                        // SAFETY: item 存活；cache 由迭代器持有。
+                        unsafe {
+                            instance.incref_object(item.as_ptr());
+                            let state = &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>();
+                            let crate::builtin_objects::ItStateKind::Cycle { cache, .. } = state.kind() else { unreachable!() };
+                            (&*cache.as_ptr().cast::<crate::ListObject>()).append(item);
+                        }
+                        value = Some(item);
+                    } else {
+                        // SAFETY: iterator 是本链上的存活 cycle 对象。
+                        let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                        let crate::builtin_objects::ItStateKind::Cycle { cache, .. } = state.kind() else { unreachable!() };
+                        state.set_kind(crate::builtin_objects::ItStateKind::Cycle { inner, cache, filling: false, index: 0 });
+                        // SAFETY: cache 由本迭代器持有。
+                        let list = unsafe { &*cache.as_ptr().cast::<crate::ListObject>() };
+                        if list.is_empty() { return Ok(None); }
+                        let length = list.len() as i64;
+                        let item = list.item(0).expect("cache 非空");
+                        unsafe { instance.incref_object(item.as_ptr()) };
+                        state.set_kind(crate::builtin_objects::ItStateKind::Cycle { inner, cache, filling: false, index: 1 % length });
+                        value = Some(item);
+                    }
+                } else {
+                    // 重放态任务（理论上不会 push 这种任务；安全兜底）。
+                    // SAFETY: iterator 是本链上的存活 cycle 对象。
+                    let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+                    let crate::builtin_objects::ItStateKind::Cycle { cache, .. } = state.kind() else { unreachable!() };
+                    let list = unsafe { &*cache.as_ptr().cast::<crate::ListObject>() };
+                    if list.is_empty() { return Ok(None); }
+                    let length = list.len() as i64;
+                    let item = list.item(index as usize).expect("游标");
+                    unsafe { instance.incref_object(item.as_ptr()) };
+                    state.set_kind(crate::builtin_objects::ItStateKind::Cycle { inner, cache, filling: false, index: (index + 1) % length });
+                    value = Some(item);
+                }
+            }
+        }
+    }
+}
+
+
+/// **A-4 P3b2b-1b**：FilterLike 链是否至少一层谓词是脚本（走 FOR_ITER 挂起）。
+pub(crate) fn filterlike_has_script(instance: &Instance, object: NonNull<Header>, depth: usize) -> bool {
+    if depth > instance.recursion_limit() {
+        return false;
+    }
+    let ty = instance.type_of(object);
+    if instance.hot_type_is(HotId::Starmap, ty) {
+        // SAFETY: 类型刚确认。
+        let state = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+        let crate::builtin_objects::ItStateKind::Starmap { inner, function } = state.kind() else {
+            return false;
+        };
+        if instance.type_name(instance.type_of(function)) == "function" {
+            return true;
+        }
+        return filterlike_has_script(instance, inner, depth + 1);
+    }
+    for id in [HotId::Takewhile, HotId::Dropwhile, HotId::Filterfalse] {
+        if instance.hot_type_is(id, ty) {
+            // SAFETY: 类型刚确认。
+            let state = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+            let crate::builtin_objects::ItStateKind::FilterLike { inner, predicate, .. } = state.kind() else {
+                return false;
+            };
+            if instance.type_name(instance.type_of(predicate)) == "function" {
+                return true;
+            }
+            return filterlike_has_script(instance, inner, depth + 1);
+        }
+    }
+    false
+}
+
+/// **A-4 P3b2b-1b**：`FOR_ITER` 的 FilterLike 挂起推进。
+///
+/// 首次建 `ChainPlan`；重放时消费 `memo` 的谓词 bool；`NeedPredicate` 存 plan、arm 续点并
+/// 调 predicate 脚本（`SuspendScriptCall`）；`Item`/`Exhausted` 清 plan 并返回。
+pub(crate) fn advance_filterlike_for_iter(
+    instance: &Instance,
+    iterator: NonNull<Header>,
+    opcode: u8,
+) -> Result<Option<NonNull<Header>>, ExecError> {
+    let Some(caller) = instance.current_frame() else {
+        return Err(ExecError::Unsupported { opcode, what: "FOR_ITER ChainPlan 缺少当前帧" });
+    };
+    // SAFETY: caller 正在执行本 FOR_ITER。
+    let caller = unsafe { &*caller.as_ptr().cast::<crate::frame::Frame>() };
+    let ip = caller.instruction_pointer();
+    let resumed = caller.take_chain_plan();
+    let (mut plan, mut decision) = match resumed {
+        Some(plan) => {
+            let Some(value) = caller.suspension_memo_hit(instance) else {
+                caller.clear_chain_plan(instance);
+                caller.finish_suspension(instance);
+                return Err(ExecError::Unsupported { opcode, what: "FOR_ITER ChainPlan 缺谓词结果" });
+            };
+            let decision = match plan.awaiting_kind() {
+                Some(crate::builtin_objects::chain_plan::ChainKind::Filter { .. }) => {
+                    match instance.truthiness_of(value) {
+                        Ok(v) => {
+                            unsafe { instance.release_object(value.as_ptr()) };
+                            crate::builtin_objects::chain_plan::ChainDecision::Predicate(v)
+                        }
+                        Err(error) => {
+                            unsafe { instance.release_object(value.as_ptr()) };
+                            caller.finish_suspension(instance);
+                            return Err(error);
+                        }
+                    }
+                }
+                Some(crate::builtin_objects::chain_plan::ChainKind::StarMap)
+                | Some(crate::builtin_objects::chain_plan::ChainKind::Accumulate { .. }) => {
+                    crate::builtin_objects::chain_plan::ChainDecision::Callback(value)
+                }
+                None => {
+                    unsafe { instance.release_object(value.as_ptr()) };
+                    caller.finish_suspension(instance);
+                    return Err(ExecError::Unsupported { opcode, what: "ChainPlan 无 awaiting" });
+                }
+            };
+            (plan, Some(decision))
+        }
+        None => (
+            crate::builtin_objects::chain_plan::ChainPlan::new(instance, iterator)?,
+            None,
+        ),
+    };
+    loop {
+        let step = match plan.step(instance, decision) {
+            Ok(step) => step,
+            Err(error) => {
+                plan.release(instance);
+                caller.clear_chain_plan(instance);
+                caller.finish_suspension(instance);
+                return Err(error);
+            }
+        };
+        match step {
+            crate::builtin_objects::chain_plan::ChainStep::NeedCall { level, args } => {
+                let Some(callable) = plan.callable(level) else {
+                    return Err(ExecError::Unsupported { opcode: 0, what: "ChainCall 缺 callable" });
+                };
+                let is_filter = matches!(plan.kind_at(level), crate::builtin_objects::chain_plan::ChainKind::Filter { .. });
+                if !caller.suspension_matches(opcode, ip) {
+                    caller.begin_suspension(opcode, ip, 0);
+                }
+                caller.set_chain_plan(plan);
+                caller.arm_suspension(true);
+                match crate::executor::call::call_callable(
+                    instance,
+                    callable,
+                    None,
+                    args,
+                    Vec::new(),
+                    opcode,
+                ) {
+                    Err(ExecError::SuspendScriptCall { frame }) => {
+                        return Err(ExecError::SuspendScriptCall { frame });
+                    }
+                    Err(error) => {
+                        caller.clear_chain_plan(instance);
+                        caller.finish_suspension(instance);
+                        return Err(error);
+                    }
+                    Ok(value) => {
+                        let next_decision = if is_filter {
+                                match instance.truthiness_of(value) {
+                                    Ok(truthy) => {
+                                        unsafe { instance.release_object(value.as_ptr()) };
+                                        crate::builtin_objects::chain_plan::ChainDecision::Predicate(truthy)
+                                    }
+                                    Err(error) => {
+                                        unsafe { instance.release_object(value.as_ptr()) };
+                                        caller.clear_chain_plan(instance);
+                                        caller.finish_suspension(instance);
+                                        return Err(error);
+                                    }
+                                }
+                        } else {
+                            crate::builtin_objects::chain_plan::ChainDecision::Callback(value)
+                        };
+                        plan = caller.take_chain_plan().expect("刚存过");
+                        decision = Some(next_decision);
+                    }
+                }
+            }
+            crate::builtin_objects::chain_plan::ChainStep::Item(item) => {
+                plan.release(instance);
+                caller.clear_chain_plan(instance);
+                caller.finish_suspension(instance);
+                return Ok(Some(item));
+            }
+            crate::builtin_objects::chain_plan::ChainStep::Exhausted => {
+                plan.release(instance);
+                caller.clear_chain_plan(instance);
+                caller.finish_suspension(instance);
+                return Ok(None);
             }
         }
     }
@@ -540,6 +964,12 @@ pub fn next_value(
             },
         };
     }
+    // **A-4 P3b2b-1b-②**：FilterLike 脚本谓词链的 `next(it[,default])` 走 ChainPlan 续点。
+    if filterlike_has_script(instance, iterator, 0)
+        && crate::executor::call::outer_call_is_builtin_next(instance)
+    {
+        return next_filterlike_plan(instance, iterator, default);
+    }
     // **A-4 P3**：用户脚本 `__next__` 且外层字节码 CALL 直命中内建 `next` ⇒ 把脚本帧交给驱动
     // （完成模式：正常返回即 `next()` 结果；带 `default` 时 `StopIteration` 由驱动换成默认值）。
     if user_next_is_script(instance, iterator)
@@ -586,11 +1016,166 @@ pub fn next_value(
     }
 }
 
+/// **A-4 P3b2b-1b-②**：`next(FilterLike/starmap 脚本回调链[, default])` 的挂起推进。
+pub(crate) fn next_filterlike_plan(
+    instance: &Instance,
+    iterator: NonNull<Header>,
+    default: Option<NonNull<Header>>,
+) -> Result<NonNull<Header>, ExecError> {
+    let default = default.map(|value| instance.retain(value));
+    let plan = crate::builtin_objects::chain_plan::ChainPlan::new(instance, iterator)?;
+    drive_next_filterlike(instance, plan, default, None)
+}
+
+fn drive_next_filterlike(
+    instance: &Instance,
+    mut plan: crate::builtin_objects::chain_plan::ChainPlan,
+    mut default: Option<NonNull<Header>>,
+    mut decision: Option<crate::builtin_objects::chain_plan::ChainDecision>,
+) -> Result<NonNull<Header>, ExecError> {
+    use crate::builtin_objects::chain_plan::{ChainDecision, ChainKind, ChainStep};
+    loop {
+        let step = match plan.step(instance, decision) {
+            Ok(step) => step,
+            Err(error) => {
+                plan.release(instance);
+                if let Some(default) = default {
+                    unsafe { instance.release_object(default.as_ptr()) };
+                }
+                return Err(error);
+            }
+        };
+        match step {
+            ChainStep::NeedCall { level, args } => {
+                let Some(callable) = plan.callable(level) else {
+                    return Err(ExecError::Unsupported { opcode: 0, what: "ChainCall 缺 callable" });
+                };
+                let is_filter = matches!(plan.kind_at(level), ChainKind::Filter { .. });
+                let Some(caller) = instance.current_frame() else {
+                    for arg in args { unsafe { instance.release_object(arg.as_ptr()) }; }
+                    plan.release(instance);
+                    if let Some(default) = default {
+                        unsafe { instance.release_object(default.as_ptr()) };
+                    }
+                    return Err(ExecError::Unsupported { opcode: 0, what: "next ChainPlan 缺少当前帧" });
+                };
+                // SAFETY: caller 正在执行本次 next 调用。
+                let caller = unsafe { &*caller.as_ptr().cast::<crate::frame::Frame>() };
+                caller.set_native_plan(crate::frame::NativePlan::ChainNext { plan, default });
+                caller.set_call_completion(crate::frame::CallCompletion::NativeChild);
+                match crate::executor::call::call_callable(instance, callable, None, args, Vec::new(), 0) {
+                    Err(crate::ExecError::DeferredScriptCall {
+                        frame,
+                        result_override,
+                        next_default,
+                        text_label,
+                        native_child: true,
+                    }) => {
+                        return Err(crate::ExecError::DeferredScriptCall {
+                            frame,
+                            result_override,
+                            next_default,
+                            text_label,
+                            native_child: true,
+                        });
+                    }
+                    Err(error) => {
+                        caller.clear_call_completion(instance);
+                        caller.clear_native_plan(instance);
+                        return Err(error);
+                    }
+                    Ok(value) => {
+                        let next_decision = if is_filter {
+                            match instance.truthiness_of(value) {
+                                Ok(truthy) => {
+                                    unsafe { instance.release_object(value.as_ptr()) };
+                                    ChainDecision::Predicate(truthy)
+                                }
+                                Err(error) => {
+                                    unsafe { instance.release_object(value.as_ptr()) };
+                                    caller.clear_call_completion(instance);
+                                    caller.clear_native_plan(instance);
+                                    return Err(error);
+                                }
+                            }
+                        } else {
+                            ChainDecision::Callback(value)
+                        };
+                        caller.clear_call_completion(instance);
+                        match caller.take_native_plan() {
+                            Some(crate::frame::NativePlan::ChainNext { plan: next, default: next_default }) => {
+                                plan = next;
+                                default = next_default;
+                            }
+                            _ => unreachable!("刚存 ChainNext"),
+                        }
+                        decision = Some(next_decision);
+                    }
+                }
+            }
+            ChainStep::Item(item) => {
+                plan.release(instance);
+                if let Some(default) = default {
+                    unsafe { instance.release_object(default.as_ptr()) };
+                }
+                return Ok(item);
+            }
+            ChainStep::Exhausted => {
+                plan.release(instance);
+                return match default {
+                    Some(default) => Ok(default),
+                    None => Err(crate::executor::raise_builtin_with_args_public(
+                        instance,
+                        "StopIteration",
+                        Vec::new(),
+                    )),
+                };
+            }
+        }
+    }
+}
+
+/// driver 续跑：脚本回调子帧返回的对象 → 按 awaiting 帧 kind 包 Predicate/Callback。
+pub(crate) fn resume_next_filterlike(
+    instance: &Instance,
+    plan: crate::builtin_objects::chain_plan::ChainPlan,
+    default: Option<NonNull<Header>>,
+    raw: NonNull<Header>,
+) -> Result<NonNull<Header>, ExecError> {
+    use crate::builtin_objects::chain_plan::{ChainDecision, ChainKind};
+    let decision = match plan.awaiting_kind() {
+        Some(ChainKind::Filter { .. }) => match instance.truthiness_of(raw) {
+            Ok(truthy) => {
+                unsafe { instance.release_object(raw.as_ptr()) };
+                ChainDecision::Predicate(truthy)
+            }
+            Err(error) => {
+                unsafe { instance.release_object(raw.as_ptr()) };
+                plan.release(instance);
+                if let Some(default) = default {
+                    unsafe { instance.release_object(default.as_ptr()) };
+                }
+                return Err(error);
+            }
+        },
+        Some(ChainKind::StarMap) | Some(ChainKind::Accumulate { .. }) => ChainDecision::Callback(raw),
+        None => {
+            unsafe { instance.release_object(raw.as_ptr()) };
+            plan.release(instance);
+            if let Some(default) = default {
+                unsafe { instance.release_object(default.as_ptr()) };
+            }
+            return Err(ExecError::Unsupported { opcode: 0, what: "ChainNext 无 awaiting" });
+        }
+    };
+    drive_next_filterlike(instance, plan, default, Some(decision))
+}
+
 /// 带**原生递归深度**的迭代器推进（内建迭代器链／trampoline 之前；A-0）。
 ///
 /// 嵌套内建迭代器（`map(map(...))`、`zip`、`islice` 等）靠本函数递归推进；超过
 /// `recursion_limit` ⇒ 可捕获 `RecursionError`（不再让原生栈溢出 abort）。
-fn advance_iterator_at(
+pub(crate) fn advance_iterator_at(
     instance: &Instance,
     iterator: NonNull<Header>,
     opcode: u8,
@@ -608,6 +1193,11 @@ fn advance_iterator_at(
         || instance.hot_type_is(HotId::Filter, ty)
         || instance.hot_type_is(HotId::Zip, ty)
         || instance.hot_type_is(HotId::Islice, ty)
+        || instance.hot_type_is(HotId::ZipLongest, ty)
+        || instance.hot_type_is(HotId::Chain, ty)
+        || instance.hot_type_is(HotId::Pairwise, ty)
+        || instance.hot_type_is(HotId::Batched, ty)
+        || instance.hot_type_is(HotId::Cycle, ty)
     {
         return advance_chain_worklist(instance, iterator, opcode, depth);
     }
