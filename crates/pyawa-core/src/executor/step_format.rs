@@ -43,27 +43,15 @@ pub(super) fn step_format<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 "CONVERT_VALUE" => {
                     // 净 0：`!s`／`!r`／`!a`（实测 oparg 1／2／3）
                     let value = frame.get().pop()?;
-                    // P3-38 S2a-2 批 2 最小直通：`!s` 对**恰 str 的 WTF-8 表示**同样是身份转换
-                    //（参照 `f"{s!s}" is s` ✓）⇒ 原样压回，避免 `object_str` 的 String 装不下代理。
+                    // 恰 str 的 WTF-8 表示：`!s` 身份转换
                     if oparg == 1 && instance.is_str_object(value) && instance.text_of(value).is_none() {
                         push(instance, frame.get(), value)?;
                         return Ok(Step::Continue);
                     }
-                    // `!s`／`!r`／`!a`（实测 oparg 1／2／3），都走 `OM-11` 的槽位
-                    let text = match oparg {
-                        // **同 `FORMAT_SIMPLE`** ✓（第 210 轮修正 ✗）。
-                        1 => instance.object_str(value)?,
-                        2 => match dunder_text(instance, value, "__repr__", opcode_number)? {
-                            Some(text) => text,
-                            None => instance.object_repr(value)?,
-                        },
-                        3 => {
-                            let base = match dunder_text(instance, value, "__repr__", opcode_number)? {
-                                Some(text) => text,
-                                None => instance.object_repr(value)?,
-                            };
-                            escape_non_ascii(&base)
-                        }
+                    let (name, label) = match oparg {
+                        1 => ("__str__", crate::frame::TextProtocol::Str),
+                        2 => ("__repr__", crate::frame::TextProtocol::Repr),
+                        3 => ("__repr__", crate::frame::TextProtocol::Ascii),
                         _ => {
                             release(instance, value);
                             return Err(ExecError::Unsupported {
@@ -72,8 +60,30 @@ pub(super) fn step_format<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                             });
                         }
                     };
-                    release(instance, value);
-                    push(instance, frame.get(), instance.new_str(&text))?;
+                    frame.get().set_call_completion(crate::frame::CallCompletion::Text(label));
+                    let text = match dunder_text(instance, value, name, opcode_number) {
+                        Ok(Some(text)) => Ok(text),
+                        Ok(None) if oparg == 1 => instance.object_str(value),
+                        Ok(None) => instance.object_repr(value),
+                        Err(error) => Err(error),
+                    };
+                    match text {
+                        Ok(text) => {
+                            frame.get().clear_call_completion(instance);
+                            release(instance, value);
+                            let text = if oparg == 3 { escape_non_ascii(&text) } else { text };
+                            push(instance, frame.get(), instance.new_str(&text))?;
+                        }
+                        Err(ExecError::DeferredScriptCall { frame: child, result_override, next_default, text_label, native_child }) => {
+                            release(instance, value);
+                            return Err(ExecError::DeferredScriptCall { frame: child, result_override, next_default, text_label, native_child });
+                        }
+                        Err(error) => {
+                            frame.get().clear_call_completion(instance);
+                            release(instance, value);
+                            return Err(error);
+                        }
+                    }
                 }
                 "FORMAT_WITH_SPEC" => {
                     // 实测净 −1：栈是 `[值, 规格]`（规格在 TOS）。

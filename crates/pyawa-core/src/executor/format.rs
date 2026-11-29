@@ -137,7 +137,15 @@ pub(crate) fn format_value_with_spec(
     let value_type = unsafe { value.as_ref() }.ty();
     // SAFETY: 类型名由注册表持有。
     let class_name = unsafe { value_type.as_ref() }.name().to_owned();
-    match crate::executor::attribute_lookup(instance, value, "__format__") {
+    let caller = instance
+        .current_frame()
+        .map(|frame| unsafe { &*frame.as_ptr().cast::<crate::frame::Frame>() });
+    if let Some(caller) = caller {
+        caller.set_call_completion(crate::frame::CallCompletion::Text(
+            crate::frame::TextProtocol::Format,
+        ));
+    }
+    let outcome = match crate::executor::attribute_lookup(instance, value, "__format__") {
         Ok(crate::executor::Attribute::Method { function, this }) => {
             let args = vec![instance.new_str(spec_text)];
             crate::executor::call_callable(instance, function, Some(this), args, Vec::new(), opcode)
@@ -153,6 +161,63 @@ pub(crate) fn format_value_with_spec(
             let message = format!("unsupported format string passed to {class_name}.__format__");
             Err(raise_builtin(instance, "TypeError", &message))
         }
+    };
+    if let Some(caller) = caller {
+        if !matches!(outcome, Err(ExecError::DeferredScriptCall { .. })) {
+            caller.clear_call_completion(instance);
+        }
+    }
+    outcome
+}
+
+/// **A-4 P4b**：`format(value, spec)` 的 `__format__` 协议入口（脚本可挂起）。
+///
+/// 返回 `None` 表示没有 `__format__` 方法；`Some(result)` 已校验/转换由调用方负责。
+pub fn call_format_dunder(
+    instance: &Instance,
+    value: NonNull<Header>,
+    spec: &str,
+) -> Result<Option<NonNull<Header>>, ExecError> {
+    let Ok(Some(method)) = instance.attribute_optional_of(value, "__format__") else {
+        return Ok(None);
+    };
+    let spec_value = instance.new_str(spec);
+    {
+        let Some(caller) = instance.current_frame() else {
+            instance.release(spec_value);
+            instance.release(method);
+            return Err(instance.raise_builtin_error("SystemError", "format 缺少当前帧"));
+        };
+        // SAFETY: caller 正在执行本次 format() 调用。
+        let caller = unsafe { &*caller.as_ptr().cast::<crate::frame::Frame>() };
+        caller.set_call_completion(crate::frame::CallCompletion::Text(
+            crate::frame::TextProtocol::Format,
+        ));
+        let outcome = crate::executor::call::call_callable(instance, method, None, vec![spec_value], Vec::new(), 0);
+        instance.release(method);
+        return match outcome {
+            Err(ExecError::DeferredScriptCall {
+                frame,
+                result_override,
+                next_default,
+                text_label,
+                native_child: true,
+            }) => Err(ExecError::DeferredScriptCall {
+                frame,
+                result_override,
+                next_default,
+                text_label,
+                native_child: true,
+            }),
+            Err(error) => {
+                caller.clear_call_completion(instance);
+                Err(error)
+            }
+            Ok(result) => {
+                caller.clear_call_completion(instance);
+                Ok(Some(result))
+            }
+        };
     }
 }
 
