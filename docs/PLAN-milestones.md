@@ -689,6 +689,18 @@ compare（内建/混合/host 仍走旧路径）：ABI 默认原生预算 **64** 
 **边界**：只验证 A-4 已覆盖路径；P3b（`zip`／`islice` 等专用迭代器链）／P5（`sorted`／`list.sort`）／
 `coroutine`／`await`／用户脚本 `__new__` 等**未覆盖**路径仍受宿主调用栈限制（wasm 默认预算仍 64）。
 
+**P5a-pre ✓（round 306；A-4 P5 的第一片，独立于 P4b）**：`sorted`／`list.sort` 的两处语义
+对齐（不含挂起）：① `order_of_at` 不再把用户 `__lt__` 抛出的异常吞成
+`TypeError: '<' not supported…` —— `ValueError`／`KeyError`／自定义异常按参照原样上抛，
+`TypeError` 只留给"两边真的没有可比方法"（文案不变；`min`／`max` 同受益）；② `list.sort`
+的**长度＋`ListObject.version`** 基线改在 key 阶段之前取，key 阶段逐项＋比较结束都检测，
+`del`／切片改长度与 `append`＋`pop` 净零改动都报 `ValueError: list modified during sort`。
+顺带修 `sorted(key=脚本)` 成功/异常路径的引用泄漏（`decorated_key` 的 `retain` 误当借用）。
+**未做挂起**：P5a（key 回调挂起）仍等 P4b 的 native 多次续跑机制；P5b（比较挂起／显式归并）
+与 P5c（print/dict）按 `docs/rounds/spikes/2026-11-29-p5-stateful-builtins.md` 延后。
+**余项**：`list.sort` 检测到用户改表后列表保持用户改动（参照恢复原表）；非总序比较器仍会撞
+Rust `sort_by` panic（改前既有，P5b 显式驱动解）。`coroutine`／`await` 的 SEND 仍原生递归。
+
 ### 12.23 Windows 原生 CLI：**已落地（2026-11-17，选项 A）**
 
 **现状**：`crates/pyawa-runtime/src/bin/pyawa.rs` 依赖**真实能力域 provider**（`fs`／`clock`／`net` 的

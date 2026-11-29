@@ -358,6 +358,13 @@ py_object! {
     /// `list` 的实例。
     pub struct ListObject {
         items: RefCell<Vec<NonNull<Header>>>,
+        {
+            /// **P5a-pre**：**结构版本号**（append／pop／insert／remove／slice 等**改变元素
+            /// 位置/长度**的操作 +1；单下标**改值**（`replace`）不算）。`list.sort` 在 key 与
+            /// 比较阶段用它检测"排序中列表被改"（对齐参照 `list modified during sort`；长度
+            /// 检测抓不到 `append`＋`pop` 净零改动）。
+            version: Cell<u64>,
+        }
     }
 
 
@@ -464,23 +471,39 @@ impl ListObject {
             .with_clear(list_clear)
     }
 
+    /// **P5a-pre**：结构版本号（只读；`list.sort` 用它检测排序期间的改动）。
+    pub fn version(&self) -> u64 {
+        self.version.get()
+    }
+
+    /// **P5a-pre**：记一次**结构变化**（长度/元素位置改变；改值不算）。
+    fn bump_version(&self) {
+        self.version.set(self.version.get().wrapping_add(1));
+    }
+
     /// **按下标摘掉一项**（第 154 轮，`list.remove()` 用 ✓）：那份引用**转交**调用方 ✓。
     pub fn remove_at(&self, index: usize) -> Option<NonNull<Header>> {
         let mut items = self.items.borrow_mut();
         if index >= items.len() {
             return None;
         }
+        self.bump_version();
         Some(items.remove(index))
     }
 
     /// **摘出全部元素**（引用**转交**调用方 ✓；round 105：`list *= n` 的就地重复用 ✓）。
     pub fn take_items(&self) -> Vec<NonNull<Header>> {
-        core::mem::take(&mut *self.items.borrow_mut())
+        let items = core::mem::take(&mut *self.items.borrow_mut());
+        if !items.is_empty() {
+            self.bump_version();
+        }
+        items
     }
 
     /// **就地反转**（第 147 轮，`list.reverse()` 用 ✓）——只动顺序，**不碰引用** ✓。
     pub fn reverse_items(&self) {
         self.items.borrow_mut().reverse();
+        self.bump_version();
     }
 
     /// **按下标插入**（第 146 轮，`list.insert()` 用 ✓；`index` 越界按参照**夹到两端** ✓）。
@@ -488,6 +511,7 @@ impl ListObject {
         let mut items = self.items.borrow_mut();
         let at = index.min(items.len());
         items.insert(at, item);
+        self.bump_version();
     }
 
     /// **按下标取**（判等由调用方做 ✓）。
@@ -503,7 +527,11 @@ impl ListObject {
     /// `impl` 块** ✓；我先前另立一个更靠前的 `impl ListObject` ⇒ 它看不到 `with_traverse`／
     /// `with_clear` ⇒ 判红 ✓（根因就是这 ✓）。
     pub fn pop_last(&self) -> Option<NonNull<Header>> {
-        self.items.borrow_mut().pop()
+        let popped = self.items.borrow_mut().pop();
+        if popped.is_some() {
+            self.bump_version();
+        }
+        popped
     }
 
     /// 元素个数。
@@ -524,11 +552,13 @@ impl ListObject {
     /// 追加一个**新引用**（引用由本对象接管）。
     pub fn append(&self, value: NonNull<Header>) {
         self.items.borrow_mut().push(value);
+        self.bump_version();
     }
 
     /// 追加一批**新引用**。
     pub fn extend(&self, values: impl IntoIterator<Item = NonNull<Header>>) {
         self.items.borrow_mut().extend(values);
+        self.bump_version();
     }
 
     /// 全部元素（**借用**的副本）。
@@ -540,6 +570,7 @@ impl ListObject {
     /// 在 `index` 处插入（`a[i:j] = …` 的**切片写**要用；`index` 必须 `<= len`）。
     pub fn insert(&self, index: usize, value: NonNull<Header>) {
         self.items.borrow_mut().insert(index, value);
+        self.bump_version();
     }
 
     pub fn replace(&self, index: usize, value: NonNull<Header>) -> Option<NonNull<Header>> {
@@ -555,6 +586,7 @@ impl ListObject {
         if index >= items.len() {
             return None;
         }
+        self.bump_version();
         Some(items.remove(index))
     }
 }

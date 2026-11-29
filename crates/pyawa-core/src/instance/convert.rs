@@ -365,20 +365,65 @@ impl Instance {
         // **不是错误**（就是"不小于"，按相等处理 ✓）⇒ 先前再判 `==` ✗ ⇒ 没有 `__eq__` 的用户类
         //（`pprint` 的 `_safe_key` 就是！）被判"比不了" ✗（`test_pprint` 的 `compact_width`／
         // `set_of_sets_reprs` 报 `'<' not supported between instances of '_safe_key'` ✗）。
+        // **P5a-pre**：`compare_public` 的 Err 有两种含义 —— ①"两边都没有可比方法"（它自己
+        // 生成的那条 `TypeError: '<' not supported between instances of 'A' and 'B'`，语义上
+        // 等于旧代码的 `Ok(None)`，由调用方报同文案）②**用户 dunder 抛出**的异常（必须原样
+        // 上抛，参照如此）。这里用"**出错信息的类型名＋符号恰好等于 compare_public 生成的那条**"
+        // 把 ① 认出来（② 的类型/文案不同 ⇒ 原样返回）；随后 ② 连 `RecursionError` 等也传播。
         match crate::executor::compare_public(self, left, right, "<", 0) {
             Ok(true) => return Ok(Some(core::cmp::Ordering::Less)),
             Ok(false) => match crate::executor::compare_public(self, left, right, ">", 0) {
                 Ok(true) => return Ok(Some(core::cmp::Ordering::Greater)),
                 Ok(false) => return Ok(Some(core::cmp::Ordering::Equal)),
                 Err(error) => {
+                    if !self.is_generated_unsupported_compare(&error, ">", left, right) {
+                        return Err(error);
+                    }
                     crate::executor::runtime::discard_error(self, &error);
                 }
             },
             Err(error) => {
+                if !self.is_generated_unsupported_compare(&error, "<", left, right) {
+                    return Err(error);
+                }
                 crate::executor::runtime::discard_error(self, &error);
             }
         }
         Ok(None)
+    }
+
+    /// **P5a-pre**：这个 `compare_public` 的 `Err` 是不是它**自己生成**的
+    /// `TypeError: '<symbol>' not supported between instances of 'A' and 'B'`？
+    ///
+    /// 是 ⇒ 语义是"两边都没有可比方法"（旧代码吞掉后回 `Ok(None)`，调用方会生成同一条
+    /// `TypeError`）；不是 ⇒ 用户 dunder／宿主回调抛出的异常，必须原样传播。
+    /// 用户抛的 `TypeError` 若**恰好**与生成文案一致会被误判——这是"不改 `protocol.rs`、
+    /// 只在本侧最小分流"的已知边角（正常用户异常类型/文案不同，且下游测试覆盖 `KeyError`/
+    /// `ValueError`/自定义异常）。
+    fn is_generated_unsupported_compare(
+        &self,
+        error: &ExecError,
+        symbol: &str,
+        left: NonNull<Header>,
+        right: NonNull<Header>,
+    ) -> bool {
+        let ExecError::Raised { exception } = error else {
+            return false;
+        };
+        // SAFETY: 异常对象存活（RaiseRef 持有）。
+        let object = unsafe { &*exception.get().as_ptr().cast::<crate::builtin_objects::ExceptionObject>() };
+        let Some(first) = object.args().first().copied() else {
+            return false;
+        };
+        let Some(text) = self.text_of(first) else {
+            return false;
+        };
+        let expected = format!(
+            "'{symbol}' not supported between instances of '{}' and '{}'",
+            self.type_name(self.type_of(left)),
+            self.type_name(self.type_of(right)),
+        );
+        text == expected
     }
 
     /// **取属性（可选）**（第 148 轮）：直接复用执行器那条属性通道 ✓（**一处真相** ✓）——
