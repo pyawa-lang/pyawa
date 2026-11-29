@@ -616,6 +616,17 @@ pub(crate) fn filterlike_has_script(instance: &Instance, object: NonNull<Header>
         return false;
     }
     let ty = instance.type_of(object);
+    if instance.hot_type_is(HotId::Starmap, ty) {
+        // SAFETY: 类型刚确认。
+        let state = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+        let crate::builtin_objects::ItStateKind::Starmap { inner, function } = state.kind() else {
+            return false;
+        };
+        if instance.type_name(instance.type_of(function)) == "function" {
+            return true;
+        }
+        return filterlike_has_script(instance, inner, depth + 1);
+    }
     for id in [HotId::Takewhile, HotId::Dropwhile, HotId::Filterfalse] {
         if instance.hot_type_is(id, ty) {
             // SAFETY: 类型刚确认。
@@ -655,17 +666,30 @@ pub(crate) fn advance_filterlike_for_iter(
                 caller.finish_suspension(instance);
                 return Err(ExecError::Unsupported { opcode, what: "FOR_ITER ChainPlan 缺谓词结果" });
             };
-            let truthy = match instance.truthiness_of(value) {
-                Ok(v) => v,
-                Err(error) => {
+            let decision = match plan.awaiting_kind() {
+                Some(crate::builtin_objects::chain_plan::ChainKind::Filter { .. }) => {
+                    match instance.truthiness_of(value) {
+                        Ok(v) => {
+                            unsafe { instance.release_object(value.as_ptr()) };
+                            crate::builtin_objects::chain_plan::ChainDecision::Predicate(v)
+                        }
+                        Err(error) => {
+                            unsafe { instance.release_object(value.as_ptr()) };
+                            caller.finish_suspension(instance);
+                            return Err(error);
+                        }
+                    }
+                }
+                Some(crate::builtin_objects::chain_plan::ChainKind::StarMap) => {
+                    crate::builtin_objects::chain_plan::ChainDecision::Callback(value)
+                }
+                None => {
                     unsafe { instance.release_object(value.as_ptr()) };
                     caller.finish_suspension(instance);
-                    return Err(error);
+                    return Err(ExecError::Unsupported { opcode, what: "ChainPlan 无 awaiting" });
                 }
             };
-            // SAFETY: value 由 memo 交出。
-            unsafe { instance.release_object(value.as_ptr()) };
-            (plan, Some(truthy))
+            (plan, Some(decision))
         }
         None => (
             crate::builtin_objects::chain_plan::ChainPlan::new(instance, iterator)?,
@@ -683,19 +707,19 @@ pub(crate) fn advance_filterlike_for_iter(
             }
         };
         match step {
-            crate::builtin_objects::chain_plan::ChainStep::NeedPredicate { level, item } => {
-                let predicate = plan.predicate(level);
+            crate::builtin_objects::chain_plan::ChainStep::NeedCall { level, args } => {
+                let callable = plan.callable(level);
+                let is_filter = matches!(plan.kind_at(level), crate::builtin_objects::chain_plan::ChainKind::Filter { .. });
                 if !caller.suspension_matches(opcode, ip) {
                     caller.begin_suspension(opcode, ip, 0);
                 }
                 caller.set_chain_plan(plan);
                 caller.arm_suspension(true);
-                // SAFETY: predicate/item 存活；item 新增一份作为实参。
                 match crate::executor::call::call_callable(
                     instance,
-                    predicate,
+                    callable,
                     None,
-                    vec![instance.retain(item)],
+                    args,
                     Vec::new(),
                     opcode,
                 ) {
@@ -708,19 +732,24 @@ pub(crate) fn advance_filterlike_for_iter(
                         return Err(error);
                     }
                     Ok(value) => {
-                        let truthy = match instance.truthiness_of(value) {
-                            Ok(v) => v,
-                            Err(error) => {
-                                unsafe { instance.release_object(value.as_ptr()) };
-                                caller.clear_chain_plan(instance);
-                                caller.finish_suspension(instance);
-                                return Err(error);
-                            }
+                        let next_decision = if is_filter {
+                                match instance.truthiness_of(value) {
+                                    Ok(truthy) => {
+                                        unsafe { instance.release_object(value.as_ptr()) };
+                                        crate::builtin_objects::chain_plan::ChainDecision::Predicate(truthy)
+                                    }
+                                    Err(error) => {
+                                        unsafe { instance.release_object(value.as_ptr()) };
+                                        caller.clear_chain_plan(instance);
+                                        caller.finish_suspension(instance);
+                                        return Err(error);
+                                    }
+                                }
+                        } else {
+                            crate::builtin_objects::chain_plan::ChainDecision::Callback(value)
                         };
-                        // SAFETY: value 归本函数。
-                        unsafe { instance.release_object(value.as_ptr()) };
                         plan = caller.take_chain_plan().expect("刚存过");
-                        decision = Some(truthy);
+                        decision = Some(next_decision);
                     }
                 }
             }
@@ -981,7 +1010,7 @@ pub fn next_value(
     }
 }
 
-/// **A-4 P3b2b-1b-②**：`next(FilterLike 脚本谓词链[, default])` 的挂起推进。
+/// **A-4 P3b2b-1b-②**：`next(FilterLike/starmap 脚本回调链[, default])` 的挂起推进。
 pub(crate) fn next_filterlike_plan(
     instance: &Instance,
     iterator: NonNull<Header>,
@@ -996,9 +1025,9 @@ fn drive_next_filterlike(
     instance: &Instance,
     mut plan: crate::builtin_objects::chain_plan::ChainPlan,
     mut default: Option<NonNull<Header>>,
-    mut decision: Option<bool>,
+    mut decision: Option<crate::builtin_objects::chain_plan::ChainDecision>,
 ) -> Result<NonNull<Header>, ExecError> {
-    use crate::builtin_objects::chain_plan::ChainStep;
+    use crate::builtin_objects::chain_plan::{ChainDecision, ChainKind, ChainStep};
     loop {
         let step = match plan.step(instance, decision) {
             Ok(step) => step,
@@ -1011,30 +1040,22 @@ fn drive_next_filterlike(
             }
         };
         match step {
-            ChainStep::NeedPredicate { level, item } => {
-                let predicate = plan.predicate(level);
+            ChainStep::NeedCall { level, args } => {
+                let callable = plan.callable(level);
+                let is_filter = matches!(plan.kind_at(level), ChainKind::Filter { .. });
                 let Some(caller) = instance.current_frame() else {
+                    for arg in args { unsafe { instance.release_object(arg.as_ptr()) }; }
                     plan.release(instance);
                     if let Some(default) = default {
                         unsafe { instance.release_object(default.as_ptr()) };
                     }
-                    return Err(ExecError::Unsupported {
-                        opcode: 0,
-                        what: "next ChainPlan 缺少当前帧",
-                    });
+                    return Err(ExecError::Unsupported { opcode: 0, what: "next ChainPlan 缺少当前帧" });
                 };
                 // SAFETY: caller 正在执行本次 next 调用。
                 let caller = unsafe { &*caller.as_ptr().cast::<crate::frame::Frame>() };
                 caller.set_native_plan(crate::frame::NativePlan::ChainNext { plan, default });
                 caller.set_call_completion(crate::frame::CallCompletion::NativeChild);
-                match crate::executor::call::call_callable(
-                    instance,
-                    predicate,
-                    None,
-                    vec![instance.retain(item)],
-                    Vec::new(),
-                    0,
-                ) {
+                match crate::executor::call::call_callable(instance, callable, None, args, Vec::new(), 0) {
                     Err(crate::ExecError::DeferredScriptCall {
                         frame,
                         result_override,
@@ -1056,17 +1077,22 @@ fn drive_next_filterlike(
                         return Err(error);
                     }
                     Ok(value) => {
-                        let truthy = match instance.truthiness_of(value) {
-                            Ok(truthy) => truthy,
-                            Err(error) => {
-                                unsafe { instance.release_object(value.as_ptr()) };
-                                caller.clear_call_completion(instance);
-                                caller.clear_native_plan(instance);
-                                return Err(error);
+                        let next_decision = if is_filter {
+                            match instance.truthiness_of(value) {
+                                Ok(truthy) => {
+                                    unsafe { instance.release_object(value.as_ptr()) };
+                                    ChainDecision::Predicate(truthy)
+                                }
+                                Err(error) => {
+                                    unsafe { instance.release_object(value.as_ptr()) };
+                                    caller.clear_call_completion(instance);
+                                    caller.clear_native_plan(instance);
+                                    return Err(error);
+                                }
                             }
+                        } else {
+                            ChainDecision::Callback(value)
                         };
-                        // SAFETY: value 归本函数。
-                        unsafe { instance.release_object(value.as_ptr()) };
                         caller.clear_call_completion(instance);
                         match caller.take_native_plan() {
                             Some(crate::frame::NativePlan::ChainNext { plan: next, default: next_default }) => {
@@ -1075,14 +1101,13 @@ fn drive_next_filterlike(
                             }
                             _ => unreachable!("刚存 ChainNext"),
                         }
-                        decision = Some(truthy);
+                        decision = Some(next_decision);
                     }
                 }
             }
             ChainStep::Item(item) => {
                 plan.release(instance);
                 if let Some(default) = default {
-                    // SAFETY: 新引用由本函数持有。
                     unsafe { instance.release_object(default.as_ptr()) };
                 }
                 return Ok(item);
@@ -1102,28 +1127,40 @@ fn drive_next_filterlike(
     }
 }
 
-/// driver 续跑：脚本谓词子帧返回的 bool（新引用）→ 继续 ChainPlan。
+/// driver 续跑：脚本回调子帧返回的对象 → 按 awaiting 帧 kind 包 Predicate/Callback。
 pub(crate) fn resume_next_filterlike(
     instance: &Instance,
     plan: crate::builtin_objects::chain_plan::ChainPlan,
     default: Option<NonNull<Header>>,
     raw: NonNull<Header>,
 ) -> Result<NonNull<Header>, ExecError> {
-    let truthy = match instance.truthiness_of(raw) {
-        Ok(truthy) => truthy,
-        Err(error) => {
-            // SAFETY: raw 由 driver 交出。
+    use crate::builtin_objects::chain_plan::{ChainDecision, ChainKind};
+    let decision = match plan.awaiting_kind() {
+        Some(ChainKind::Filter { .. }) => match instance.truthiness_of(raw) {
+            Ok(truthy) => {
+                unsafe { instance.release_object(raw.as_ptr()) };
+                ChainDecision::Predicate(truthy)
+            }
+            Err(error) => {
+                unsafe { instance.release_object(raw.as_ptr()) };
+                plan.release(instance);
+                if let Some(default) = default {
+                    unsafe { instance.release_object(default.as_ptr()) };
+                }
+                return Err(error);
+            }
+        },
+        Some(ChainKind::StarMap) => ChainDecision::Callback(raw),
+        None => {
             unsafe { instance.release_object(raw.as_ptr()) };
             plan.release(instance);
             if let Some(default) = default {
                 unsafe { instance.release_object(default.as_ptr()) };
             }
-            return Err(error);
+            return Err(ExecError::Unsupported { opcode: 0, what: "ChainNext 无 awaiting" });
         }
     };
-    // SAFETY: raw 由 driver 交出。
-    unsafe { instance.release_object(raw.as_ptr()) };
-    drive_next_filterlike(instance, plan, default, Some(truthy))
+    drive_next_filterlike(instance, plan, default, Some(decision))
 }
 
 /// 带**原生递归深度**的迭代器推进（内建迭代器链／trampoline 之前；A-0）。

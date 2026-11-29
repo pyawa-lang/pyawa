@@ -1,7 +1,4 @@
-//! **A-4 P3b2b-1b-②**：`next(takewhile/dropwhile/filterfalse 脚本谓词链[, default])`。
-//!
-//! 走 `NativePlan::ChainNext`（CALL 结果语义，不是 FOR_ITER 出口）；测试值/default/
-//! StopIteration(args=()、value=None)/异常/惰性/30 次 refcount 0。
+//! **A-4 P3b2b-1b-②／2a**：`next(FilterLike/starmap 脚本回调链[, default])` 与 starmap 语义。
 #![allow(unused_unsafe)]
 
 use std::process::Command;
@@ -50,21 +47,45 @@ def refs_probe():
         x = next(it); x = None; it = None
     return sys.getrefcount(s) - base
 refs = refs_probe()
+
+def add_star(a, b):
+    return a + b
+v_star = next(itertools.starmap(add_star, [(1, 2)]))
+star_tuple_ok = int(next(itertools.starmap(lambda a, b: (a + b, a * b), [(2, 3)])) == (5, 6))
+try:
+    next(itertools.starmap(lambda a, b: a + b, [(1,)]))
+    star_typeerr_ok = 0
+except TypeError:
+    star_typeerr_ok = 1
+try:
+    next(itertools.starmap(lambda a: (_ for _ in ()).throw(ValueError("boom")), [(1,)]))
+    star_boom_ok = 0
+except ValueError as e:
+    star_boom_ok = int(str(e) == "boom")
+
+def star_refs_probe():
+    s = object(); base = sys.getrefcount(s)
+    for _ in range(30):
+        for x in itertools.starmap(lambda v: v, [(s,)]):
+            pass
+        x = None
+    return sys.getrefcount(s) - base
+star_refs = star_refs_probe()
 "#;
 #[test]
-fn abi_next_filterlike_chains() {
+fn abi_next_filterlike_and_starmap() {
     std::thread::Builder::new().stack_size(64*1024*1024).spawn(||{
         let st=pyawa_runtime::paL_newstate(); assert!(!st.is_null());
         let rc=run(st,ABI_SCRIPT); assert_eq!(rc,0,"exec：{}",err(st));
-        for (name,want) in [("v_take",1),("v_drop",3),("v_filter",3),("stop_ok",1),("default_ok",1),("boom_ok",1),("v_lazy",0),("lazy_ok",1),("refs",0)] {
+        for (name,want) in [("v_take",1),("v_drop",3),("v_filter",3),("stop_ok",1),("default_ok",1),("boom_ok",1),("v_lazy",0),("lazy_ok",1),("refs",0),("v_star",3),("star_tuple_ok",1),("star_typeerr_ok",1),("star_boom_ok",1),("star_refs",0)] {
             assert_eq!(g(st,name),Some(want),"{name}；exec：{}",err(st));
         }
         unsafe{pyawa_abi::pa_destroy(st)};
     }).expect("thread").join().expect("join");
 }
 #[test]
-fn cli_next_filterlike_chains_match_reference() {
-    let root=std::env::temp_dir().join(format!("pyawa-next-{}",std::process::id()));
+fn cli_next_filterlike_and_starmap_match_reference() {
+    let root=std::env::temp_dir().join(format!("pyawa-nextstar-{}",std::process::id()));
     let _=std::fs::remove_dir_all(&root); std::fs::create_dir_all(&root).expect("tmp");
     let path=root.join("probe.py"); std::fs::write(&path,CLI_SCRIPT).expect("write");
     let out=Command::new(env!("CARGO_BIN_EXE_pyawa")).arg(&path).current_dir(&root).env("PYAWA_NATIVE_DEPTH","2").output().expect("run");
@@ -113,6 +134,30 @@ def refs_probe():
         x = next(it); x = None; it = None
     return sys.getrefcount(s) - base
 refs = refs_probe()
-print(v_take, v_drop, v_filter, stop_ok, default_ok, boom_ok, v_lazy, lazy_ok, refs)
+
+def add_star(a, b):
+    return a + b
+v_star = next(itertools.starmap(add_star, [(1, 2)]))
+star_tuple_ok = int(next(itertools.starmap(lambda a, b: (a + b, a * b), [(2, 3)])) == (5, 6))
+try:
+    next(itertools.starmap(lambda a, b: a + b, [(1,)]))
+    star_typeerr_ok = 0
+except TypeError:
+    star_typeerr_ok = 1
+try:
+    next(itertools.starmap(lambda a: (_ for _ in ()).throw(ValueError("boom")), [(1,)]))
+    star_boom_ok = 0
+except ValueError as e:
+    star_boom_ok = int(str(e) == "boom")
+
+def star_refs_probe():
+    s = object(); base = sys.getrefcount(s)
+    for _ in range(30):
+        for x in itertools.starmap(lambda v: v, [(s,)]):
+            pass
+        x = None
+    return sys.getrefcount(s) - base
+star_refs = star_refs_probe()
+print(v_take, v_drop, v_filter, stop_ok, default_ok, boom_ok, v_lazy, lazy_ok, refs, v_star, star_tuple_ok, star_typeerr_ok, star_boom_ok, star_refs)
 "#;
-const CLI_EXPECTED:&str="1 3 3 1 1 1 0 1 0\n";
+const CLI_EXPECTED:&str="1 3 3 1 1 1 0 1 0 3 1 1 1 0\n";
