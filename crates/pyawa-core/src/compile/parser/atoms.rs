@@ -419,7 +419,14 @@ pub(crate) fn parse_call_suffix(
     let open_paren_span = lexed.spans[cursor];
     let mut cursor = cursor + 1;
     let mut arguments = Vec::new();
-    let mut positional_order: Vec<crate::compile::PositionalArgument> = Vec::new();
+    // **A-4 线性化（round 307）**：先只记"谁在第几位"，收尾时**仅在确有 `*`/`**` 时**
+    // 才构造 `positional_order` 的表达式副本；普通嵌套调用不再每层克隆整棵实参 AST
+    //（改前 `f(f(...))` 的 AST 复制随层数指数增长）。
+    #[derive(Clone, Copy)]
+    enum OrderEntry { Plain(usize), Star(usize) }
+    let mut order: Vec<OrderEntry> = Vec::new();
+    let mut plain_count = 0usize;
+    let mut star_count = 0usize;
     let mut star_arguments: Vec<Expression> = Vec::new();
     let mut keywords: Vec<(String, Expression)> = Vec::new();
     let mut dict_arguments: Vec<Expression> = Vec::new();
@@ -447,7 +454,8 @@ pub(crate) fn parse_call_suffix(
             }
             cursor += 1;
             let (value, next) = parse_expression(lexed, cursor)?;
-            positional_order.push(crate::compile::PositionalArgument::Star(value.clone()));
+            order.push(OrderEntry::Star(star_count));
+            star_count += 1;
             star_arguments.push(value);
             cursor = next;
             match lexed.lexemes.get(cursor) {
@@ -578,11 +586,13 @@ pub(crate) fn parse_call_suffix(
                     generators,
                     span,
                 };
-                positional_order.push(crate::compile::PositionalArgument::Plain(comprehension.clone()));
+                order.push(OrderEntry::Plain(plain_count));
+                plain_count += 1;
                 arguments.push(comprehension);
                 cursor = after;
             } else {
-                positional_order.push(crate::compile::PositionalArgument::Plain(argument.clone()));
+                order.push(OrderEntry::Plain(plain_count));
+                plain_count += 1;
                 arguments.push(argument);
                 cursor = next;
             }
@@ -599,6 +609,24 @@ pub(crate) fn parse_call_suffix(
             }
         }
     }
+    // 只有 `*`／`**` 调用才需要 `positional_order` 的表达式副本；普通调用留空
+    //（emitter 的 `plain_after_star` 在无 `*` 时不会用到；AST 遍历另有 `arguments`）。
+    let positional_order: Vec<crate::compile::PositionalArgument> =
+        if star_arguments.is_empty() && dict_arguments.is_empty() {
+            Vec::new()
+        } else {
+            order
+                .iter()
+                .map(|entry| match *entry {
+                    OrderEntry::Plain(index) => {
+                        crate::compile::PositionalArgument::Plain(arguments[index].clone())
+                    }
+                    OrderEntry::Star(index) => {
+                        crate::compile::PositionalArgument::Star(star_arguments[index].clone())
+                    }
+                })
+                .collect()
+        };
     let closing = lexed
         .spans
         .get(cursor.saturating_sub(1))
@@ -1035,6 +1063,9 @@ fn parse_atom_leftparen(lexed: &Lexed, cursor: usize) -> Result<(Expression, usi
             }
             // **生成器表达式**（第 125 轮）：`(<元素> for <目标> in <可迭代> [if <条件>]*)` ✓
             //   （先试解析一个表达式：紧接着 `for` 就是它 ✓，否则原样回退到元组／分组那条路 ✓）
+            // **A-4 P5a-2b 之后（round 307）**：首个元素只解析一次；不是生成器式时把它
+            // 直接当元组/分组首项，不再从 `saved` 完整重解析（此前每层括号翻倍）。
+            let mut parsed_first: Option<(Expression, usize)> = None;
             {
                 let saved = cursor;
                 // **生成器表达式的元素允许裸海象**（task-45 ✓）：`(c := i + a for i in b)`
@@ -1080,6 +1111,7 @@ fn parse_atom_leftparen(lexed: &Lexed, cursor: usize) -> Result<(Expression, usi
                             },
                             after + 1,);
                     }
+                    parsed_first = Some((element, after_element));
                 }
                 cursor = saved;
             }
@@ -1141,8 +1173,12 @@ fn parse_atom_leftparen(lexed: &Lexed, cursor: usize) -> Result<(Expression, usi
             } else {
             let mut items = Vec::new();
             let mut saw_comma = false;
+            let mut first = parsed_first.take();
             loop {
-                let (item, next) = parse_star_or_expression(lexed, cursor)?;
+                let (item, next) = match first.take() {
+                    Some((item, next)) => (item, next),
+                    None => parse_star_or_expression(lexed, cursor)?,
+                };
                 items.push(item);
                 cursor = next;
                 if lexed.lexemes.get(cursor) != Some(&Lexeme::Comma) {
