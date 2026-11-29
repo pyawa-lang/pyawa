@@ -1,6 +1,6 @@
 # NEXT（2026-11-29 · A-4 P3/P3b 收口）
 
-- **HEAD**：`5c09aac0`（round 316 前）· **工作区**：干净
+- **HEAD**：`64d391fd`（round 317 前；P3/P3b #119 已进 main）· **工作区**：干净
 - **主线／分支**：`main`（PR-only／squash-only）＋ `feat/*`；本片 `feat/a4-p3b-remaining`
 - **本轮（round 316）**：P3/P3b 收口
   - A 组纯链：`zip_longest`／`chain`／`pairwise`／`batched`／`cycle`（ChainTask worklist）
