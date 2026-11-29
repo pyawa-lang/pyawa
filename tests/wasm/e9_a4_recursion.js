@@ -13,12 +13,14 @@
 //      里再嵌套同类调用（key 回调走挂起内核；P5a round 308 起）；
 //   f) **P5b 比较链**：`sorted([N(n), N(n)])`／`list.sort()` 的**用户 `__lt__`** 里再嵌套
 //      `sorted([N(n-1), N(n-1)])`（比较回调走显式排序驱动；P5b round 311 起）。
+//   g) **P3/P3b 迭代器族链**：`takewhile`／`dropwhile`／`filterfalse` 嵌套（`for` 与 `next`
+//      两出口）、嵌套 `starmap`／`accumulate`、以及 `takewhile(…, starmap(…))`／
+//      `starmap(…, accumulate(…))` 混链（`ChainPlan` 挂起；P3/P3b round 316 起）。
 //
 // 本验收：wasm release 产物上 **深度 900** 上述各链全部成功、不 trap；**深度 1200** 各链都抛
 // **可捕获** `RecursionError`（不是 `RangeError`／trap），且实例随后仍可用。
-// **未覆盖**：P5c（`print`／`dict` 等其它有状态内建）、`min`／`max` 的**比较**回调（P5b 只把
-// `sorted`／`list.sort` 的比较接入驱动）、P3b（`zip`／`islice` 等其它专用迭代器链）、
-// `coroutine`／`await`。
+// **未覆盖**：P5c（`print`／`dict` 等其它有状态内建）、`min`／`max` 的**比较**回调、`list(it)`
+// 等**原生消费方**（仍直接消费迭代器）、`format`／f-string、`coroutine`／`await`。
 //
 // 用法：node tests/wasm/e9_a4_recursion.js [wasm 路径]
 'use strict';
@@ -120,6 +122,89 @@ function main() {
   // 四条链的 900 层成功（结果写进全局）；1200 层用**显式 try/except RecursionError** 捕获；
   // 之后再用 30 层小链验证实例仍可用（不是"catch 完就坏了"）。
   const source = [
+    'from itertools import takewhile, dropwhile, filterfalse, starmap, accumulate',
+    '',
+    'def keep_any(x):',
+    '    return True',
+    '',
+    'def keep_first(x):',
+    '    return x == 0',
+    '',
+    'def keep_none(x):',
+    '    return False',
+    '',
+    'def filterlike(n):',
+    '    it = [0, 1, 2]',
+    '    kinds = 0',
+    '    while kinds < n:',
+    '        it = takewhile(keep_any, it)',
+    '        kinds += 1',
+    '        if kinds >= n:',
+    '            break',
+    '        it = dropwhile(keep_first, it)',
+    '        kinds += 1',
+    '        if kinds >= n:',
+    '            break',
+    '        it = filterfalse(keep_none, it)',
+    '        kinds += 1',
+    '    return it',
+    '',
+    'def filterlike_for_ok(n):',
+    '    count = 0',
+    '    for x in filterlike(n):',
+    '        count += 1',
+    '    return int(count >= 1)',
+    '',
+    'def filterlike_next_ok(n):',
+    '    next(filterlike(n))',
+    '    return 1',
+    '',
+    'def sm_step(a, b):',
+    '    return ((a + b) % 1000003, (a - b) % 1000003)',
+    '',
+    'def starmap_chain(n):',
+    '    it = [(1, 2)]',
+    '    for _ in range(n):',
+    '        it = starmap(sm_step, it)',
+    '    return it',
+    '',
+    'def starmap_for_ok(n):',
+    '    count = 0',
+    '    for x in starmap_chain(n):',
+    '        count += 1',
+    '    return int(count >= 1)',
+    '',
+    'def starmap_next_ok(n):',
+    '    next(starmap_chain(n))',
+    '    return 1',
+    '',
+    'def ac_step(acc, pair):',
+    '    return ((acc[0] + pair[0]) % 1000003, (acc[1] + pair[1]) % 1000003)',
+    '',
+    'def accumulate_chain(n):',
+    '    it = [(1, 2)]',
+    '    for _ in range(n):',
+    '        it = accumulate(it, ac_step)',
+    '    return it',
+    '',
+    'def accumulate_for_ok(n):',
+    '    count = 0',
+    '    for x in accumulate_chain(n):',
+    '        count += 1',
+    '    return int(count >= 1)',
+    '',
+    'def accumulate_next_ok(n):',
+    '    next(accumulate_chain(n))',
+    '    return 1',
+    '',
+    'def mix_take_starmap_ok(n):',
+    '    next(takewhile(keep_any, starmap_chain(n)))',
+    '    return 1',
+    '',
+    'def mix_starmap_accumulate_ok(n):',
+    '    next(starmap(lambda a, b: (a, b), accumulate_chain(n)))',
+    '    return 1',
+    '',
     'def nested_key(x):',
     '    if x <= 0:',
     '        return 0',
@@ -207,6 +292,14 @@ function main() {
     `key_max900 = key_max_ok(${DEPTH_OK})`,
     `cmp_sorted900 = cmp_sorted_ok(${DEPTH_OK})`,
     `cmp_listsort900 = cmp_listsort_ok(${DEPTH_OK})`,
+    `iter_filter_for900 = filterlike_for_ok(${DEPTH_OK})`,
+    `iter_filter_next900 = filterlike_next_ok(${DEPTH_OK})`,
+    `iter_starmap_for900 = starmap_for_ok(${DEPTH_OK})`,
+    `iter_starmap_next900 = starmap_next_ok(${DEPTH_OK})`,
+    `iter_accum_for900 = accumulate_for_ok(${DEPTH_OK})`,
+    `iter_accum_next900 = accumulate_next_ok(${DEPTH_OK})`,
+    `iter_mix_take_starmap900 = mix_take_starmap_ok(${DEPTH_OK})`,
+    `iter_mix_starmap_accum900 = mix_starmap_accumulate_ok(${DEPTH_OK})`,
     '',
     'eq1200 = 0',
     'try:',
@@ -268,12 +361,61 @@ function main() {
     'except RecursionError:',
     '    cmp_listsort1200 = 1',
     '',
+    'iter_filter_for1200 = 0',
+    'try:',
+    `    filterlike_for_ok(${DEPTH_GUARD})`,
+    'except RecursionError:',
+    '    iter_filter_for1200 = 1',
+    '',
+    'iter_filter_next1200 = 0',
+    'try:',
+    `    filterlike_next_ok(${DEPTH_GUARD})`,
+    'except RecursionError:',
+    '    iter_filter_next1200 = 1',
+    '',
+    'iter_starmap_for1200 = 0',
+    'try:',
+    `    starmap_for_ok(${DEPTH_GUARD})`,
+    'except RecursionError:',
+    '    iter_starmap_for1200 = 1',
+    '',
+    'iter_starmap_next1200 = 0',
+    'try:',
+    `    starmap_next_ok(${DEPTH_GUARD})`,
+    'except RecursionError:',
+    '    iter_starmap_next1200 = 1',
+    '',
+    'iter_accum_for1200 = 0',
+    'try:',
+    `    accumulate_for_ok(${DEPTH_GUARD})`,
+    'except RecursionError:',
+    '    iter_accum_for1200 = 1',
+    '',
+    'iter_accum_next1200 = 0',
+    'try:',
+    `    accumulate_next_ok(${DEPTH_GUARD})`,
+    'except RecursionError:',
+    '    iter_accum_next1200 = 1',
+    '',
+    'iter_mix_take_starmap1200 = 0',
+    'try:',
+    `    mix_take_starmap_ok(${DEPTH_GUARD})`,
+    'except RecursionError:',
+    '    iter_mix_take_starmap1200 = 1',
+    '',
+    'iter_mix_starmap_accum1200 = 0',
+    'try:',
+    `    mix_starmap_accumulate_ok(${DEPTH_GUARD})`,
+    'except RecursionError:',
+    '    iter_mix_starmap_accum1200 = 1',
+    '',
     'after_eq = int(eq_chain(30) == eq_chain(30))',
     'after_gen = int(sum(gen_chain(30)) == 0)',
     'after_map = int(next(map_chain(30)) == 30)',
     'after_repr = int(len(repr(repr_chain(30))) == 93)',
     'after_key = int(len(sorted([30], key=nested_key)) == 1 and key_listsort_ok(30) and key_min_ok(30) and key_max_ok(30))',
     'after_cmp = int(cmp_sorted_ok(30) and cmp_listsort_ok(30))',
+    'after_iter = int(filterlike_for_ok(30) and filterlike_next_ok(30) and starmap_next_ok(30) and accumulate_next_ok(30))',
   ].join('\n');
 
   let run;
@@ -311,6 +453,23 @@ function main() {
     ['cmp_sorted1200', 1],
     ['cmp_listsort1200', 1],
     ['after_cmp', 1],
+    ['iter_filter_for900', 1],
+    ['iter_filter_next900', 1],
+    ['iter_starmap_for900', 1],
+    ['iter_starmap_next900', 1],
+    ['iter_accum_for900', 1],
+    ['iter_accum_next900', 1],
+    ['iter_mix_take_starmap900', 1],
+    ['iter_mix_starmap_accum900', 1],
+    ['iter_filter_for1200', 1],
+    ['iter_filter_next1200', 1],
+    ['iter_starmap_for1200', 1],
+    ['iter_starmap_next1200', 1],
+    ['iter_accum_for1200', 1],
+    ['iter_accum_next1200', 1],
+    ['iter_mix_take_starmap1200', 1],
+    ['iter_mix_starmap_accum1200', 1],
+    ['after_iter', 1],
   ];
   const labels = {
     eq900: `${DEPTH_OK} 层用户 __eq__ 链应成功（不 trap）`,
@@ -339,6 +498,23 @@ function main() {
     cmp_sorted1200: `${DEPTH_GUARD} 层 sorted 比较链应抛可捕获 RecursionError`,
     cmp_listsort1200: `${DEPTH_GUARD} 层 list.sort 比较链应抛可捕获 RecursionError`,
     after_cmp: 'RecursionError 之后实例仍应可用（30 层比较链）',
+    iter_filter_for900: `${DEPTH_OK} 层 takewhile/dropwhile/filterfalse 链 for 出口应成功（不 trap）`,
+    iter_filter_next900: `${DEPTH_OK} 层 takewhile/dropwhile/filterfalse 链 next 出口应成功（不 trap）`,
+    iter_starmap_for900: `${DEPTH_OK} 层嵌套 starmap 链 for 出口应成功（不 trap）`,
+    iter_starmap_next900: `${DEPTH_OK} 层嵌套 starmap 链 next 出口应成功（不 trap）`,
+    iter_accum_for900: `${DEPTH_OK} 层嵌套 accumulate 链 for 出口应成功（不 trap）`,
+    iter_accum_next900: `${DEPTH_OK} 层嵌套 accumulate 链 next 出口应成功（不 trap）`,
+    iter_mix_take_starmap900: `${DEPTH_OK} 层 takewhile(starmap(…)) 混链应成功（不 trap）`,
+    iter_mix_starmap_accum900: `${DEPTH_OK} 层 starmap(accumulate(…)) 混链应成功（不 trap）`,
+    iter_filter_for1200: `${DEPTH_GUARD} 层 filterlike for 链应抛可捕获 RecursionError`,
+    iter_filter_next1200: `${DEPTH_GUARD} 层 filterlike next 链应抛可捕获 RecursionError`,
+    iter_starmap_for1200: `${DEPTH_GUARD} 层 starmap for 链应抛可捕获 RecursionError`,
+    iter_starmap_next1200: `${DEPTH_GUARD} 层 starmap next 链应抛可捕获 RecursionError`,
+    iter_accum_for1200: `${DEPTH_GUARD} 层 accumulate for 链应抛可捕获 RecursionError`,
+    iter_accum_next1200: `${DEPTH_GUARD} 层 accumulate next 链应抛可捕获 RecursionError`,
+    iter_mix_take_starmap1200: `${DEPTH_GUARD} 层 takewhile(starmap(…)) 混链应抛可捕获 RecursionError`,
+    iter_mix_starmap_accum1200: `${DEPTH_GUARD} 层 starmap(accumulate(…)) 混链应抛可捕获 RecursionError`,
+    after_iter: 'RecursionError 之后实例仍应可用（30 层迭代器族链）',
   };
   const values = {};
   for (const [name, want] of expected) {
@@ -351,7 +527,7 @@ function main() {
   // 同一实例再来一次小脚本：确认 1200 层的 RecursionError 没把实例搞坏。
   const second = exec(
     state,
-    'post = int(eq_chain(10) == eq_chain(10) and len(sorted([10], key=nested_key)) == 1 and cmp_sorted_ok(10))'
+    'post = int(eq_chain(10) == eq_chain(10) and len(sorted([10], key=nested_key)) == 1 and cmp_sorted_ok(10) and filterlike_next_ok(10) and starmap_next_ok(10))'
   );
   if (second.rc !== PA_OK) fail(`RecursionError 之后第二次 pa_exec_string 失败 rc=${second.rc}: ${second.message}`);
   if (globalInt(state, 'post') !== 1) fail('RecursionError 之后第二次 pa_exec_string 结果不对');
@@ -359,7 +535,7 @@ function main() {
   // SAFETY: state 由 paL_newstate 交出、只销毁一次。
   wasm.pa_destroy(state);
   console.log(
-    `E9 PASS: wasm A-4 深链 ${DEPTH_OK} 层成功（compare／gen-for／map／repr／P5a key／P5b cmp 全部不 trap），` +
+    `E9 PASS: wasm A-4 深链 ${DEPTH_OK} 层成功（compare／gen-for／map／repr／P5a key／P5b cmp／iter-family 全部不 trap），` +
       `${DEPTH_GUARD} 层可捕获 RecursionError 且实例仍可用`
   );
 }

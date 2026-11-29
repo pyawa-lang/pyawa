@@ -11,3 +11,4 @@
   `list(it)` 原生消费；`accumulate(initial=)`；coroutine；`min/max extreme`；enumerate 急求值
 - **下一轮候选**：P5c `print`/`dict`；其它原生格式化消费者；coroutine
 - **工作流**：`/home/xcc/Coding/Pyawa/target/worktrees/p4b2`；`-j4`；禁全量 debug workspace
+- **已采用（round 319）**：wasm E9 扩展覆盖 P3/P3b 迭代器族链（FilterLike／`starmap`／`accumulate`／混链 900 层不 trap；1200 可捕获）。
