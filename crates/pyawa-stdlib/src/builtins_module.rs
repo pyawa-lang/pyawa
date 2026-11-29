@@ -2134,14 +2134,8 @@ fn format_native(
     }
     // **属性通道唯一入口**（`PLAN` §12.12 机检）：空 spec 也必须先问 `__format__`（宿主
     // `getattr_fn` 可能就是唯一实现）；只有"内建数值/int 快路"保留原位（等价测试在 stdlib）。
-    if let Ok(Some(method)) = instance.attribute_optional_of(value, "__format__") {
-        let spec_value = instance.new_str(&spec);
-        let outcome = pyawa_core::executor::call::call_value(instance, method, &[spec_value], &[]);
-        instance.release(spec_value);
-        instance.release(method);
-        if let Ok(result) = outcome {
-            return Ok(result);
-        }
+    if let Some(result) = pyawa_core::executor::format::call_format_dunder(instance, value, &spec)? {
+        return Ok(result);
     }
     if !spec.is_empty() {
         if let Some(number) = instance.int_of(value).and_then(|number| number.to_i64()) {
