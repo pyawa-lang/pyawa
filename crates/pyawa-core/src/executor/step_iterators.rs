@@ -30,6 +30,12 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     }
                                     push(instance, frame.get(), iterator)?;
                                     release(instance, iterator);
+                                    if iterator == iterable {
+                                        // `iter(迭代器) is 它自己`：`iter_value` 新增的那份由上面的
+                                        // release 归还；**pop 出来的旧引用**也要还（否则每次
+                                        // GET_ITER 泄漏迭代器及其 target）。
+                                        release(instance, iterable);
+                                    }
                                 }
                                 Err(ExecError::SuspendScriptCall { frame: child }) => {
                                     return Err(ExecError::SuspendScriptCall { frame: child });
@@ -51,6 +57,10 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                             }
                             push(instance, frame.get(), iterator)?;
                             release(instance, iterator);
+                            if iterator == iterable {
+                                // 同上：identity 迭代器的旧 pop 引用必须归还。
+                                release(instance, iterable);
+                            }
                         }
                         Err(error) => {
                             release(instance, iterable);
@@ -191,6 +201,23 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // 未接线** ✗ ⇒ 用户类（`__iter__`／`__next__`）与 `open()` 的文件对象在 `for` 里全进不去 ✓。
                     // `advance_iterator` 自己就带 `__next__` 协议分支 ✓（`OM-11` 属性通道 ✓，`next()` 同一条 ✓）
                     // ⇒ 这一格判断本来就是**多余**的 ✓；耗尽仍照下面那条 FOR_ITER 的跳转收尾 ✓。
+                    // **A-4 P3b2b-1b**：FilterLike 链里至少一层谓词是脚本 ⇒ 走迭代器推进挂起。
+                    if crate::executor::iter_advance::filterlike_has_script(instance, iterator, 0) {
+                        let target = instruction.jump_target().ok_or(ExecError::Unsupported {
+                            opcode: opcode_number,
+                            what: "BC-55：这条指令没有跳转目标",
+                        })?;
+                        match crate::executor::iter_advance::advance_filterlike_for_iter(
+                            instance, iterator, opcode_number,
+                        )? {
+                            Some(item) => frame.get().push(item)?,
+                            None => {
+                                push(instance, frame.get(), instance.singletons().null())?;
+                                decoder.set_position(target);
+                            }
+                        }
+                        return Ok(Step::Continue);
+                    }
                     match advance_iterator(instance, iterator, opcode_number)? {
                         Some(item) => frame.get().push(item)?,
                         None => {

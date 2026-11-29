@@ -606,7 +606,7 @@ os **1/1**；首跑暴露的 CRLF 问题已由 `ee2c809e` 的 universal-newlines
 | **E6** | 文档：`RELEASE.md` 增 Web 行与限制 | 文档与实现一致 |
 | **E7 ✓（2026-11-21 进 main）** | 库嵌入档：多实例隔离／宿主函数／stdout 经宿主 `fs_write` | `tests/wasm/e7_embedding.js` PASS（main `a8d6ad8a`） |
 | **E8 ✓（2026-11-21 进 main）** | 可移植子集：10 个纯计算/Rust 模块脚本，node 运行＋canonical raw JSON；`compare.py --subset-file` 做 Linux×WASM 同结果 | E8 子集 10/10 一致（CI `portability-compare`；main `a8d6ad8a`） |
-| **E9 ✓（round 304；P5a key 扩展 round 310）** | **A-4 深链在 wasm 上不吃宿主引擎调用栈**：六种 rich compare／用户迭代器＋`map`・`filter`／生成器作迭代器／`repr`・`str` 用户回调四类链 ＋ **P5a key 链**（`sorted`／`list.sort`／`min`／`max` 的 key 回调） | `tests/wasm/e9_a4_recursion.js`：wasm release 上 900 层成功（不 trap）、1200 层可捕获 `RecursionError` 且实例仍可用；CI wasm job 实跑 PASS |
+| **E9 ✓（round 304；P5a key 扩展 round 310；P5b 比较扩展 round 312）** | **A-4 深链在 wasm 上不吃宿主引擎调用栈**：六种 rich compare／用户迭代器＋`map`・`filter`／生成器作迭代器／`repr`・`str` 用户回调四类链 ＋ **P5a key 链**（`sorted`／`list.sort`／`min`／`max` 的 key 回调）＋ **P5b 比较链**（`sorted`／`list.sort` 的用户 `__lt__` 递归） | `tests/wasm/e9_a4_recursion.js`：wasm release 上 900 层成功（不 trap）、1200 层可捕获 `RecursionError` 且实例仍可用；CI wasm job 实跑 PASS |
 
 **不在本单**：`wasm32-wasi` 宿主、Web Worker 多线程、浏览器文件系统（OPFS）。
 
@@ -707,6 +707,13 @@ map／repr 四链保持不变。**仍不覆盖**：P5b（比较回调挂起）�
 与 P5c（print/dict）按 `docs/rounds/spikes/2026-11-29-p5-stateful-builtins.md` 延后。
 **余项**：`list.sort` 检测到用户改表后列表保持用户改动（参照恢复原表）；非总序比较器仍会撞
 Rust `sort_by` panic（改前既有，P5b 显式驱动解）。`coroutine`／`await` 的 SEND 仍原生递归。
+
+
+**round 312（E9-cmp 扩展）**：P5b（`sorted`／`list.sort` 的比较回调用显式排序驱动）进 main 后，
+E9 增加两条 **比较链** 的 wasm 验收：`sorted([N(n), N(n)])`／`list.sort()` 的 `N.__lt__` 里再递归
+`sorted([N(n-1), N(n-1)])`，各 **900 层成功、不 trap**；**1200 层**都抛可捕获 `RecursionError`
+（不是 `RangeError`/trap）且实例仍可用；既有 compare／gen-for／map／repr／P5a-key 断言保持不变。
+**仍不覆盖**：P5c（`print`／`dict`）／`min`・`max` 的 extreme 比较／P3b／P4b／coroutine。
 
 ### 12.23 Windows 原生 CLI：**已落地（2026-11-17，选项 A）**
 

@@ -143,6 +143,8 @@ pub struct Suspension {
     /// **A-4 P4b-2**：挂起的 A-1 `repr` worklist（元素用户 `__repr__` 的子帧返回后续跑）。
     /// 快照持有容器/pending 引用与 `repr_guard` 地址 ⇒ 进 `frame_traverse`、清帧归还。
     pub(crate) native_plan: Option<NativePlan>,
+    /// **A-4 P3b2b-1b**：`FOR_ITER` 的 FilterLike 嵌套谓词链（`ChainPlan`）。
+    pub(crate) chain_plan: Option<crate::builtin_objects::chain_plan::ChainPlan>,
 }
 
 /// **A-4 P2（round 299）**：字节码 `CALL` 的**一次性完成模式**（按帧）。
@@ -431,9 +433,12 @@ impl Frame {
         *self.namespace.borrow()
     }
 
-    /// **`f_generator`**（round 83）：设置本帧所属的生成器／协程（**接手一份新引用** ✓）。
-    pub fn set_generator(&self, generator: NonNull<Header>) -> Option<NonNull<Header>> {
-        core::mem::replace(&mut *self.generator.borrow_mut(), Some(generator))
+    /// **`f_generator`**（round 83）：设置本帧所属的生成器／协程（**借用**，不持有引用）。
+    ///
+    /// **round 315**：改成借用以**断开 generator↔frame 强引用环**；生成器对象持有帧，
+    /// `generator_clear` 在释放帧前把这里清 None（外部若还持有帧也不会留下悬垂）。
+    pub fn set_generator_borrowed(&self, generator: Option<NonNull<Header>>) -> Option<NonNull<Header>> {
+        core::mem::replace(&mut *self.generator.borrow_mut(), generator)
     }
 
     /// 本帧所属的生成器／协程（**借用**）。
@@ -787,6 +792,7 @@ impl Frame {
             capture_stop_iteration: false,
             pending_exception: None,
             native_plan: None,
+            chain_plan: None,
         });
     }
 
@@ -864,6 +870,7 @@ impl Frame {
                 capture_stop_iteration: false,
                 pending_exception: None,
                 native_plan: None,
+                chain_plan: None,
             });
         }
         slot.as_mut().expect("刚建好").native_plan = Some(plan);
@@ -885,6 +892,40 @@ impl Frame {
     }
 
     /// **A-4 P4b-2**：本帧是否允许 A-1 worklist 在元素脚本 dunder 处挂起。
+    pub(crate) fn set_chain_plan(&self, plan: crate::builtin_objects::chain_plan::ChainPlan) {
+        let mut slot = self.suspension.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(Suspension {
+                opcode: 0,
+                instruction_pointer: self.instruction_pointer.get(),
+                operand_slots: 0,
+                armed: false,
+                memo: Vec::new(),
+                cursor: 0,
+                capture_stop_iteration: false,
+                pending_exception: None,
+                native_plan: None,
+                chain_plan: None,
+            });
+        }
+        slot.as_mut().expect("刚建好").chain_plan = Some(plan);
+    }
+
+    pub(crate) fn take_chain_plan(
+        &self,
+    ) -> Option<crate::builtin_objects::chain_plan::ChainPlan> {
+        self.suspension
+            .borrow_mut()
+            .as_mut()
+            .and_then(|state| state.chain_plan.take())
+    }
+
+    pub(crate) fn clear_chain_plan(&self, instance: &Instance) {
+        if let Some(plan) = self.take_chain_plan() {
+            plan.release(instance);
+        }
+    }
+
     pub(crate) fn native_plan_armed(&self) -> bool {
         self.native_plan_armed.get()
     }
@@ -940,6 +981,9 @@ impl Frame {
             unsafe { instance.release_object(exception.as_ptr()) };
         }
         if let Some(plan) = state.native_plan {
+            plan.release(instance);
+        }
+        if let Some(plan) = state.chain_plan {
             plan.release(instance);
         }
     }
@@ -1082,9 +1126,6 @@ unsafe fn frame_traverse(ptr: *mut Header, visit: &mut dyn FnMut(*mut Header)) {
     if let Some(exception) = *frame.pending_raise.borrow() {
         visit(exception.as_ptr());
     }
-    if let Some(generator) = *frame.generator.borrow() {
-        visit(generator.as_ptr());
-    }
     if let Some(parent) = *frame.f_back.borrow() {
         visit(parent.as_ptr());
     }
@@ -1115,6 +1156,9 @@ unsafe fn frame_traverse(ptr: *mut Header, visit: &mut dyn FnMut(*mut Header)) {
             visit(exception.as_ptr());
         }
         if let Some(plan) = state.native_plan.as_ref() {
+            plan.for_each_ref(visit);
+        }
+        if let Some(plan) = state.chain_plan.as_ref() {
             plan.for_each_ref(visit);
         }
     }

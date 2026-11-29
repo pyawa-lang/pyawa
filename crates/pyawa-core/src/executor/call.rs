@@ -1299,13 +1299,10 @@ pub(crate) fn call_callable(
             Cell::new(false),
         ));
         let generator_header = generator.as_ptr().cast::<Header>();
-        // **`f_generator` 反向引用**（round 83）：帧持有生成器一份（`frame_traverse`／
-        // `frame_clear` 成对 ✓）；生成器持有帧那份已在上面 `incref` ✓ ⇒ 双向引用都走 GC ✓。
-        unsafe { instance.incref_object(generator_header.as_ptr()) };
-        if let Some(previous) = frame.get().set_generator(generator_header) {
-            // SAFETY: previous 这份由帧交出。
-            unsafe { instance.release_object(previous.as_ptr()) };
-        }
+        // **`f_generator` 反向引用**（round 83／round 315）：**借用**，不新增引用。
+        // 生成器→帧是强引用；帧→生成器若也强引用就成环，生成器被丢弃后帧/局部变量
+        // 要等 GC 才清（refcount 探针 +1）。`generator_clear` 会在释放帧前清这里。
+        frame.get().set_generator_borrowed(Some(generator_header));
         return Ok(generator.into_raw().cast::<Header>());
     }
 

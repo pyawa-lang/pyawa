@@ -610,6 +610,136 @@ fn advance_chain_worklist(
 }
 
 
+/// **A-4 P3b2b-1b**：FilterLike 链是否至少一层谓词是脚本（走 FOR_ITER 挂起）。
+pub(crate) fn filterlike_has_script(instance: &Instance, object: NonNull<Header>, depth: usize) -> bool {
+    if depth > instance.recursion_limit() {
+        return false;
+    }
+    let ty = instance.type_of(object);
+    for id in [HotId::Takewhile, HotId::Dropwhile, HotId::Filterfalse] {
+        if instance.hot_type_is(id, ty) {
+            // SAFETY: 类型刚确认。
+            let state = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+            let crate::builtin_objects::ItStateKind::FilterLike { inner, predicate, .. } = state.kind() else {
+                return false;
+            };
+            if instance.type_name(instance.type_of(predicate)) == "function" {
+                return true;
+            }
+            return filterlike_has_script(instance, inner, depth + 1);
+        }
+    }
+    false
+}
+
+/// **A-4 P3b2b-1b**：`FOR_ITER` 的 FilterLike 挂起推进。
+///
+/// 首次建 `ChainPlan`；重放时消费 `memo` 的谓词 bool；`NeedPredicate` 存 plan、arm 续点并
+/// 调 predicate 脚本（`SuspendScriptCall`）；`Item`/`Exhausted` 清 plan 并返回。
+pub(crate) fn advance_filterlike_for_iter(
+    instance: &Instance,
+    iterator: NonNull<Header>,
+    opcode: u8,
+) -> Result<Option<NonNull<Header>>, ExecError> {
+    let Some(caller) = instance.current_frame() else {
+        return Err(ExecError::Unsupported { opcode, what: "FOR_ITER ChainPlan 缺少当前帧" });
+    };
+    // SAFETY: caller 正在执行本 FOR_ITER。
+    let caller = unsafe { &*caller.as_ptr().cast::<crate::frame::Frame>() };
+    let ip = caller.instruction_pointer();
+    let resumed = caller.take_chain_plan();
+    let (mut plan, mut decision) = match resumed {
+        Some(plan) => {
+            let Some(value) = caller.suspension_memo_hit(instance) else {
+                caller.clear_chain_plan(instance);
+                caller.finish_suspension(instance);
+                return Err(ExecError::Unsupported { opcode, what: "FOR_ITER ChainPlan 缺谓词结果" });
+            };
+            let truthy = match instance.truthiness_of(value) {
+                Ok(v) => v,
+                Err(error) => {
+                    unsafe { instance.release_object(value.as_ptr()) };
+                    caller.finish_suspension(instance);
+                    return Err(error);
+                }
+            };
+            // SAFETY: value 由 memo 交出。
+            unsafe { instance.release_object(value.as_ptr()) };
+            (plan, Some(truthy))
+        }
+        None => (
+            crate::builtin_objects::chain_plan::ChainPlan::new(instance, iterator)?,
+            None,
+        ),
+    };
+    loop {
+        let step = match plan.step(instance, decision) {
+            Ok(step) => step,
+            Err(error) => {
+                plan.release(instance);
+                caller.clear_chain_plan(instance);
+                caller.finish_suspension(instance);
+                return Err(error);
+            }
+        };
+        match step {
+            crate::builtin_objects::chain_plan::ChainStep::NeedPredicate { level, item } => {
+                let predicate = plan.predicate(level);
+                if !caller.suspension_matches(opcode, ip) {
+                    caller.begin_suspension(opcode, ip, 0);
+                }
+                caller.set_chain_plan(plan);
+                caller.arm_suspension(true);
+                // SAFETY: predicate/item 存活；item 新增一份作为实参。
+                match crate::executor::call::call_callable(
+                    instance,
+                    predicate,
+                    None,
+                    vec![instance.retain(item)],
+                    Vec::new(),
+                    opcode,
+                ) {
+                    Err(ExecError::SuspendScriptCall { frame }) => {
+                        return Err(ExecError::SuspendScriptCall { frame });
+                    }
+                    Err(error) => {
+                        caller.clear_chain_plan(instance);
+                        caller.finish_suspension(instance);
+                        return Err(error);
+                    }
+                    Ok(value) => {
+                        let truthy = match instance.truthiness_of(value) {
+                            Ok(v) => v,
+                            Err(error) => {
+                                unsafe { instance.release_object(value.as_ptr()) };
+                                caller.clear_chain_plan(instance);
+                                caller.finish_suspension(instance);
+                                return Err(error);
+                            }
+                        };
+                        // SAFETY: value 归本函数。
+                        unsafe { instance.release_object(value.as_ptr()) };
+                        plan = caller.take_chain_plan().expect("刚存过");
+                        decision = Some(truthy);
+                    }
+                }
+            }
+            crate::builtin_objects::chain_plan::ChainStep::Item(item) => {
+                plan.release(instance);
+                caller.clear_chain_plan(instance);
+                caller.finish_suspension(instance);
+                return Ok(Some(item));
+            }
+            crate::builtin_objects::chain_plan::ChainStep::Exhausted => {
+                plan.release(instance);
+                caller.clear_chain_plan(instance);
+                caller.finish_suspension(instance);
+                return Ok(None);
+            }
+        }
+    }
+}
+
 /// **专用推进分支链**（round 145 提取）：只有"有专用分支"的迭代器类型才走这里 ✓
 /// （调用方先用 [`Instance::is_dedicated_iterator_type`] 一次哈希查过滤 ✓ —— 普通
 /// `list_iterator`／`range_iterator` 不再逐个比 20+ 内建名 ✗）。

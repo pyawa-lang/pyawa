@@ -98,6 +98,9 @@ impl ChainPlan {
     }
 
     fn push_child(&mut self, instance: &Instance, object: NonNull<Header>) -> Result<(), ExecError> {
+        if self.frames.len() >= instance.recursion_limit() {
+            return Err(crate::executor::native_recursion_error(instance));
+        }
         let frame = Self::frame_for(instance, object)?;
         self.frames.push(frame);
         Ok(())
@@ -262,6 +265,10 @@ impl ChainPlan {
         }
     }
 
+    pub(crate) fn predicate(&self, level: usize) -> NonNull<Header> {
+        self.frames[level].predicate
+    }
+
     pub(crate) fn for_each_ref(&self, visit: &mut dyn FnMut(*mut Header)) {
         for frame in &self.frames {
             visit(frame.iterator.as_ptr());
@@ -370,7 +377,7 @@ mod tests {
     fn gc_refs_and_missing_decision_error() {
         let instance = Instance::new();
         let mut p = plan(&instance, &[1, 2], &[0]);
-        let _ = p.step(&instance, None).unwrap();
+        p.step(&instance, None).unwrap();
         let mut visited = 0usize;
         p.for_each_ref(&mut |_| visited += 1);
         assert!(visited >= 3, "iterator/inner/predicate 都必须可遍历");
