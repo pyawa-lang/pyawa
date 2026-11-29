@@ -55,6 +55,9 @@ pub struct ResumePoint {
 pub(crate) enum NativePlan {
     /// A-4 P4b：A-1 `repr` worklist 的元素 dunder 续点。
     Repr(Vec<crate::builtin_objects::repr_worklist::ReprResume>),
+    /// A-4 P5b-2a：显式稳定归并的比较阶段（同型脚本 `__lt__` 挂起）。
+    #[allow(dead_code)] // P5b-2b 接 stdlib 后构造
+    Sort(crate::builtin_objects::key_store::SortState),
     /// A-4 P5a-2：`sorted`／`list.sort`／`min`／`max` 的 key 阶段（P5a-2b 接 driver）。
     #[allow(dead_code)] // P5a-2b 接线后使用
     Key(crate::builtin_objects::key_store::KeyPlan),
@@ -86,6 +89,7 @@ impl NativePlan {
                 }
             }
             Self::Key(store) => store.for_each_ref(visit),
+            Self::Sort(state) => state.for_each_ref(visit),
         }
     }
 
@@ -97,6 +101,7 @@ impl NativePlan {
                 }
             }
             Self::Key(store) => store.release(instance),
+            Self::Sort(state) => state.release(instance),
         }
     }
 }

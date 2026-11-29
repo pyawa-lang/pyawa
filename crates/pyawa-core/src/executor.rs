@@ -2963,6 +2963,13 @@ impl crate::frame::NativePlan {
     ) -> crate::frame::NativeStep {
         let states = match self {
             crate::frame::NativePlan::Repr(states) => states,
+            crate::frame::NativePlan::Sort(state) => {
+                state.release(instance);
+                return crate::frame::NativeStep::Error(ExecError::Unsupported {
+                    opcode: 0,
+                    what: "Sort 续跑由 P5b-2b 接 stdlib epilogue",
+                });
+            }
             crate::frame::NativePlan::Key(plan) => {
                 return match crate::builtin_objects::key_store::advance_key_plan(
                     instance, plan, Some(raw),
@@ -3064,8 +3071,9 @@ impl crate::frame::NativePlan {
                                 .expect("刚存过");
                             states = match plan {
                                 crate::frame::NativePlan::Repr(states) => states,
-                                crate::frame::NativePlan::Key(_) => {
-                                    unreachable!("repr path 不会拿到 KeyPlan")
+                                crate::frame::NativePlan::Key(_)
+                                | crate::frame::NativePlan::Sort(_) => {
+                                    unreachable!("repr path 不会拿到 Key/SortPlan")
                                 }
                             };
                         }

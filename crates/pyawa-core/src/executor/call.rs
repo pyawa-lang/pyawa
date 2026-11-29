@@ -288,7 +288,7 @@ impl Drop for CallCompletionGuard<'_> {
 /// - `__repr__`：类型（含用户基类）上自己的 `__repr__`，且是脚本函数；
 /// - `__str__`：自己的脚本 `__str__`；没有则回退到脚本 `__repr__`（`object.__str__` 的默认语义）。
 ///   **错误标签仍按请求的协议**（`str()` 的回退失败报 `__str__ returned non-string`，参照口径）。
-fn text_dunder(
+pub(crate) fn text_dunder(
     instance: &Instance,
     object: NonNull<Header>,
     protocol: &'static str,

@@ -591,7 +591,9 @@ pub(crate) fn container_repr(
                                 let plan = caller.take_native_plan().expect("刚存过");
                                 let states = match plan {
                                     crate::frame::NativePlan::Repr(states) => states,
-                                    crate::frame::NativePlan::Key(_) => unreachable!("repr path 不会拿到 KeyPlan"),
+                                    crate::frame::NativePlan::Key(_) | crate::frame::NativePlan::Sort(_) => {
+                                        unreachable!("repr path 不会拿到 Key/SortPlan")
+                                    }
                                 };
                                 let text = match repr_value_text(instance, value) {
                                     Ok(text) => text,

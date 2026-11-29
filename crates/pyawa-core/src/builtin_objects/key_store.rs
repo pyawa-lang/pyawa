@@ -653,3 +653,225 @@ fn advance_after_native(
         }
     }
 }
+
+/// **A-4 P5b-2a**：显式稳定归并的状态（每对只比较 **`right < left`**：true 取右、false 取左，
+/// 相等自然取左）。同型用户脚本 `__lt__` 时返回 [`SortStep::NeedChild`] 挂起；内建/非脚本
+/// 仍走 `Instance::order_of`。reflected／NotImplemented／子类优先级留 P5b-2b。
+#[allow(dead_code)] // P5b-2b 接 stdlib epilogue 后使用
+pub(crate) struct SortState {
+    keys: Vec<NonNull<Header>>,
+    indices: Vec<usize>,
+    buffer: Vec<usize>,
+    width: usize,
+    start: usize,
+    mid: usize,
+    end: usize,
+    left: usize,
+    right: usize,
+    out: usize,
+}
+
+#[allow(dead_code)] // P5b-2b 使用
+pub(crate) enum SortStep {
+    Done(Vec<usize>),
+    /// `right < left` 需要脚本 `__lt__`：调用方把 `state` 存进 `NativePlan::Sort`，跑子帧，
+    /// 返回 bool 后把 state 交回 `advance_sort`。
+    NeedChild {
+        state: Box<SortState>,
+        dunder: NonNull<Header>,
+        this: NonNull<Header>,
+        right_key: NonNull<Header>,
+        left_key: NonNull<Header>,
+    },
+}
+
+impl SortState {
+    #[allow(dead_code)] // P5b-2b 使用
+    pub(crate) fn new(keys: Vec<NonNull<Header>>) -> Self {
+        let n = keys.len();
+        Self {
+            keys,
+            indices: (0..n).collect(),
+            buffer: vec![0usize; n],
+            width: 1,
+            start: 0,
+            mid: 0,
+            end: 0,
+            left: 0,
+            right: 0,
+            out: 0,
+        }
+    }
+
+    pub(crate) fn for_each_ref(&self, visit: &mut dyn FnMut(*mut Header)) {
+        for key in &self.keys {
+            visit(key.as_ptr());
+        }
+    }
+
+    pub(crate) fn release(self, instance: &Instance) {
+        for key in self.keys {
+            // SAFETY: SortState 各持一份。
+            unsafe { instance.release_object(key.as_ptr()) };
+        }
+    }
+}
+
+/// 同型、实例方法、脚本 `__lt__`（reflected/NotImplemented 不在此处理，P5b-2b）。
+fn script_lt(instance: &Instance, right: NonNull<Header>, left: NonNull<Header>)
+    -> Option<(NonNull<Header>, NonNull<Header>)>
+{
+    if instance.type_of(right) != instance.type_of(left) {
+        return None;
+    }
+    let (function, this, _) = crate::executor::call::text_dunder(instance, right, "__lt__")?;
+    // staticmethod 的 this=None：调用形态与实例方法不同，留给 P5b-2b；这里只接实例方法。
+    Some((function, this?))
+}
+
+/// 推进一步；`last_decision` 是刚返回的 `right < left` bool（挂起恢复时用）。
+#[allow(dead_code)] // P5b-2b 使用
+pub(crate) fn advance_sort(
+    instance: &Instance,
+    mut state: SortState,
+    last_decision: Option<bool>,
+) -> Result<SortStep, crate::ExecError> {
+    let n = state.keys.len();
+    let mut take = last_decision;
+    loop {
+        if state.width >= n {
+            // 2a 的 Done 只交 permutation；keys 的引用在这里回账（2b 会把 keys 交给 epilogue）。
+            for key in state.keys.drain(..) {
+                // SAFETY: SortState 各持一份。
+                unsafe { instance.release_object(key.as_ptr()) };
+            }
+            return Ok(SortStep::Done(state.indices));
+        }
+        if state.start >= n {
+            state.width *= 2;
+            state.start = 0;
+            continue;
+        }
+        if state.mid == 0 && state.end == 0 {
+            state.mid = (state.start + state.width).min(n);
+            state.end = (state.start + 2 * state.width).min(n);
+            if state.mid >= state.end {
+                state.start = state.end;
+                state.mid = 0;
+                state.end = 0;
+                continue;
+            }
+            state.left = state.start;
+            state.right = state.mid;
+            state.out = state.start;
+        }
+        if state.left >= state.mid {
+            while state.right < state.end {
+                state.buffer[state.out] = state.indices[state.right];
+                state.out += 1;
+                state.right += 1;
+            }
+            state.indices[state.start..state.end]
+                .copy_from_slice(&state.buffer[state.start..state.end]);
+            state.start = state.end;
+            state.mid = 0;
+            state.end = 0;
+            take = None;
+            continue;
+        }
+        if state.right >= state.end {
+            while state.left < state.mid {
+                state.buffer[state.out] = state.indices[state.left];
+                state.out += 1;
+                state.left += 1;
+            }
+            state.indices[state.start..state.end]
+                .copy_from_slice(&state.buffer[state.start..state.end]);
+            state.start = state.end;
+            state.mid = 0;
+            state.end = 0;
+            take = None;
+            continue;
+        }
+        let decision = if let Some(decision) = take.take() {
+            decision
+        } else {
+            let right_key = state.keys[state.indices[state.right]];
+            let left_key = state.keys[state.indices[state.left]];
+            if let Some((dunder, this)) = script_lt(instance, right_key, left_key) {
+                return Ok(SortStep::NeedChild {
+                    state: Box::new(state),
+                    dunder,
+                    this,
+                    right_key,
+                    left_key,
+                });
+            }
+            match instance.order_of(right_key, left_key) {
+                Ok(Some(Ordering::Less)) => true,
+                Ok(Some(_)) => false,
+                Ok(None) => {
+                    state.release(instance);
+                    return Err(instance.raise_builtin_error(
+                        "TypeError",
+                        &format!(
+                            "'<' not supported between instances of '{}' and '{}'",
+                            instance.type_name(instance.type_of(right_key)),
+                            instance.type_name(instance.type_of(left_key))
+                        ),
+                    ));
+                }
+                Err(error) => {
+                    state.release(instance);
+                    return Err(error);
+                }
+            }
+        };
+        if decision {
+            state.buffer[state.out] = state.indices[state.right];
+            state.right += 1;
+        } else {
+            state.buffer[state.out] = state.indices[state.left];
+            state.left += 1;
+        }
+        state.out += 1;
+    }
+}
+
+
+#[cfg(test)]
+mod sort_state_tests {
+    use super::*;
+
+    fn ints(instance: &Instance, values: &[i64]) -> Vec<NonNull<Header>> {
+        values.iter().map(|value| instance.new_int(*value)).collect()
+    }
+
+    #[test]
+    fn stable_merge_keeps_equal_order() {
+        let instance = Instance::new();
+        let keys = ints(&instance, &[1, 1, 0, 1, 0]);
+        let mut state = Some(SortState::new(keys));
+        let indices = loop {
+            match advance_sort(&instance, state.take().expect("state"), None).expect("sort") {
+                SortStep::Done(indices) => break indices,
+                SortStep::NeedChild { .. } => panic!("int keys 不应要求脚本 __lt__"),
+            }
+        };
+        // 稳定：值 0 的原下标 2、4；值 1 的原下标 0、1、3。
+        assert_eq!(indices, vec![2, 4, 0, 1, 3]);
+    }
+
+    #[test]
+    fn empty_and_single_are_trivial() {
+        let instance = Instance::new();
+        for values in [vec![], vec![7]] {
+            let keys = ints(&instance, &values);
+            let state = SortState::new(keys);
+            match advance_sort(&instance, state, None).expect("sort") {
+                SortStep::Done(indices) => assert_eq!(indices, (0..values.len()).collect::<Vec<_>>()),
+                SortStep::NeedChild { .. } => panic!("不应要求子帧"),
+            }
+        }
+    }
+}
