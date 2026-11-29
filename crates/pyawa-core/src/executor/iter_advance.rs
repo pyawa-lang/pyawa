@@ -849,7 +849,7 @@ pub fn next_value(
 ///
 /// 嵌套内建迭代器（`map(map(...))`、`zip`、`islice` 等）靠本函数递归推进；超过
 /// `recursion_limit` ⇒ 可捕获 `RecursionError`（不再让原生栈溢出 abort）。
-fn advance_iterator_at(
+pub(crate) fn advance_iterator_at(
     instance: &Instance,
     iterator: NonNull<Header>,
     opcode: u8,
