@@ -388,8 +388,13 @@ pub(crate) unsafe fn generator_traverse(ptr: *mut Header, visit: &mut dyn FnMut(
 pub(crate) unsafe fn generator_clear(ptr: *mut Header, instance: &Instance) {
     // SAFETY: 调用方保证 ptr 指向本类型的存活对象。
     let object = unsafe { &*ptr.cast::<GeneratorObject>() };
+    let frame = object.frame();
+    // **round 315**：先断开帧→生成器的借用反引用，再释放帧；这样 generator↔frame
+    // 不再是强引用环（生成器丢弃时帧/局部变量立即回账）。
+    // SAFETY: frame 由生成器持有，存活。
+    unsafe { &*frame.as_ptr().cast::<crate::Frame>() }.set_generator_borrowed(None);
     // SAFETY: 该引用由本对象持有。
-    unsafe { instance.release_object(object.frame().as_ptr()) };
+    unsafe { instance.release_object(frame.as_ptr()) };
 }
 
 /// 生成器的 `repr`：`<generator object gen at 0x…>`（实测）。

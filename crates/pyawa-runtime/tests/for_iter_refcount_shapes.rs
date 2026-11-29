@@ -1,9 +1,8 @@
-//! **round 314**：`GET_ITER` 对 identity 迭代器的旧 pop 引用泄漏回归。
+//! **round 314／315**：迭代器 refcount 回归（GET_ITER identity ＋ 生成器构造/推进）。
 //!
-//! 改前：`iter([s])`／`map`／`enumerate` 等已在循环后多 +1（迭代器/其 target 未释放）；
-//! 根因是 GET_ITER 里 `iter_value(迭代器)` 返回同一指针并新增一份，而 pop 出来的旧引用
-//! 在 identity 时未归还。本测试只覆盖 **GET_ITER identity** 路径；生成器构造/推进的 2 份
-//! 泄漏另轮（round 315），不在此 PR。
+//! 314：`GET_ITER` identity 时旧 pop 引用未归还 ⇒ iter/map 等 +1；已修。
+//! 315：generator↔frame 强引用环使生成器丢弃后帧/局部变量要等 GC；改为帧→生成器
+//! **借用**、`generator_clear` 先断反引用再放帧 ⇒ 构造/next/for/close/throw 后 refcount 0。
 #![allow(unused_unsafe)]
 
 use std::process::Command;
@@ -94,21 +93,51 @@ r_set = probe(run_set)
 r_literal = probe(run_literal)
 r_break = probe(run_break)
 r_exception = probe(run_exception)
+
+def run_gen_construct(s):
+    it = (v for v in [s]); it = None
+
+def run_gen_next(s):
+    it = (v for v in [s]); next(it); it = None
+
+def run_gen_for(s):
+    for x in (v for v in [s]):
+        pass
+    x = None
+
+def run_gen_close(s):
+    it = (v for v in [s]); it.close(); it = None
+
+def run_gen_throw(s):
+    def g():
+        yield s
+    it = g(); next(it)
+    try:
+        it.throw(ValueError("x"))
+    except ValueError:
+        pass
+    it = None
+
+r_gen_construct = probe(run_gen_construct)
+r_gen_next = probe(run_gen_next)
+r_gen_for = probe(run_gen_for)
+r_gen_close = probe(run_gen_close)
+r_gen_throw = probe(run_gen_throw)
 "#;
 #[test]
-fn abi_for_iter_refcounts_are_zero() {
+fn abi_iterator_refcounts_are_zero() {
     std::thread::Builder::new().stack_size(64*1024*1024).spawn(||{
         let st=pyawa_runtime::paL_newstate(); assert!(!st.is_null());
         let rc=run(st,ABI_SCRIPT); assert_eq!(rc,0,"exec：{}",err(st));
-        for name in ["r_iter1","r_iter2","r_assigned","r_map","r_enum","r_tuple","r_dict","r_set","r_literal","r_break","r_exception"] {
+        for name in ["r_iter1","r_iter2","r_assigned","r_map","r_enum","r_tuple","r_dict","r_set","r_literal","r_break","r_exception","r_gen_construct","r_gen_next","r_gen_for","r_gen_close","r_gen_throw"] {
             assert_eq!(g(st,name),Some(0),"{name} 应为 0；exec：{}",err(st));
         }
         unsafe{pyawa_abi::pa_destroy(st)};
     }).expect("thread").join().expect("join");
 }
 #[test]
-fn cli_for_iter_refcounts_match_reference() {
-    let root=std::env::temp_dir().join(format!("pyawa-foriter-{}",std::process::id()));
+fn cli_iterator_refcounts_match_reference() {
+    let root=std::env::temp_dir().join(format!("pyawa-genref-{}",std::process::id()));
     let _=std::fs::remove_dir_all(&root); std::fs::create_dir_all(&root).expect("tmp");
     let path=root.join("probe.py"); std::fs::write(&path,CLI_SCRIPT).expect("write");
     let out=Command::new(env!("CARGO_BIN_EXE_pyawa")).arg(&path).current_dir(&root).env("PYAWA_NATIVE_DEPTH","2").output().expect("run");
@@ -199,6 +228,36 @@ r_set = probe(run_set)
 r_literal = probe(run_literal)
 r_break = probe(run_break)
 r_exception = probe(run_exception)
-print(r_iter1, r_iter2, r_assigned, r_map, r_enum, r_tuple, r_dict, r_set, r_literal, r_break, r_exception)
+
+def run_gen_construct(s):
+    it = (v for v in [s]); it = None
+
+def run_gen_next(s):
+    it = (v for v in [s]); next(it); it = None
+
+def run_gen_for(s):
+    for x in (v for v in [s]):
+        pass
+    x = None
+
+def run_gen_close(s):
+    it = (v for v in [s]); it.close(); it = None
+
+def run_gen_throw(s):
+    def g():
+        yield s
+    it = g(); next(it)
+    try:
+        it.throw(ValueError("x"))
+    except ValueError:
+        pass
+    it = None
+
+r_gen_construct = probe(run_gen_construct)
+r_gen_next = probe(run_gen_next)
+r_gen_for = probe(run_gen_for)
+r_gen_close = probe(run_gen_close)
+r_gen_throw = probe(run_gen_throw)
+print(r_iter1, r_iter2, r_assigned, r_map, r_enum, r_tuple, r_dict, r_set, r_literal, r_break, r_exception, r_gen_construct, r_gen_next, r_gen_for, r_gen_close, r_gen_throw)
 "#;
-const CLI_EXPECTED:&str="0 0 0 0 0 0 0 0 0 0 0\n";
+const CLI_EXPECTED:&str="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
