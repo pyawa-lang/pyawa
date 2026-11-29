@@ -201,6 +201,8 @@ pub enum CallCompletion {
 pub enum TextProtocol {
     Repr,
     Str,
+    Format,
+    Ascii,
 }
 
 impl TextProtocol {
@@ -208,6 +210,8 @@ impl TextProtocol {
         match self {
             Self::Repr => "__repr__",
             Self::Str => "__str__",
+            Self::Format => "__format__",
+            Self::Ascii => "__repr__",
         }
     }
 }

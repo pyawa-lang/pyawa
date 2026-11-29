@@ -3482,10 +3482,13 @@ fn execute_stack<'a>(
                         // SAFETY: 类型名由注册表持有。
                         let type_name = unsafe { raw_ty.as_ref() }.name();
                         let label = protocol.label();
-                        let error = instance.raise_builtin_error(
-                            "TypeError",
-                            &format!("{label} returned non-string (type {type_name})"),
-                        );
+                        let message = match protocol {
+                            crate::frame::TextProtocol::Format => {
+                                format!("__format__ must return a str, not {type_name}")
+                            }
+                            _ => format!("{label} returned non-string (type {type_name})"),
+                        };
+                        let error = instance.raise_builtin_error("TypeError", &message);
                         // SAFETY: `raw` 归本分支归还。
                         unsafe { instance.release_object(raw.as_ptr()) };
                         match error {
@@ -3501,6 +3504,15 @@ fn execute_stack<'a>(
                             }
                             other => return Err(other),
                         }
+                    }
+                    if matches!(protocol, crate::frame::TextProtocol::Ascii) {
+                        let text = instance.text_value(raw).unwrap_or_default();
+                        let escaped = crate::executor::protocol::escape_non_ascii(&text);
+                        // SAFETY: raw 归本分支。
+                        unsafe { instance.release_object(raw.as_ptr()) };
+                        let escaped = instance.new_str(&escaped);
+                        parent.frame.get().push(escaped)?;
+                        continue;
                     }
                     // 接管语义：`Frame::push` 接手这份新引用。
                     parent.frame.get().push(raw)?;
