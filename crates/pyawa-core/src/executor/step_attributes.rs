@@ -14,13 +14,12 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         .ok_or(ExecError::Unsupported {
                             opcode: opcode_number,
                             what: "co_names 下标越界",
-                        })?
-                        .to_owned();
+                        })?;
                     let method_flag = oparg & 1 != 0;
                     let object = frame.get().pop()?;
                     // **点号读也走 `__getattr__` 回退** ✓（第 712 轮 ✗ 修）：与 `getattr(obj, 名)` 同一条
                     // 协议 ✓（`attribute_lookup_with_getattr` 一处真相 ✓）。
-                    let found = attribute_lookup_with_getattr(instance, object, &name);
+                    let found = attribute_lookup_with_getattr(instance, object, name);
                     match found {
                         Ok(Attribute::Owned(value)) => {
                             // 槽位交出的就是新引用 ⇒ 直接压栈，不再 incref
@@ -72,8 +71,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         .ok_or(ExecError::Unsupported {
                             opcode: opcode_number,
                             what: "co_names 下标越界",
-                        })?
-                        .to_owned();
+                        })?;
                     // 弹之前先记深度 ✓（用来看"哪条语句留了东西"✗）。
                     let depth_before = frame.get().stack.borrow().len();
                     // **弹之前的整栈转储** ✓（第 302 轮；独立成块、不动上面那两行 ✓）：看"要弹的两项" ✓。
@@ -129,8 +127,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         .ok_or(ExecError::Unsupported {
                             opcode: opcode_number,
                             what: "co_names 下标越界",
-                        })?
-                        .to_owned();
+                        })?;
                     let object = frame.get().pop()?;
                     let outcome = instance_attribute_delete(instance, object, &name);
                     release(instance, object);
