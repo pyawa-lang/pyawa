@@ -31,6 +31,10 @@ fn is_exact_int(instance: &Instance, value: core::ptr::NonNull<crate::Header>) -
 }
 
 /// 懒建计划：只找 `LOAD_FAST x; LOAD_SMALL_INT/LOAD_CONST c; BINARY_OP add/sub; STORE_FAST x`。
+fn add_len_list_window_fits(len: usize, index: usize) -> bool {
+    index.checked_add(8).is_some_and(|end| end <= len)
+}
+
 pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     if code.quick_plan_ready() {
         return;
@@ -165,7 +169,10 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             .unwrap_or(false)
     };
     let after_for = |index: usize| index > 0 && instructions[index - 1].opcode == for_iter.unwrap_or(255);
-    for index in 0..instructions.len().saturating_sub(6) {
+    for index in 0..instructions.len().saturating_sub(7) {
+        if !add_len_list_window_fits(instructions.len(), index) {
+            continue;
+        }
         let body = &instructions[index..];
         // ADD_LEN_LIST：STORE_FAST; LOAD_FAST[_BORROW]; LOAD_GLOBAL len; LOAD_SMALL_INT 1;
         // BUILD_LIST 1; CALL 1; BINARY add; STORE_FAST
@@ -306,3 +313,21 @@ fn global_value(
 }
 
 
+
+
+
+#[cfg(test)]
+mod tests {
+    use super::add_len_list_window_fits;
+
+    /// **W4a-2 边界回归**：AddLenList 需要 8 条指令窗口；0..9 条短尾不得越界。
+    #[test]
+    fn add_len_list_short_tail_bounds() {
+        for len in 0..=9 {
+            for index in 0..=len {
+                let fits = add_len_list_window_fits(len, index);
+                assert_eq!(fits, index + 8 <= len, "len={len} index={index}");
+            }
+        }
+    }
+}
