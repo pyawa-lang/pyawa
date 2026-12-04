@@ -443,6 +443,89 @@ pub(crate) fn attr_write_hit(
     Some(())
 }
 
+/// **W5-3**：普通 `LOAD_NAME` 的命名空间位置缓存命中（仅精确 dict）。
+pub(crate) fn name_read_hit(
+    instance: &Instance,
+    frame: &Frame,
+    plan: &QuickPlan,
+    offset: usize,
+    name: &str,
+) -> Option<NonNull<Header>> {
+    let namespace = frame.namespace()?;
+    if !instance.hot_type_is(HotId::Dict, instance.type_of(namespace)) {
+        return None;
+    }
+    let dict = unsafe { &*namespace.as_ptr().cast::<crate::DictObject>() };
+    let ic = plan.attr_slots.get(offset).and_then(|slot| slot.get())?;
+    if ic.kind != 3 {
+        return None;
+    }
+    let (key, value) = dict.entry(ic.position)?;
+    (key.as_ptr() as usize == ic.key_address || instance.text_of(key) == Some(name)).then_some(value)
+}
+
+/// **W5-3**：普通 `STORE_NAME` 的已有键位置写；成功表示 value 已交出/归还。
+pub(crate) fn name_write_hit(
+    instance: &Instance,
+    frame: &Frame,
+    plan: &QuickPlan,
+    offset: usize,
+    name: &str,
+    value: NonNull<Header>,
+) -> bool {
+    let Some(namespace) = frame.namespace() else { return false; };
+    if !instance.hot_type_is(HotId::Dict, instance.type_of(namespace)) {
+        return false;
+    }
+    let dict = unsafe { &*namespace.as_ptr().cast::<crate::DictObject>() };
+    let Some(ic) = plan.attr_slots.get(offset).and_then(|slot| slot.get()) else {
+        return false;
+    };
+    if ic.kind != 4 {
+        return false;
+    }
+    let Some((key, _)) = dict.entry(ic.position) else { return false; };
+    if key.as_ptr() as usize != ic.key_address && instance.text_of(key) != Some(name) {
+        return false;
+    }
+    let replaced = dict.set_value_at(ic.position, value);
+    if let Some(old) = replaced {
+        // SAFETY: 旧值由 dict 交出。
+        unsafe { instance.release_object(old.as_ptr()) };
+    }
+    true
+}
+
+/// 记一条 `LOAD_NAME`（kind=3）/`STORE_NAME`（kind=4）位置缓存。
+pub(crate) fn remember_name(
+    instance: &Instance,
+    frame: &Frame,
+    plan: &QuickPlan,
+    offset: usize,
+    kind: u8,
+    name: &str,
+) {
+    let Some(namespace) = frame.namespace() else { return; };
+    if !instance.hot_type_is(HotId::Dict, instance.type_of(namespace)) {
+        return;
+    }
+    let dict = unsafe { &*namespace.as_ptr().cast::<crate::DictObject>() };
+    let Some(position) = instance.dict_position_by_name_public(namespace, name) else { return; };
+    let Some((key, _)) = dict.entry(position) else { return; };
+    if let Some(slot) = plan.attr_slots.get(offset) {
+        slot.set(Some(crate::code::AttrInline {
+            kind,
+            type_address: 0,
+            type_version: 0,
+            mapping_address: namespace.as_ptr() as usize,
+            keys_version: dict.version(),
+            position,
+            key_address: key.as_ptr() as usize,
+            value_address: 0,
+        }));
+    }
+}
+
 /// 尝试执行当前偏移的融合项；返回 `true` 表示已消费本组并推进 decoder。
 fn fast_attr_read(
     instance: &Instance,
