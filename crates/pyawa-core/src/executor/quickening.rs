@@ -44,11 +44,15 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
         return;
     }
     let words = code.code().len() / 2;
+    let mut decoded = vec![None; words];
     let mut entries = vec![None; words];
     let mut blocks = vec![None; words];
     let mut decoder = crate::decode::Decoder::new(code.code());
     let mut instructions = Vec::new();
     while let Ok(Some(instruction)) = decoder.next_instruction() {
+        if instruction.offset < words {
+            decoded[instruction.offset] = Some(instruction);
+        }
         instructions.push(instruction);
         if instructions.len() > 1_000_000 {
             return;
@@ -361,7 +365,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     let has_any = entries.iter().any(Option::is_some) || blocks.iter().any(Option::is_some);
     let attr_slots = (0..words).map(|_| core::cell::Cell::new(None)).collect();
     let global_slots = (0..code.name_count()).map(|_| core::cell::Cell::new(None)).collect();
-    code.install_quick_plan(QuickPlan { entries, has_blocks: blocks.iter().any(Option::is_some), blocks, attr_slots, global_slots, has_any, hits: core::cell::Cell::new(0) });
+    code.install_quick_plan(QuickPlan { decoded, entries, has_blocks: blocks.iter().any(Option::is_some), blocks, attr_slots, global_slots, has_any, hits: core::cell::Cell::new(0) });
 }
 
 /// **W4b-2c**：普通 `LOAD_ATTR` 的 CodeObject 级形状缓存**命中检查**（只读，不建缓存）。

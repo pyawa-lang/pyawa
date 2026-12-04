@@ -82,6 +82,8 @@ pub(crate) struct QuickBlock {
 }
 
 pub struct QuickPlan {
+    /// **W5-1**：按码元偏移预解码的指令（`co_code`/`dis` 不变；缺项回落 Decoder）。
+    pub(crate) decoded: Vec<Option<crate::decode::Instruction>>,
     pub(crate) entries: Vec<Option<QuickFused>>,
     pub(crate) blocks: Vec<Option<QuickBlock>>,
     pub(crate) has_blocks: bool,

@@ -2755,6 +2755,22 @@ enum FrameEvent<'a> {
     Yield(NonNull<Header>),
 }
 
+/// **W5-1**：取下一条指令。命中预解码表就跳过字节解码；缺项/异常回落 `Decoder`。
+#[inline]
+fn fetch_instruction(
+    decoded: Option<&[Option<Instruction>]>,
+    decoder: &mut Decoder,
+) -> Result<Option<Instruction>, DecodeError> {
+    if let Some(decoded) = decoded {
+        let position = decoder.position();
+        if let Some(instruction) = decoded.get(position).copied().flatten() {
+            decoder.set_position(instruction.offset + instruction.size);
+            return Ok(Some(instruction));
+        }
+    }
+    decoder.next_instruction()
+}
+
 fn run_frame<'a>(
     instance: &'a Instance,
     slot: &mut FrameSlot<'a>,
@@ -2768,12 +2784,18 @@ fn run_frame<'a>(
     let quick_plan = code.quick_plan_ptr();
     let quick_active = quick_plan.filter(|plan| unsafe { &**plan }.has_any);
     let quick_blocks = quick_plan.filter(|plan| unsafe { &**plan }.has_blocks);
+    // **W5-1**：计划里同时带一份按码元偏移预解码的指令表；`co_code`/`dis` 不变。
+    // SAFETY: 计划装好后不再变更（`decoded` 只读）。
+    let decoded_plan = quick_plan.map(|plan| unsafe { &(*plan).decoded });
     let slot_trace = slot_trace_enabled();
     // **每实例内存配额**（`OM-3` 扩，沙箱硬需求）：配额为 0（默认宿主）时只多读一次 `Cell`
     // （在循环外读一次本地量 ⇒ 每条指令只剩一个分支 ✓）；命中位由分配器置、这里**取走**并抛
     // 可捕获的 `MemoryError`（不 abort ✗）。处理块／`finally` 照常能跑 ✓。
     let memory_limit = instance.memory_limit();
-    while let Some(instruction) = slot.decoder.next_instruction()? {
+    loop {
+        let Some(instruction) = fetch_instruction(decoded_plan.map(|v| &**v), &mut slot.decoder)? else {
+            break;
+        };
         // **`throw`／`close` 的待抛异常**（恢复点上有就按本帧异常表派发 ✓；先前被本轮配额
         // 改动误删，此处恢复 ✓）。
         if let Some(exception) = slot.forced_raise.take() {
