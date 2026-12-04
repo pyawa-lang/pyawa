@@ -139,6 +139,21 @@ impl Instance {
     }
 }
 
+/// **W5-4**：`PYAWA_REF_TRACE*` 是否开启（每次 incref 都会读；缓存成一次原子读）。
+fn ref_trace_any_enabled() -> bool {
+    static ANY_ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ANY_ENABLED.get_or_init(|| {
+        std::env::var_os("PYAWA_REF_TRACE").is_some()
+            || std::env::var_os("PYAWA_REF_TRACE_CLASS").is_some()
+    })
+}
+
+/// **W5-4**：`PYAWA_WATCH_FRAME` 是否开启（缓存）。
+fn watch_frame_enabled() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::diag::flag_cached("PYAWA_WATCH_FRAME", &FLAG)
+}
+
 impl Instance {
     /// **引用事件跟踪**（round 90，诊断；`PYAWA_REF_TRACE=<类型名[,类型名]>`）：给该类型的对象
     /// 每次 incref／decref 打一行（**现场** = 当前 Python 站点）。`PYAWA_REF_TRACE_CLASS=<类名>`
@@ -147,11 +162,7 @@ impl Instance {
     pub(crate) fn ref_trace_matches(&self, ptr: *mut Header) -> bool {
         // **快路**（round 249 性能，A2-4）：两个跟踪开关都没开时，一次原子读直接返回 ✓
         //（本函数**每次 incref／release 都调**；先前要读两个 `OnceLock` 再判空 ✗）。
-        static ANY_ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !*ANY_ENABLED.get_or_init(|| {
-            std::env::var_os("PYAWA_REF_TRACE").is_some()
-                || std::env::var_os("PYAWA_REF_TRACE_CLASS").is_some()
-        }) {
+        if !ref_trace_any_enabled() {
             return false;
         }
         static TARGET: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
@@ -231,6 +242,19 @@ impl Instance {
     ///
     /// `ptr` 必须指向本实例中**存活**的对象。
     pub unsafe fn incref_object(&self, ptr: *mut Header) {
+        // **W5-4**：所有诊断关闭时走最短路径（常见）；此前每次 incref 都要过 5+ 处
+        // `OnceLock`/分支，profile 里 incref 占 ~7%。
+        if self.diag_bits.get() == 0
+            && self.watch.get() == 0
+            && !self.zombie_trace.get()
+            && !ref_trace_any_enabled()
+            && !watch_frame_enabled()
+            && !crate::diag::quarantine_mode()
+        {
+            // SAFETY: 调用方保证 ptr 有效。
+            unsafe { &*ptr }.incref();
+            return;
+        }
         // **诊断**（第 296 轮，只在 `PYAWA_QUARANTINE=1` 时花钱 ✓）：撞上隔离区里的对象时
         // 先把"它原来是什么类型、现在哪一帧在动它"报出来 ✓ —— 光一句"对已释放对象 incref" ✗
         // 查不动（第 295 轮就是靠这条栈才把 `P3-21` 定位到 `subscript_get` 的 ✓）。
