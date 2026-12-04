@@ -58,6 +58,16 @@ pub(crate) struct AttrInline {
 }
 
 #[derive(Clone, Copy)]
+pub(crate) struct GlobalInline {
+    pub(crate) globals_address: usize,
+    pub(crate) globals_version: u64,
+    pub(crate) mapping_address: usize,
+    pub(crate) keys_version: u64,
+    pub(crate) position: usize,
+    pub(crate) key_address: usize,
+}
+
+#[derive(Clone, Copy)]
 pub(crate) enum BlockBody {
     AddConst { local: u32, amount: i64 },
     AddLen { local: u32, global_index: u32 },
@@ -76,6 +86,7 @@ pub struct QuickPlan {
     pub(crate) blocks: Vec<Option<QuickBlock>>,
     pub(crate) has_blocks: bool,
     pub(crate) attr_slots: Vec<core::cell::Cell<Option<AttrInline>>>,
+    pub(crate) global_slots: Vec<core::cell::Cell<Option<GlobalInline>>>,
     pub(crate) has_any: bool,
     pub(crate) hits: core::cell::Cell<u64>,
 }
@@ -197,6 +208,11 @@ impl CodeObject {
     /// `BC-4`：第 `index` 个名字表项（`co_names`）；`LOAD_ATTR` 一族按它找属性名。
     pub fn name_at(&self, index: usize) -> Option<&str> {
         self.names.get(index).map(String::as_str)
+    }
+
+    /// `BC-4`：`co_names` 条数（W4b-2c 的 GlobalInline 槽按名字下标分配）。
+    pub fn name_count(&self) -> usize {
+        self.names.len()
     }
 
     /// `BC-4`／**BC-56**：第 `slot` 个局部槽的名字（参数绑定按名字匹配关键字实参）。

@@ -360,7 +360,74 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     }
     let has_any = entries.iter().any(Option::is_some) || blocks.iter().any(Option::is_some);
     let attr_slots = (0..words).map(|_| core::cell::Cell::new(None)).collect();
-    code.install_quick_plan(QuickPlan { entries, has_blocks: blocks.iter().any(Option::is_some), blocks, attr_slots, has_any, hits: core::cell::Cell::new(0) });
+    let global_slots = (0..code.name_count()).map(|_| core::cell::Cell::new(None)).collect();
+    code.install_quick_plan(QuickPlan { entries, has_blocks: blocks.iter().any(Option::is_some), blocks, attr_slots, global_slots, has_any, hits: core::cell::Cell::new(0) });
+}
+
+/// **W4b-2c**：普通 `LOAD_ATTR` 的 CodeObject 级形状缓存**命中检查**（只读，不建缓存）。
+pub(crate) fn attr_read_hit(
+    instance: &Instance,
+    plan: &QuickPlan,
+    offset: usize,
+    object: NonNull<Header>,
+    _name: &str,
+) -> Option<NonNull<Header>> {
+    let mapping = crate::executor::protocol::instance_attributes(instance, object)?;
+    let ty = instance.type_of(object);
+    let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+    let ic = plan.attr_slots.get(offset / 2).and_then(|slot| slot.get())?;
+    if ic.kind != 1
+        || ic.type_address != ty.as_ptr() as usize
+        || ic.type_version != instance.type_version()
+        || ic.mapping_address != mapping.as_ptr() as usize
+        || ic.keys_version != dict.version()
+    {
+        return None;
+    }
+    let (key, value) = dict.entry(ic.position)?;
+    (key.as_ptr() as usize == ic.key_address).then_some(value)
+}
+
+/// **W4b-2c**：普通 `STORE_ATTR` 的 CodeObject 级形状缓存**命中执行**。
+///
+/// 成功后 `value` 的引用已经交给 dict 或已归还；失败返回 `None`，`value` 仍归调用方。
+pub(crate) fn attr_write_hit(
+    instance: &Instance,
+    plan: &QuickPlan,
+    offset: usize,
+    object: NonNull<Header>,
+    value: NonNull<Header>,
+) -> Option<()> {
+    if instance.is_type_object(object) {
+        return None;
+    }
+    let ty = instance.type_of(object);
+    let mapping = crate::executor::protocol::instance_attributes(instance, object)?;
+    let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+    let ic = plan.attr_slots.get(offset / 2).and_then(|slot| slot.get())?;
+    if ic.kind != 2
+        || ic.type_address != ty.as_ptr() as usize
+        || ic.type_version != instance.type_version()
+        || ic.mapping_address != mapping.as_ptr() as usize
+        || ic.keys_version != dict.version()
+    {
+        return None;
+    }
+    let (key, current) = dict.entry(ic.position)?;
+    if key.as_ptr() as usize != ic.key_address {
+        return None;
+    }
+    if current == value {
+        // SAFETY: 调用方交来的新引用，这里没有写 dict。
+        unsafe { instance.release_object(value.as_ptr()) };
+        return Some(());
+    }
+    let replaced = dict.set_value_at(ic.position, value);
+    if let Some(old) = replaced {
+        // SAFETY: 旧值由 dict 交出。
+        unsafe { instance.release_object(old.as_ptr()) };
+    }
+    Some(())
 }
 
 /// 尝试执行当前偏移的融合项；返回 `true` 表示已消费本组并推进 decoder。
@@ -552,7 +619,7 @@ pub(crate) fn try_block(
             local_native = Some((local, current, amount));
         }
         BlockBody::AddLen { local, global_index } => {
-            let Some(len_fn) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            let Some(len_fn) = global_value(instance, frame, code, plan, global_index as usize) else { return Ok(false); };
             if unsafe { len_fn.as_ref() }.ty() != instance.hot_type(HotId::BuiltinFunctionOrMethod).expect("builtin") {
                 return Ok(false);
             }
@@ -567,7 +634,7 @@ pub(crate) fn try_block(
             local_native = Some((local, current, 1));
         }
         BlockBody::AddAttr { local, global_index, attr_index, attr_offset } => {
-            let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            let Some(object) = global_value(instance, frame, code, plan, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
             let Some(attr) = fast_attr_read(instance, code, plan, object, name, attr_offset) else { return Ok(false); };
             let Some(attr) = is_exact_int(instance, attr) else { return Ok(false); };
@@ -578,7 +645,7 @@ pub(crate) fn try_block(
             local_native = Some((local, current, attr));
         }
         BlockBody::StoreAttr { global_index, attr_index, attr_offset } => {
-            let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            let Some(object) = global_value(instance, frame, code, plan, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
             let _ = name;
             let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) else { return Ok(false); };
@@ -857,7 +924,7 @@ pub(crate) fn try_execute(
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
         Some(QuickFused::AddAttrLocal { store_slot, local, global_index, attr_index, attr_offset, next_offset }) => {
-            let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            let Some(object) = global_value(instance, frame, code, plan, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
             let Some(value) = fast_attr_read(instance, code, plan, object, name, attr_offset) else { return Ok(false); };
             let Some(value) = is_exact_int(instance, value) else { return Ok(false); };
@@ -871,7 +938,7 @@ pub(crate) fn try_execute(
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
         Some(QuickFused::StoreAttrConst { store_slot, amount, global_index, attr_index, attr_offset, next_offset }) => {
-            let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            let Some(object) = global_value(instance, frame, code, plan, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
             if let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) {
                 if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) {
@@ -907,7 +974,7 @@ pub(crate) fn try_execute(
             Ok(true)
         }
         Some(QuickFused::AddLenList { store_slot, local, global_index, next_offset }) => {
-            let Some(len_fn) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            let Some(len_fn) = global_value(instance, frame, code, plan, global_index as usize) else { return Ok(false); };
             if unsafe { len_fn.as_ref() }.ty() != instance.hot_type(HotId::BuiltinFunctionOrMethod).expect("builtin") {
                 return Ok(false);
             }
@@ -987,14 +1054,99 @@ fn global_value(
     instance: &Instance,
     frame: &Frame,
     code: &CodeObject,
+    plan: &QuickPlan,
     index: usize,
 ) -> Option<NonNull<Header>> {
     let name = code.name_at(index)?;
     let globals = frame.effective_globals()?;
+    // 只有**精确 dict** 才能安全按 DictObject 读位置；子类/自定义映射走旧路径。
+    if instance.hot_type_is(HotId::Dict, instance.type_of(globals)) {
+        let globals_dict = unsafe { &*globals.as_ptr().cast::<crate::DictObject>() };
+        if let Some(ic) = plan.global_slots.get(index).and_then(|slot| slot.get()) {
+            if ic.globals_address == globals.as_ptr() as usize
+                && ic.globals_version == globals_dict.version()
+            {
+                let mapping = if ic.mapping_address == globals.as_ptr() as usize {
+                    Some(globals)
+                } else {
+                    instance
+                        .builtins()
+                        .filter(|builtins| builtins.as_ptr() as usize == ic.mapping_address)
+                };
+                if let Some(mapping) = mapping {
+                    let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                    if dict.version() == ic.keys_version {
+                        if let Some((key, value)) = dict.entry(ic.position) {
+                            if key.as_ptr() as usize == ic.key_address {
+                                return Some(value);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(value) = instance.dict_get(globals, name) {
+            cache_global(instance, plan, index, globals, globals_dict, globals, name);
+            return Some(value);
+        }
+        if let Some(builtins) = instance.builtins() {
+            if instance.hot_type_is(HotId::Dict, instance.type_of(builtins)) {
+                if let Some(value) = instance.dict_get(builtins, name) {
+                    cache_global(instance, plan, index, globals, globals_dict, builtins, name);
+                    return Some(value);
+                }
+            }
+        }
+        return None;
+    }
     if let Some(value) = instance.dict_get(globals, name) {
         return Some(value);
     }
     instance.builtins().and_then(|builtins| instance.dict_get(builtins, name))
+}
+
+/// 记一次全局加载的 CodeObject 级位置缓存（`globals` 是当前全局 dict）。
+fn cache_global(
+    instance: &Instance,
+    plan: &QuickPlan,
+    index: usize,
+    globals: NonNull<Header>,
+    globals_dict: &crate::DictObject,
+    mapping: NonNull<Header>,
+    name: &str,
+) {
+    let Some(position) = instance.dict_position_by_name_public(mapping, name) else {
+        return;
+    };
+    let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+    let Some((key, _)) = dict.entry(position) else { return; };
+    if let Some(slot) = plan.global_slots.get(index) {
+        slot.set(Some(crate::code::GlobalInline {
+            globals_address: globals.as_ptr() as usize,
+            globals_version: globals_dict.version(),
+            mapping_address: mapping.as_ptr() as usize,
+            keys_version: dict.version(),
+            position,
+            key_address: key.as_ptr() as usize,
+        }));
+    }
+}
+
+/// **W4b-2c**：普通 `LOAD_GLOBAL` 的全局位置缓存入口（未命中返回 `None`）。
+pub(crate) fn global_load(
+    instance: &Instance,
+    frame: &Frame,
+    code: &CodeObject,
+    plan: &QuickPlan,
+    index: usize,
+) -> Option<NonNull<Header>> {
+    // **非精确 dict 的全局映射**可能定义 `__missing__`：这里提前返回 builtins 会绕过它
+    // ⇒ 直接交回 `step_names` 的原路径（那里先问 `__missing__` 再问 builtins）。
+    let globals = frame.effective_globals()?;
+    if !instance.hot_type_is(HotId::Dict, instance.type_of(globals)) {
+        return None;
+    }
+    global_value(instance, frame, code, plan, index)
 }
 
 
