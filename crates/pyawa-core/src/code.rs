@@ -60,6 +60,9 @@ pub(crate) struct AttrInline {
 #[derive(Clone, Copy)]
 pub(crate) enum BlockBody {
     AddConst { local: u32, amount: i64 },
+    AddLen { local: u32, global_index: u32 },
+    AddAttr { local: u32, global_index: u32, attr_index: u32, attr_offset: usize },
+    StoreAttr { global_index: u32, attr_index: u32, attr_offset: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -71,6 +74,7 @@ pub(crate) struct QuickBlock {
 pub struct QuickPlan {
     pub(crate) entries: Vec<Option<QuickFused>>,
     pub(crate) blocks: Vec<Option<QuickBlock>>,
+    pub(crate) has_blocks: bool,
     pub(crate) attr_slots: Vec<core::cell::Cell<Option<AttrInline>>>,
     pub(crate) has_any: bool,
     pub(crate) hits: core::cell::Cell<u64>,

@@ -269,8 +269,9 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             }
             let Some(end) = end else { continue; };
             let body = &instructions[index + 1..end];
-            // STORE_FAST_LOAD_FAST + const + BINARY add + STORE_FAST
-            let (store_slot, local, next) = if body.len() >= 4
+            // 复用单指令 plan 的四种 body 形状，构造 FOR_ITER 块。
+            let mut built: Option<(u32, BlockBody)> = None;
+            if body.len() >= 4
                 && Some(body[0].opcode) == store_load
                 && Some(body[2].opcode) == binary
                 && is_add(body[2].oparg)
@@ -278,7 +279,12 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 && body[3].oparg == (body[0].oparg & 0x0F)
                 && (body[0].oparg >> 4) != (body[0].oparg & 0x0F)
             {
-                (body[0].oparg >> 4, body[0].oparg & 0x0F, (body[1], body[2], body[3]))
+                if let Some(amount) = const_amount(instance, code, &body[1], load_small, load_const) {
+                    built = Some((body[0].oparg >> 4, BlockBody::AddConst {
+                        local: body[0].oparg & 0x0F,
+                        amount,
+                    }));
+                }
             } else if body.len() >= 5
                 && Some(body[0].opcode) == store_fast
                 && (Some(body[1].opcode) == load_fast || Some(body[1].opcode) == load_borrow)
@@ -288,20 +294,67 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 && body[4].oparg == body[1].oparg
                 && body[0].oparg != body[1].oparg
             {
-                (body[0].oparg, body[1].oparg, (body[2], body[3], body[4]))
-            } else {
-                continue;
-            };
-            let Some(amount) = const_amount(instance, code, &next.0, load_small, load_const) else { continue; };
-            blocks[for_offset / 2] = Some(QuickBlock {
-                store_slot,
-                body: BlockBody::AddConst { local, amount },
-            });
+                if let Some(amount) = const_amount(instance, code, &body[2], load_small, load_const) {
+                    built = Some((body[0].oparg, BlockBody::AddConst { local: body[1].oparg, amount }));
+                }
+                if let Some(body6) = body.get(0..6) {
+                    if Some(body6[2].opcode) == load_global
+                        && Some(body6[3].opcode) == load_attr
+                        && Some(body6[4].opcode) == binary
+                        && is_add(body6[4].oparg)
+                        && Some(body6[5].opcode) == store_fast
+                        && body6[5].oparg == body6[1].oparg
+                    {
+                        built = Some((body6[0].oparg, BlockBody::AddAttr {
+                            local: body6[1].oparg,
+                            global_index: body6[2].oparg >> 1,
+                            attr_index: body6[3].oparg >> 1,
+                            attr_offset: body6[3].offset,
+                        }));
+                    }
+                }
+            }
+            if built.is_none() && body.len() >= 8
+                && Some(body[0].opcode) == store_fast
+                && (Some(body[1].opcode) == load_fast || Some(body[1].opcode) == load_borrow)
+                && Some(body[2].opcode) == load_global
+                && Some(body[3].opcode) == load_small
+                && Some(body[4].opcode) == build_list
+                && Some(body[5].opcode) == call
+                && Some(body[6].opcode) == binary
+                && is_add(body[6].oparg)
+                && Some(body[7].opcode) == store_fast
+                && body[0].oparg != body[1].oparg
+                && body[1].oparg == body[7].oparg
+                && body[3].oparg == 1
+                && body[4].oparg == 1
+                && body[5].oparg == 1
+            {
+                built = Some((body[0].oparg, BlockBody::AddLen {
+                    local: body[1].oparg,
+                    global_index: body[2].oparg >> 1,
+                }));
+            }
+            if built.is_none() && body.len() >= 4
+                && Some(body[0].opcode) == store_fast
+                && Some(body[1].opcode) == load_small
+                && Some(body[2].opcode) == load_global
+                && Some(body[3].opcode) == store_attr
+            {
+                built = Some((body[0].oparg, BlockBody::StoreAttr {
+                    global_index: body[2].oparg >> 1,
+                    attr_index: body[3].oparg,
+                    attr_offset: body[3].offset,
+                }));
+            }
+            if let Some((store_slot, body)) = built {
+                blocks[for_offset / 2] = Some(QuickBlock { store_slot, body });
+            }
         }
     }
     let has_any = entries.iter().any(Option::is_some) || blocks.iter().any(Option::is_some);
     let attr_slots = (0..words).map(|_| core::cell::Cell::new(None)).collect();
-    code.install_quick_plan(QuickPlan { entries, blocks, attr_slots, has_any, hits: core::cell::Cell::new(0) });
+    code.install_quick_plan(QuickPlan { entries, has_blocks: blocks.iter().any(Option::is_some), blocks, attr_slots, has_any, hits: core::cell::Cell::new(0) });
 }
 
 /// 尝试执行当前偏移的融合项；返回 `true` 表示已消费本组并推进 decoder。
@@ -454,17 +507,17 @@ fn fast_attr_write(
 pub(crate) fn try_block(
     instance: &Instance,
     frame: &Frame,
-    _code: &CodeObject,
+    code: &CodeObject,
     plan: &QuickPlan,
     offset: usize,
     decoder: &mut crate::decode::Decoder,
 ) -> Result<bool, ExecError> {
-    if frame.trace_active() || frame.has_suspension() || instance.memory_limit() != 0 {
-        return Ok(false);
-    }
     let Some(block) = plan.blocks.get(offset / 2).and_then(|block| block.as_ref()) else {
         return Ok(false);
     };
+    if frame.trace_active() || frame.has_suspension() || instance.memory_limit() != 0 {
+        return Ok(false);
+    }
     let iterator = frame.peek_fast();
     let ty = instance.type_of(iterator);
     if !instance.hot_type_is(HotId::RangeIterator, ty)
@@ -481,15 +534,69 @@ pub(crate) fn try_block(
             return Ok(false);
         }
     }
-    let BlockBody::AddConst { local, amount } = block.body;
-    let Some(current) = frame.local_plain(local as usize) else { return Ok(false); };
-    let Some(current) = is_exact_int(instance, current) else { return Ok(false); };
-    let Some(value) = current.checked_add(amount) else { return Ok(false); };
-    // 先验证后推进：失败时迭代器/局部/栈均未变。
+    let mut local_result: Option<(u32, i64)> = None;
+    let mut same_attr = false;
+    match block.body {
+        BlockBody::AddConst { local, amount } => {
+            let Some(current) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(current) = is_exact_int(instance, current) else { return Ok(false); };
+            let Some(value) = current.checked_add(amount) else { return Ok(false); };
+            local_result = Some((local, value));
+        }
+        BlockBody::AddLen { local, global_index } => {
+            let Some(len_fn) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            if unsafe { len_fn.as_ref() }.ty() != instance.hot_type(HotId::BuiltinFunctionOrMethod).expect("builtin") {
+                return Ok(false);
+            }
+            // SAFETY: 类型刚确认。
+            if unsafe { &*len_fn.as_ptr().cast::<crate::BuiltinFunctionObject>() }.name() != "len" {
+                return Ok(false);
+            }
+            let Some(current) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(current) = is_exact_int(instance, current) else { return Ok(false); };
+            let Some(value) = current.checked_add(1) else { return Ok(false); };
+            local_result = Some((local, value));
+        }
+        BlockBody::AddAttr { local, global_index, attr_index, attr_offset } => {
+            let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
+            let Some(attr) = fast_attr_read(instance, code, plan, object, name, attr_offset) else { return Ok(false); };
+            let Some(attr) = is_exact_int(instance, attr) else { return Ok(false); };
+            let Some(current) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(current) = is_exact_int(instance, current) else { return Ok(false); };
+            let Some(value) = current.checked_add(attr) else { return Ok(false); };
+            local_result = Some((local, value));
+        }
+        BlockBody::StoreAttr { global_index, attr_index, attr_offset } => {
+            let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
+            let _ = name;
+            let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) else { return Ok(false); };
+            if ic.kind != 2 {
+                return Ok(false);
+            }
+            let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) else { return Ok(false); };
+            if ic.type_address != instance.type_of(object).as_ptr() as usize
+                || ic.type_version != instance.type_version()
+                || ic.mapping_address != mapping.as_ptr() as usize
+            {
+                return Ok(false);
+            }
+            let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+            if dict.version() != ic.keys_version {
+                return Ok(false);
+            }
+            let Some((key, current)) = dict.entry(ic.position) else { return Ok(false); };
+            if key.as_ptr() as usize != ic.key_address || current.as_ptr() as usize != ic.value_address {
+                return Ok(false);
+            }
+            same_attr = true;
+        }
+    }
+    // 所有判断都已完成：从这里开始推进迭代器。
     let Some(item) = crate::executor::iter_advance::advance_islice(instance, iterator, 0, 0)? else {
         return Ok(false);
     };
-    let result = instance.new_int(value);
     match frame.set_local(block.store_slot as usize, Some(item)) {
         Ok(previous) => {
             if let Some(previous) = previous {
@@ -498,10 +605,16 @@ pub(crate) fn try_block(
         }
         Err(error) => {
             unsafe { instance.release_object(item.as_ptr()) };
-            unsafe { instance.release_object(result.as_ptr()) };
             return Err(ExecError::Frame(error));
         }
     }
+    if same_attr {
+        plan.hits.set(plan.hits.get() + 1);
+        decoder.set_position(offset);
+        return Ok(true);
+    }
+    let Some((local, value)) = local_result else { return Ok(false); };
+    let result = instance.new_int(value);
     match frame.set_local(local as usize, Some(result)) {
         Ok(previous) => {
             if let Some(previous) = previous {
