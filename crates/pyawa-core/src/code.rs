@@ -93,6 +93,14 @@ pub struct QuickPlan {
     pub(crate) hits: core::cell::Cell<u64>,
 }
 
+/// **W5-8**：每个 code object 只算一次的 localsplus 布局（帧共享，不再逐帧 clone）。
+/// **W5-8**：code object 的不可变 localsplus 布局（帧共享）。
+#[doc(hidden)]
+pub struct CodeLayout {
+    pub(crate) kinds: Vec<SlotKind>,
+    pub(crate) slot_to_cell: Vec<Option<usize>>,
+}
+
 py_object! {
     /// `BC-42`：帧持有它；`BC-4` 的 Python 层可见属性随后补齐。
     pub struct CodeObject {
@@ -142,6 +150,10 @@ py_object! {
         positions: Vec<(Option<u32>, Option<u32>, Option<u32>, Option<u32>)>,
         /// **W4a-1**：lazy 私有执行计划（不改变 `co_code`/`dis`）。
         quickening: RefCell<Option<QuickPlan>>,
+        {
+            /// **W5-8**：localsplus 布局，只算一次、帧共享。
+            layout: core::cell::OnceCell<CodeLayout>,
+        }
     }
 }
 
@@ -261,6 +273,15 @@ impl CodeObject {
 
     pub fn ncellvars(&self) -> usize {
         self.cellvars.len()
+    }
+
+    /// **W5-8**：布局缓存指针（首次调用时计算；帧持有 code 引用 ⇒ 地址稳定）。
+    pub(crate) fn layout_ptr(&self) -> NonNull<CodeLayout> {
+        let layout = self.layout.get_or_init(|| CodeLayout {
+            kinds: self.localsplus_kinds(),
+            slot_to_cell: self.slot_to_cell_index(),
+        });
+        NonNull::from(layout)
     }
 
     /// `BC-45`：free 槽数。

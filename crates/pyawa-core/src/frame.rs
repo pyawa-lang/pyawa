@@ -258,10 +258,8 @@ py_object! {
         /// （`cellvars` 在前、`freevars` 在后），由 `slot_to_cell` 把**槽号**翻过来。
         /// 也就是说：`locals` 按槽号、`cells` 按 cell 序号 —— 两套编号的桥就是这个映射。
         cells: RefCell<Vec<Option<NonNull<Header>>>>,
-        /// 每个**槽号**的种类（来自 code object 的 localsplus 布局）。
-        kinds: Vec<SlotKind>,
-        /// 槽号 → `cells` 下标；非 cell／free 槽是 `None`。
-        slot_to_cell: Vec<Option<usize>>,
+        /// **W5-8**：共享的 localsplus 布局（由 code object 持有，帧持 code 引用）。
+        layout: core::ptr::NonNull<crate::code::CodeLayout>,
         /// **BC-42**：指令指针，单位是**码元**（`BC-33`：每码元 2 字节）。
         instruction_pointer: Cell<usize>,
         /// **BC-42**：异常表游标（字节偏移，`BC-54`）。
@@ -409,7 +407,7 @@ impl Frame {
         // **localsplus 全表**（round 83）：除了 `co_varnames` 还要收 **cell/free 槽** ✓
         // —— 参照的 `f_locals` 快照含闭包槽（`test_frame.test_closure_with_inline_comprehension`
         // 的 `KeyError: 'k'` 就是漏了 cellvar ✓）。
-        for slot in 0..self.kinds.len() {
+        for slot in 0..self.kinds().len() {
             if let Ok(Some(value)) = self.local(slot) {
                 let name = crate::executor::format::localsplus_name(code, slot);
                 instance.dict_set(dict, &name, value);
@@ -444,8 +442,7 @@ impl Frame {
             globals: RefCell::new(None),
             stack: RefCell::new(Vec::with_capacity(info.stacksize())),
             cells: RefCell::new(vec![None; info.ncellvars() + info.nfreevars()]),
-            kinds: info.localsplus_kinds(),
-            slot_to_cell: info.slot_to_cell_index(),
+            layout: info.layout_ptr(),
             instruction_pointer: Cell::new(0),
             exception_cursor: Cell::new(0),
             pending_raise: RefCell::new(None),
@@ -646,7 +643,7 @@ impl Frame {
     /// **W3c**：无 cell/free 槽时直读 locals（热路径）。
     #[inline]
     pub(crate) fn has_cells(&self) -> bool {
-        !self.slot_to_cell.is_empty()
+        !self.slot_map().is_empty()
     }
 
     #[inline]
@@ -668,14 +665,14 @@ impl Frame {
             .copied()
             .ok_or_else(|| {
                 eprintln!("[插桩-local] 槽 {slot} 越界：locals={} kinds={:?} map={:?} ip={}",
-                    locals.len(), self.kinds, self.slot_to_cell, self.instruction_pointer.get());
+                    locals.len(), self.kinds(), self.slot_map(), self.instruction_pointer.get());
                 FrameError::SlotOutOfRange { slot, count: locals.len(), site: "local" }
             })
     }
 
     /// 槽号 → `cells` 下标（非 cell／free 槽给 `None`）。
     fn cell_index(&self, slot: usize) -> Option<usize> {
-        self.slot_to_cell.get(slot).copied().flatten()
+        self.slot_map().get(slot).copied().flatten()
     }
 
     fn cell_at(&self, index: usize) -> Result<Option<NonNull<Header>>, FrameError> {
@@ -685,7 +682,7 @@ impl Frame {
             None => {
                 eprintln!(
                     "[插桩-cell_at] cell 序号 {index} 越界：cells={} kinds={:?} map={:?} ip={}",
-                    cells.len(), self.kinds, self.slot_to_cell, self.instruction_pointer.get()
+                    cells.len(), self.kinds(), self.slot_map(), self.instruction_pointer.get()
                 );
                 Err(FrameError::SlotOutOfRange { slot: index, count: cells.len(), site: "cell_at" })
             }
@@ -725,8 +722,18 @@ impl Frame {
     }
 
     /// 这个槽是不是 cell／free（`MAKE_CELL` 与调试用）。
+    fn kinds(&self) -> &[SlotKind] {
+        // SAFETY: 帧持有 code 的引用，布局在 code 存活期间不变。
+        unsafe { &self.layout.as_ref().kinds }
+    }
+
+    fn slot_map(&self) -> &[Option<usize>] {
+        // SAFETY: 同上。
+        unsafe { &self.layout.as_ref().slot_to_cell }
+    }
+
     pub fn slot_kind(&self, slot: usize) -> SlotKind {
-        self.kinds.get(slot).copied().unwrap_or(SlotKind::Local)
+        self.kinds().get(slot).copied().unwrap_or(SlotKind::Local)
     }
 
     /// 写局部槽：`value` 是**新引用**；返回被顶下来的旧引用，**调用方负责释放**。
@@ -756,7 +763,7 @@ impl Frame {
             Some(slot) => Ok(core::mem::replace(slot, value)),
             None => {
                 eprintln!("[插桩-set_local] 槽 {slot} 越界：locals={count} kinds={:?} map={:?}",
-                    self.kinds, self.slot_to_cell);
+                    self.kinds(), self.slot_map());
                 Err(FrameError::SlotOutOfRange { slot, count, site: "set_local" })
             }
         }
@@ -773,7 +780,7 @@ impl Frame {
             Some(slot) => Ok(core::mem::replace(slot, value)),
             None => {
                 eprintln!("[插桩-set_cell_at] cell 序号 {index} 越界：cells={count} kinds={:?} map={:?}",
-                    self.kinds, self.slot_to_cell);
+                    self.kinds(), self.slot_map());
                 Err(FrameError::SlotOutOfRange { slot: index, count, site: "set_cell_at" })
             }
         }
@@ -783,7 +790,7 @@ impl Frame {
     /// 第 i 个自由槽 ← 闭包元组第 i 项（**cell 对象**）。调用方负责为每一项新增引用。
     pub fn install_closure(&self, closure: &[NonNull<Header>]) -> usize {
         let mut installed = 0;
-        for (index, kind) in self.kinds.iter().enumerate() {
+        for (index, kind) in self.kinds().iter().enumerate() {
             if *kind != SlotKind::Free {
                 continue;
             }
