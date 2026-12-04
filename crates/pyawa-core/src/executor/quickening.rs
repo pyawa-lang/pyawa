@@ -2,7 +2,7 @@
 //!
 //! `co_code`/`dis` 不变；计划只在**执行器**内使用，守卫失败从首条原指令回落。
 
-use crate::code::{CodeObject, QuickFused, QuickPlan};
+use crate::code::{BlockBody, CodeObject, QuickBlock, QuickFused, QuickPlan};
 use crate::instance::Instance;
 use crate::{ExecError, Frame, Header, HotId};
 use core::ptr::NonNull;
@@ -31,16 +31,7 @@ fn is_exact_int(instance: &Instance, value: core::ptr::NonNull<crate::Header>) -
 }
 
 /// 懒建计划：只找 `LOAD_FAST x; LOAD_SMALL_INT/LOAD_CONST c; BINARY_OP add/sub; STORE_FAST x`。
-fn loop_var_read(instructions: &[crate::decode::Instruction], slot: u32) -> bool {
-    let load_fast = crate::opcode::opcode("LOAD_FAST").map(|op| op as u8);
-    let load_borrow = crate::opcode::opcode("LOAD_FAST_BORROW").map(|op| op as u8);
-    let store_load = crate::opcode::opcode("STORE_FAST_LOAD_FAST").map(|op| op as u8);
-    instructions.iter().any(|ins| {
-        (Some(ins.opcode) == load_fast && ins.oparg == slot)
-            || (Some(ins.opcode) == load_borrow && ins.oparg == slot)
-            || (Some(ins.opcode) == store_load && (ins.oparg & 0x0F) == slot)
-    })
-}
+
 
 fn add_len_list_window_fits(len: usize, index: usize) -> bool {
     index.checked_add(8).is_some_and(|end| end <= len)
@@ -52,6 +43,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     }
     let words = code.code().len() / 2;
     let mut entries = vec![None; words];
+    let mut blocks = vec![None; words];
     let mut decoder = crate::decode::Decoder::new(code.code());
     let mut instructions = Vec::new();
     while let Ok(Some(instruction)) = decoder.next_instruction() {
@@ -101,7 +93,6 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             store_slot: a.oparg,
             local: l.oparg,
             amount,
-            keep_loop: loop_var_read(&instructions, a.oparg),
             next_offset: d.offset + d.size,
         });
     }
@@ -129,7 +120,6 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                                     store_slot,
                                     local,
                                     amount,
-                                    keep_loop: loop_var_read(&instructions, store_slot),
                                     next_offset: d.offset + d.size,
                                 });
                             }
@@ -206,7 +196,6 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 global_index: body[2].oparg >> 1,
                 attr_index: body[3].oparg >> 1,
                 attr_offset: body[3].offset,
-                keep_loop: loop_var_read(&instructions, body[0].oparg),
                 next_offset: body[5].offset + body[5].size,
             });
         }
@@ -222,7 +211,6 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                     global_index: body4[2].oparg >> 1,
                     attr_index: body4[3].oparg,
                     attr_offset: body4[3].offset,
-                    keep_loop: loop_var_read(&instructions, body4[0].oparg),
                     next_offset: body4[3].offset + body4[3].size,
                 });
             }
@@ -255,14 +243,65 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 store_slot: body[0].oparg,
                 local: body[1].oparg,
                 global_index: body[2].oparg >> 1,
-                keep_loop: loop_var_read(&instructions, body[0].oparg),
                 next_offset: body[7].offset + body[7].size,
             });
         }
     }
-    let has_any = entries.iter().any(Option::is_some);
+    // **W4b-3**：FOR_ITER 入口的块融合（仅 AddConst body，直线、无异常表）。
+    if code.exceptiontable().is_empty() {
+        for index in 0..instructions.len() {
+            if Some(instructions[index].opcode) != for_iter {
+                continue;
+            }
+            let for_offset = instructions[index].offset;
+            let mut end = None;
+            for probe in index + 1..instructions.len() {
+                if Some(instructions[probe].opcode) == crate::opcode::opcode("JUMP_BACKWARD").map(|op| op as u8)
+                    && instructions[probe].jump_target() == Some(for_offset)
+                {
+                    end = Some(probe);
+                    break;
+                }
+                if instructions[probe].jump_target().is_some() {
+                    end = None;
+                    break;
+                }
+            }
+            let Some(end) = end else { continue; };
+            let body = &instructions[index + 1..end];
+            // STORE_FAST_LOAD_FAST + const + BINARY add + STORE_FAST
+            let (store_slot, local, next) = if body.len() >= 4
+                && Some(body[0].opcode) == store_load
+                && Some(body[2].opcode) == binary
+                && is_add(body[2].oparg)
+                && Some(body[3].opcode) == store_fast
+                && body[3].oparg == (body[0].oparg & 0x0F)
+                && (body[0].oparg >> 4) != (body[0].oparg & 0x0F)
+            {
+                (body[0].oparg >> 4, body[0].oparg & 0x0F, (body[1], body[2], body[3]))
+            } else if body.len() >= 5
+                && Some(body[0].opcode) == store_fast
+                && (Some(body[1].opcode) == load_fast || Some(body[1].opcode) == load_borrow)
+                && Some(body[3].opcode) == binary
+                && is_add(body[3].oparg)
+                && Some(body[4].opcode) == store_fast
+                && body[4].oparg == body[1].oparg
+                && body[0].oparg != body[1].oparg
+            {
+                (body[0].oparg, body[1].oparg, (body[2], body[3], body[4]))
+            } else {
+                continue;
+            };
+            let Some(amount) = const_amount(instance, code, &next.0, load_small, load_const) else { continue; };
+            blocks[for_offset / 2] = Some(QuickBlock {
+                store_slot,
+                body: BlockBody::AddConst { local, amount },
+            });
+        }
+    }
+    let has_any = entries.iter().any(Option::is_some) || blocks.iter().any(Option::is_some);
     let attr_slots = (0..words).map(|_| core::cell::Cell::new(None)).collect();
-    code.install_quick_plan(QuickPlan { entries, attr_slots, has_any, hits: core::cell::Cell::new(0) });
+    code.install_quick_plan(QuickPlan { entries, blocks, attr_slots, has_any, hits: core::cell::Cell::new(0) });
 }
 
 /// 尝试执行当前偏移的融合项；返回 `true` 表示已消费本组并推进 decoder。
@@ -306,6 +345,7 @@ fn fast_attr_read(
     }
     let value = instance.dict_get(mapping, name)?;
     if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
+        let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
         if let Some(slot) = plan.attr_slots.get(attr_offset / 2) {
             slot.set(Some(crate::code::AttrInline {
                 kind: 1,
@@ -314,18 +354,9 @@ fn fast_attr_read(
                 mapping_address: mapping.as_ptr() as usize,
                 keys_version: dict.version(),
                 position,
-                key_address: 0,
+                key_address,
                 value_address: 0,
             }));
-        }
-        // 命中路径 key_address 必须真实可用：补一次读取键指针（仅 miss 时一次）。
-        if let Some((key, _)) = dict.entry(position) {
-            if let Some(slot) = plan.attr_slots.get(attr_offset / 2) {
-                if let Some(mut ic) = slot.get() {
-                    ic.key_address = key.as_ptr() as usize;
-                    slot.set(Some(ic));
-                }
-            }
         }
     }
     Some(value)
@@ -418,6 +449,75 @@ fn fast_attr_write(
     }
 }
 
+/// **W4b-3**：`FOR_ITER` 入口块融合：推进一轮＋写循环变量＋单轮 AddConst body，
+/// 成功则 decoder 回到 `FOR_ITER`，每轮仍只付一次分派/中断/配额检查。
+pub(crate) fn try_block(
+    instance: &Instance,
+    frame: &Frame,
+    _code: &CodeObject,
+    plan: &QuickPlan,
+    offset: usize,
+    decoder: &mut crate::decode::Decoder,
+) -> Result<bool, ExecError> {
+    if frame.trace_active() || frame.has_suspension() || instance.memory_limit() != 0 {
+        return Ok(false);
+    }
+    let Some(block) = plan.blocks.get(offset / 2).and_then(|block| block.as_ref()) else {
+        return Ok(false);
+    };
+    let iterator = frame.peek_fast();
+    let ty = instance.type_of(iterator);
+    if !instance.hot_type_is(HotId::RangeIterator, ty)
+        && !instance.hot_type_is(HotId::LongRangeIterator, ty)
+    {
+        return Ok(false);
+    }
+    {
+        let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+        let crate::builtin_objects::ItStateKind::Islice { stop, position, step, .. } = state.kind() else {
+            return Ok(false);
+        };
+        if step != 1 || stop <= position {
+            return Ok(false);
+        }
+    }
+    let BlockBody::AddConst { local, amount } = block.body;
+    let Some(current) = frame.local_plain(local as usize) else { return Ok(false); };
+    let Some(current) = is_exact_int(instance, current) else { return Ok(false); };
+    let Some(value) = current.checked_add(amount) else { return Ok(false); };
+    // 先验证后推进：失败时迭代器/局部/栈均未变。
+    let Some(item) = crate::executor::iter_advance::advance_islice(instance, iterator, 0, 0)? else {
+        return Ok(false);
+    };
+    let result = instance.new_int(value);
+    match frame.set_local(block.store_slot as usize, Some(item)) {
+        Ok(previous) => {
+            if let Some(previous) = previous {
+                unsafe { instance.release_object(previous.as_ptr()) };
+            }
+        }
+        Err(error) => {
+            unsafe { instance.release_object(item.as_ptr()) };
+            unsafe { instance.release_object(result.as_ptr()) };
+            return Err(ExecError::Frame(error));
+        }
+    }
+    match frame.set_local(local as usize, Some(result)) {
+        Ok(previous) => {
+            if let Some(previous) = previous {
+                unsafe { instance.release_object(previous.as_ptr()) };
+            }
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(offset);
+            Ok(true)
+        }
+        Err(error) => {
+            unsafe { instance.release_object(result.as_ptr()) };
+            Err(ExecError::Frame(error))
+        }
+    }
+}
+
 pub(crate) fn try_execute(
     instance: &Instance,
     frame: &Frame,
@@ -441,46 +541,43 @@ pub(crate) fn try_execute(
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
-        Some(QuickFused::AddConstLocalFromStoreLoad { store_slot, local, amount, keep_loop, next_offset }) => {
+        Some(QuickFused::AddConstLocalFromStoreLoad { store_slot, local, amount, next_offset }) => {
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
-            if let Err(error) = store_loop_item(instance, frame, store_slot, keep_loop) {
+            if let Err(error) = store_loop_item(instance, frame, store_slot) {
                 unsafe { instance.release_object(result.as_ptr()) };
                 return Err(error);
             }
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
-        Some(QuickFused::AddAttrLocal { store_slot, local, global_index, attr_index, attr_offset, keep_loop, next_offset }) => {
+        Some(QuickFused::AddAttrLocal { store_slot, local, global_index, attr_index, attr_offset, next_offset }) => {
             let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
             let Some(value) = fast_attr_read(instance, code, plan, object, name, attr_offset) else { return Ok(false); };
             let Some(value) = is_exact_int(instance, value) else { return Ok(false); };
             let Some(result) = apply_add(local, value) else { return Ok(false); };
-            if let Err(error) = store_loop_item(instance, frame, store_slot, keep_loop) {
+            if let Err(error) = store_loop_item(instance, frame, store_slot) {
                 unsafe { instance.release_object(result.as_ptr()) };
                 return Err(error);
             }
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
-        Some(QuickFused::StoreAttrConst { store_slot, amount, global_index, attr_index, attr_offset, keep_loop, next_offset }) => {
+        Some(QuickFused::StoreAttrConst { store_slot, amount, global_index, attr_index, attr_offset, next_offset }) => {
             let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
             if let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) {
-                if ic.kind == 2
-                    && ic.type_address == instance.type_of(object).as_ptr() as usize
-                    && ic.type_version == instance.type_version()
-                    && ic.mapping_address
-                        == crate::executor::protocol::instance_attributes(instance, object)
-                            .map(|mapping| mapping.as_ptr() as usize)
-                            .unwrap_or(0)
-                {
-                    if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) {
+                if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) {
+                    if ic.kind == 2
+                        && ic.type_address == instance.type_of(object).as_ptr() as usize
+                        && ic.type_version == instance.type_version()
+                        && ic.mapping_address == mapping.as_ptr() as usize
+                    {
                         let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
                         if dict.version() == ic.keys_version {
                             if let Some((key, current)) = dict.entry(ic.position) {
                                 if key.as_ptr() as usize == ic.key_address
                                     && current.as_ptr() as usize == ic.value_address
                                 {
-                                    store_loop_item(instance, frame, store_slot, keep_loop)?;
+                                    store_loop_item(instance, frame, store_slot)?;
                                     plan.hits.set(plan.hits.get() + 1);
                                     decoder.set_position(next_offset);
                                     return Ok(true);
@@ -495,12 +592,12 @@ pub(crate) fn try_execute(
                 unsafe { instance.release_object(value.as_ptr()) };
                 return Ok(false);
             }
-            store_loop_item(instance, frame, store_slot, keep_loop)?;
+            store_loop_item(instance, frame, store_slot)?;
             plan.hits.set(plan.hits.get() + 1);
             decoder.set_position(next_offset);
             Ok(true)
         }
-        Some(QuickFused::AddLenList { store_slot, local, global_index, keep_loop, next_offset }) => {
+        Some(QuickFused::AddLenList { store_slot, local, global_index, next_offset }) => {
             let Some(len_fn) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
             if unsafe { len_fn.as_ref() }.ty() != instance.hot_type(HotId::BuiltinFunctionOrMethod).expect("builtin") {
                 return Ok(false);
@@ -510,7 +607,7 @@ pub(crate) fn try_execute(
                 return Ok(false);
             }
             let Some(result) = apply_add(local, 1) else { return Ok(false); };
-            if let Err(error) = store_loop_item(instance, frame, store_slot, keep_loop) {
+            if let Err(error) = store_loop_item(instance, frame, store_slot) {
                 unsafe { instance.release_object(result.as_ptr()) };
                 return Err(error);
             }
@@ -524,13 +621,8 @@ fn store_loop_item(
     instance: &Instance,
     frame: &Frame,
     store_slot: u32,
-    keep_loop: bool,
 ) -> Result<(), ExecError> {
     let item = frame.pop_fast();
-    if !keep_loop {
-        unsafe { instance.release_object(item.as_ptr()) };
-        return Ok(());
-    }
     match frame.set_local(store_slot as usize, Some(item)) {
         Ok(previous) => {
             if let Some(previous) = previous {

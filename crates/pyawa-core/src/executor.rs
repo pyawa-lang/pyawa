@@ -2816,6 +2816,16 @@ fn run_frame<'a>(
         if let Some(plan) = quick_active {
             // SAFETY: 计划装好后不再变更（条目只读，hit 为 Cell）。
             let plan = unsafe { &*plan };
+            if crate::executor::quickening::try_block(
+                instance,
+                frame.get(),
+                code,
+                plan,
+                instruction.offset,
+                &mut slot.decoder,
+            )? {
+                continue;
+            }
             if crate::executor::quickening::try_execute(
                 instance,
                 frame.get(),

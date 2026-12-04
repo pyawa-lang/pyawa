@@ -39,10 +39,10 @@ pub fn localsplus_kinds_from(
 #[allow(dead_code)]
 pub(crate) enum QuickFused {
     AddConstLocal { local: u32, amount: i64, next_offset: usize },
-    AddConstLocalFromStoreLoad { store_slot: u32, local: u32, amount: i64, keep_loop: bool, next_offset: usize },
-    AddLenList { store_slot: u32, local: u32, global_index: u32, keep_loop: bool, next_offset: usize },
-    AddAttrLocal { store_slot: u32, local: u32, global_index: u32, attr_index: u32, attr_offset: usize, keep_loop: bool, next_offset: usize },
-    StoreAttrConst { store_slot: u32, amount: i64, global_index: u32, attr_index: u32, attr_offset: usize, keep_loop: bool, next_offset: usize },
+    AddConstLocalFromStoreLoad { store_slot: u32, local: u32, amount: i64, next_offset: usize },
+    AddLenList { store_slot: u32, local: u32, global_index: u32, next_offset: usize },
+    AddAttrLocal { store_slot: u32, local: u32, global_index: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
+    StoreAttrConst { store_slot: u32, amount: i64, global_index: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -57,8 +57,20 @@ pub(crate) struct AttrInline {
     pub(crate) value_address: usize,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum BlockBody {
+    AddConst { local: u32, amount: i64 },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct QuickBlock {
+    pub(crate) store_slot: u32,
+    pub(crate) body: BlockBody,
+}
+
 pub struct QuickPlan {
     pub(crate) entries: Vec<Option<QuickFused>>,
+    pub(crate) blocks: Vec<Option<QuickBlock>>,
     pub(crate) attr_slots: Vec<core::cell::Cell<Option<AttrInline>>>,
     pub(crate) has_any: bool,
     pub(crate) hits: core::cell::Cell<u64>,
