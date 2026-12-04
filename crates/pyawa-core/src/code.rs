@@ -36,9 +36,11 @@ pub fn localsplus_kinds_from(
 }
 
 #[derive(Clone, Copy, Debug)]
+#[allow(dead_code)]
 pub(crate) enum QuickFused {
     AddConstLocal { local: u32, amount: i64, next_offset: usize },
     AddConstLocalFromStoreLoad { store_slot: u32, local: u32, amount: i64, next_offset: usize },
+    AddLenList { store_slot: u32, local: u32, global_index: u32, next_offset: usize },
 }
 
 pub struct QuickPlan {

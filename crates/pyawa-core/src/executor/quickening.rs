@@ -4,7 +4,8 @@
 
 use crate::code::{CodeObject, QuickFused, QuickPlan};
 use crate::instance::Instance;
-use crate::{ExecError, Frame};
+use crate::{ExecError, Frame, Header, HotId};
+use core::ptr::NonNull;
 
 fn const_amount(
     instance: &Instance,
@@ -153,6 +154,45 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             next_offset: d.offset + d.size,
         });
     }
+    let load_global = crate::opcode::opcode("LOAD_GLOBAL").map(|op| op as u8);
+    let load_borrow = crate::opcode::opcode("LOAD_FAST_BORROW").map(|op| op as u8);
+    let build_list = crate::opcode::opcode("BUILD_LIST").map(|op| op as u8);
+    let call = crate::opcode::opcode("CALL").map(|op| op as u8);
+    let is_add = |oparg: u32| {
+        crate::opcode::get_nb_ops()
+            .get(oparg as usize)
+            .map(|(name, _)| name.ends_with("ADD"))
+            .unwrap_or(false)
+    };
+    let after_for = |index: usize| index > 0 && instructions[index - 1].opcode == for_iter.unwrap_or(255);
+    for index in 0..instructions.len().saturating_sub(6) {
+        let body = &instructions[index..];
+        // ADD_LEN_LIST：STORE_FAST; LOAD_FAST[_BORROW]; LOAD_GLOBAL len; LOAD_SMALL_INT 1;
+        // BUILD_LIST 1; CALL 1; BINARY add; STORE_FAST
+        if after_for(index)
+            && Some(body[0].opcode) == store_fast
+            && (Some(body[1].opcode) == load_fast || Some(body[1].opcode) == load_borrow)
+            && Some(body[2].opcode) == load_global
+            && Some(body[3].opcode) == load_small
+            && Some(body[4].opcode) == build_list
+            && Some(body[5].opcode) == call
+            && Some(body[6].opcode) == binary
+            && is_add(body[6].oparg)
+            && Some(body[7].opcode) == store_fast
+            && body[0].oparg != body[1].oparg
+            && body[1].oparg == body[7].oparg
+            && body[3].oparg == 1
+            && body[4].oparg == 1
+            && body[5].oparg == 1
+        {
+            entries[body[0].offset / 2] = Some(QuickFused::AddLenList {
+                store_slot: body[0].oparg,
+                local: body[1].oparg,
+                global_index: body[2].oparg >> 1,
+                next_offset: body[7].offset + body[7].size,
+            });
+        }
+    }
     code.install_quick_plan(QuickPlan { entries, hits: core::cell::Cell::new(0) });
 }
 
@@ -167,37 +207,74 @@ pub(crate) fn try_execute(
     if frame.trace_active() || frame.has_suspension() {
         return Ok(false);
     }
-    let (store_slot, local, amount, next_offset) = match code.quick_fused_at(offset) {
-        Some(QuickFused::AddConstLocal { local, amount, next_offset }) => (None, local, amount, next_offset),
-        Some(QuickFused::AddConstLocalFromStoreLoad { store_slot, local, amount, next_offset }) => {
-            (Some(store_slot), local, amount, next_offset)
-        }
-        None => return Ok(false),
+    let apply_add = |local: u32, amount: i64| -> Option<NonNull<Header>> {
+        let current = frame.local_plain(local as usize)?;
+        let current = is_exact_int(instance, current)?;
+        let value = current.checked_add(amount)?;
+        Some(instance.new_int(value))
     };
-    let Some(current) = frame.local_plain(local as usize) else { return Ok(false); };
-    let Some(current_value) = is_exact_int(instance, current) else { return Ok(false); };
-    let Some(value) = current_value.checked_add(amount) else { return Ok(false); };
-    if let Some(store_slot) = store_slot {
-        let item = frame.pop_fast();
-        match frame.set_local(store_slot as usize, Some(item)) {
-            Ok(previous) => {
-                if let Some(previous) = previous {
-                    // SAFETY: 旧值由本帧交出。
-                    unsafe { instance.release_object(previous.as_ptr()) };
-                }
+    let fused = code.quick_fused_at(offset);
+    match fused {
+        Some(QuickFused::AddConstLocal { local, amount, next_offset }) => {
+            let Some(result) = apply_add(local, amount) else { return Ok(false); };
+            finish_quick(instance, frame, code, local, result, next_offset, decoder)
+        }
+        Some(QuickFused::AddConstLocalFromStoreLoad { store_slot, local, amount, next_offset }) => {
+            let Some(result) = apply_add(local, amount) else { return Ok(false); };
+            store_loop_item(instance, frame, store_slot, result)?;
+            finish_quick(instance, frame, code, local, result, next_offset, decoder)
+        }
+        Some(QuickFused::AddLenList { store_slot, local, global_index, next_offset }) => {
+            let Some(len_fn) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            if unsafe { len_fn.as_ref() }.ty() != instance.hot_type(HotId::BuiltinFunctionOrMethod).expect("builtin") {
+                return Ok(false);
             }
-            Err(error) => {
-                // SAFETY: item 未入槽，归还。
-                unsafe { instance.release_object(item.as_ptr()) };
-                return Err(ExecError::Frame(error));
+            // SAFETY: 类型刚确认。
+            if unsafe { &*len_fn.as_ptr().cast::<crate::BuiltinFunctionObject>() }.name() != "len" {
+                return Ok(false);
             }
+            let Some(result) = apply_add(local, 1) else { return Ok(false); };
+            store_loop_item(instance, frame, store_slot, result)?;
+            finish_quick(instance, frame, code, local, result, next_offset, decoder)
+        }
+        None => Ok(false),
+    }
+}
+
+fn store_loop_item(
+    instance: &Instance,
+    frame: &Frame,
+    store_slot: u32,
+    result: NonNull<Header>,
+) -> Result<(), ExecError> {
+    let item = frame.pop_fast();
+    match frame.set_local(store_slot as usize, Some(item)) {
+        Ok(previous) => {
+            if let Some(previous) = previous {
+                unsafe { instance.release_object(previous.as_ptr()) };
+            }
+            Ok(())
+        }
+        Err(error) => {
+            unsafe { instance.release_object(item.as_ptr()) };
+            unsafe { instance.release_object(result.as_ptr()) };
+            Err(ExecError::Frame(error))
         }
     }
-    let result = instance.new_int(value);
+}
+
+fn finish_quick(
+    instance: &Instance,
+    frame: &Frame,
+    code: &CodeObject,
+    local: u32,
+    result: NonNull<Header>,
+    next_offset: usize,
+    decoder: &mut crate::decode::Decoder,
+) -> Result<bool, ExecError> {
     match frame.set_local(local as usize, Some(result)) {
         Ok(previous) => {
             if let Some(previous) = previous {
-                // SAFETY: 旧值由本帧交出。
                 unsafe { instance.release_object(previous.as_ptr()) };
             }
             code.quickening_hit();
@@ -205,9 +282,27 @@ pub(crate) fn try_execute(
             Ok(true)
         }
         Err(error) => {
-            // SAFETY: result 尚未交给帧。
             unsafe { instance.release_object(result.as_ptr()) };
             Err(ExecError::Frame(error))
         }
     }
 }
+
+
+
+
+fn global_value(
+    instance: &Instance,
+    frame: &Frame,
+    code: &CodeObject,
+    index: usize,
+) -> Option<NonNull<Header>> {
+    let name = code.name_at(index)?;
+    let globals = frame.effective_globals()?;
+    if let Some(value) = instance.dict_get(globals, name) {
+        return Some(value);
+    }
+    instance.builtins().and_then(|builtins| instance.dict_get(builtins, name))
+}
+
+
