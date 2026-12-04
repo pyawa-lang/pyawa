@@ -436,12 +436,12 @@ impl Frame {
             header: Header::new(ty),
             code: RefCell::new(Some(code_reference)),
             f_back: RefCell::new(None),
-            locals: RefCell::new(vec![None; info.nlocals()]),
+            locals: RefCell::new(info.take_frame_locals(info.nlocals())),
             attr_cache: RefCell::new(Vec::new()),
             namespace: RefCell::new(None),
             globals: RefCell::new(None),
-            stack: RefCell::new(Vec::with_capacity(info.stacksize())),
-            cells: RefCell::new(vec![None; info.ncellvars() + info.nfreevars()]),
+            stack: RefCell::new(info.take_frame_stack(info.stacksize())),
+            cells: RefCell::new(info.take_frame_cells(info.ncellvars() + info.nfreevars())),
             layout: info.layout_ptr(),
             instruction_pointer: Cell::new(0),
             exception_cursor: Cell::new(0),
@@ -1301,17 +1301,11 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
     let frame = unsafe { &*ptr.cast::<Frame>() };
     // **形参槽不归本帧所有** ✓（第 231 轮试 ✗）：实参的栈槽由 `CALL` 分支持有、调用后由它释放 ✓，
     // 帧只用它们 ✓ ⇒ 清帧时**跳过前 `argcount` 个槽** ✓（否则会把已被调用方释放的指针再放一次 ✗）。
-    let param_slots = frame
-        .code
-        .borrow()
-        .as_ref()
+    let code_header = *frame.code.borrow();
+    let param_slots = code_header
         .map(|c| unsafe { &*c.as_ptr().cast::<crate::code::CodeObject>() }.argcount())
         .unwrap_or(0);
 
-    if let Some(code) = frame.code.borrow_mut().take() {
-        // SAFETY: 该引用由本帧持有，这里交还一份。
-        unsafe { instance.release_object(code.as_ptr()) };
-    }
     if let Some(exception) = frame.pending_raise.borrow_mut().take() {
         // SAFETY: 这份引用由帧持有。
         unsafe { instance.release_object(exception.as_ptr()) };
@@ -1350,12 +1344,15 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
             unsafe { instance.release_object(value.as_ptr()) };
         }
     }
-    for value in core::mem::take(&mut *frame.stack.borrow_mut()) {
+    let locals_buffer = core::mem::take(&mut *frame.locals.borrow_mut());
+    let stack_buffer = core::mem::take(&mut *frame.stack.borrow_mut());
+    for value in &stack_buffer {
         // SAFETY: 同上。
         unsafe { instance.release_object(value.as_ptr()) };
     }
-    for slot in frame.cells.borrow_mut().iter_mut() {
-        if let Some(value) = slot.take() {
+    let cells_buffer = core::mem::take(&mut *frame.cells.borrow_mut());
+    for slot in &cells_buffer {
+        if let Some(value) = slot {
             // SAFETY: 同上。
             unsafe { instance.release_object(value.as_ptr()) };
         }
@@ -1382,6 +1379,15 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
             }
             CallCompletion::Result | CallCompletion::Text(_) | CallCompletion::NativeChild => {}
         }
+    }
+    if let Some(code) = code_header {
+        // SAFETY: 帧仍持有一份 code 引用，code 存活。
+        let code_object = unsafe { &*code.as_ptr().cast::<crate::code::CodeObject>() };
+        code_object.return_frame_buffers(locals_buffer, stack_buffer, cells_buffer);
+    }
+    if let Some(code) = frame.code.borrow_mut().take() {
+        // SAFETY: 该引用由本帧持有，这里交还一份。
+        unsafe { instance.release_object(code.as_ptr()) };
     }
 }
 
