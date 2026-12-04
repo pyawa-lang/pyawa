@@ -91,7 +91,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
         if a.oparg == l.oparg || d.oparg != l.oparg {
             continue;
         }
-        entries[a.offset / 2] = Some(QuickFused::AddConstLocalFromStoreLoad {
+        entries[a.offset] = Some(QuickFused::AddConstLocalFromStoreLoad {
             store_slot: a.oparg,
             local: l.oparg,
             amount,
@@ -118,7 +118,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                             let store_slot = a.oparg >> 4;
                             let local = a.oparg & 0x0F;
                             if store_slot != local && d.oparg == local {
-                                entries[a.offset / 2] = Some(QuickFused::AddConstLocalFromStoreLoad {
+                                entries[a.offset] = Some(QuickFused::AddConstLocalFromStoreLoad {
                                     store_slot,
                                     local,
                                     amount,
@@ -159,7 +159,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
         if a.oparg != d.oparg {
             continue;
         }
-        entries[a.offset / 2] = Some(QuickFused::AddConstLocal {
+        entries[a.offset] = Some(QuickFused::AddConstLocal {
             local: a.oparg,
             amount,
             next_offset: d.offset + d.size,
@@ -192,7 +192,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             && body[0].oparg != body[1].oparg
             && body[5].oparg == body[1].oparg
         {
-            entries[body[0].offset / 2] = Some(QuickFused::AddAttrLocal {
+            entries[body[0].offset] = Some(QuickFused::AddAttrLocal {
                 store_slot: body[0].oparg,
                 local: body[1].oparg,
                 global_index: body[2].oparg >> 1,
@@ -207,7 +207,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 && Some(body4[2].opcode) == load_global
                 && Some(body4[3].opcode) == store_attr
             {
-                entries[body4[0].offset / 2] = Some(QuickFused::StoreAttrConst {
+                entries[body4[0].offset] = Some(QuickFused::StoreAttrConst {
                     store_slot: body4[0].oparg,
                     amount: body4[1].oparg as i64,
                     global_index: body4[2].oparg >> 1,
@@ -241,7 +241,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             && body[4].oparg == 1
             && body[5].oparg == 1
         {
-            entries[body[0].offset / 2] = Some(QuickFused::AddLenList {
+            entries[body[0].offset] = Some(QuickFused::AddLenList {
                 store_slot: body[0].oparg,
                 local: body[1].oparg,
                 global_index: body[2].oparg >> 1,
@@ -354,7 +354,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 }));
             }
             if let Some((store_slot, body)) = built {
-                blocks[for_offset / 2] = Some(QuickBlock { store_slot, body });
+                blocks[for_offset] = Some(QuickBlock { store_slot, body });
             }
         }
     }
@@ -375,7 +375,7 @@ pub(crate) fn attr_read_hit(
     let mapping = crate::executor::protocol::instance_attributes(instance, object)?;
     let ty = instance.type_of(object);
     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
-    let ic = plan.attr_slots.get(offset / 2).and_then(|slot| slot.get())?;
+    let ic = plan.attr_slots.get(offset).and_then(|slot| slot.get())?;
     if ic.kind != 1
         || ic.type_address != ty.as_ptr() as usize
         || ic.type_version != instance.type_version()
@@ -404,7 +404,7 @@ pub(crate) fn attr_write_hit(
     let ty = instance.type_of(object);
     let mapping = crate::executor::protocol::instance_attributes(instance, object)?;
     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
-    let ic = plan.attr_slots.get(offset / 2).and_then(|slot| slot.get())?;
+    let ic = plan.attr_slots.get(offset).and_then(|slot| slot.get())?;
     if ic.kind != 2
         || ic.type_address != ty.as_ptr() as usize
         || ic.type_version != instance.type_version()
@@ -444,7 +444,7 @@ fn fast_attr_read(
     let type_address = ty.as_ptr() as usize;
     let version = instance.type_version();
     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
-    if let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) {
+    if let Some(ic) = plan.attr_slots.get(attr_offset).and_then(|slot| slot.get()) {
         if ic.kind == 1
             && ic.type_address == type_address
             && ic.type_version == version
@@ -472,7 +472,7 @@ fn fast_attr_read(
     let value = instance.dict_get(mapping, name)?;
     if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
         let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
-        if let Some(slot) = plan.attr_slots.get(attr_offset / 2) {
+        if let Some(slot) = plan.attr_slots.get(attr_offset) {
             slot.set(Some(crate::code::AttrInline {
                 kind: 1,
                 type_address,
@@ -505,7 +505,7 @@ fn fast_attr_write(
     let version = instance.type_version();
     let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) else { return false; };
     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
-    if let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) {
+    if let Some(ic) = plan.attr_slots.get(attr_offset).and_then(|slot| slot.get()) {
         if ic.kind == 2
             && ic.type_address == type_address
             && ic.type_version == version
@@ -539,7 +539,7 @@ fn fast_attr_write(
         if let Some(old) = replaced {
             unsafe { instance.release_object(old.as_ptr()) };
         }
-        if let Some(slot) = plan.attr_slots.get(attr_offset / 2) {
+        if let Some(slot) = plan.attr_slots.get(attr_offset) {
             let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
             slot.set(Some(crate::code::AttrInline {
                 kind: 2,
@@ -557,7 +557,7 @@ fn fast_attr_write(
         instance.dict_set(mapping, name, value);
         let position = instance.dict_position_by_name_public(mapping, name);
         if let Some(position) = position {
-            if let Some(slot) = plan.attr_slots.get(attr_offset / 2) {
+            if let Some(slot) = plan.attr_slots.get(attr_offset) {
                 let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
                 slot.set(Some(crate::code::AttrInline {
                     kind: 2,
@@ -585,7 +585,7 @@ pub(crate) fn try_block(
     offset: usize,
     decoder: &mut crate::decode::Decoder,
 ) -> Result<bool, ExecError> {
-    let Some(block) = plan.blocks.get(offset / 2).and_then(|block| block.as_ref()) else {
+    let Some(block) = plan.blocks.get(offset).and_then(|block| block.as_ref()) else {
         return Ok(false);
     };
     if frame.trace_active() || frame.has_suspension() || instance.memory_limit() != 0 {
@@ -648,7 +648,7 @@ pub(crate) fn try_block(
             let Some(object) = global_value(instance, frame, code, plan, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
             let _ = name;
-            let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) else { return Ok(false); };
+            let Some(ic) = plan.attr_slots.get(attr_offset).and_then(|slot| slot.get()) else { return Ok(false); };
             if ic.kind != 2 {
                 return Ok(false);
             }
@@ -907,7 +907,7 @@ pub(crate) fn try_execute(
             Some(Added::New(instance.new_int(value)))
         }
     };
-    let fused = plan.entries.get(offset / 2).copied().flatten();
+    let fused = plan.entries.get(offset).copied().flatten();
     match fused {
         Some(QuickFused::AddConstLocal { local, amount, next_offset }) => {
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
@@ -940,7 +940,7 @@ pub(crate) fn try_execute(
         Some(QuickFused::StoreAttrConst { store_slot, amount, global_index, attr_index, attr_offset, next_offset }) => {
             let Some(object) = global_value(instance, frame, code, plan, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
-            if let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) {
+            if let Some(ic) = plan.attr_slots.get(attr_offset).and_then(|slot| slot.get()) {
                 if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) {
                     if ic.kind == 2
                         && ic.type_address == instance.type_of(object).as_ptr() as usize

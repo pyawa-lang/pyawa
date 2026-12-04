@@ -310,13 +310,13 @@ impl CodeObject {
         self.quickening
             .borrow()
             .as_ref()
-            .and_then(|plan| plan.attr_slots.get(offset / 2).and_then(|slot| slot.get()))
+            .and_then(|plan| plan.attr_slots.get(offset).and_then(|slot| slot.get()))
     }
 
     #[allow(dead_code)]
     pub(crate) fn set_attr_inline(&self, offset: usize, entry: AttrInline) {
         if let Some(plan) = self.quickening.borrow().as_ref() {
-            if let Some(slot) = plan.attr_slots.get(offset / 2) {
+            if let Some(slot) = plan.attr_slots.get(offset) {
                 slot.set(Some(entry));
             }
         }
