@@ -14,13 +14,70 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         .ok_or(ExecError::Unsupported {
                             opcode: opcode_number,
                             what: "co_names 下标越界",
-                        })?
-                        .to_owned();
+                        })?;
                     let method_flag = oparg & 1 != 0;
                     let object = frame.get().pop()?;
+                    // **W3a**：实例属性形状缓存（默认 __getattribute__、无 __getattr__、类型上无此名）。
+                    let offset = frame.get().instruction_pointer();
+                    let object_type = instance.type_of(object);
+                    let type_address = object_type.as_ptr() as usize;
+                    let cached = frame.get().attr_cache_entry(offset);
+                    let version = instance.type_version();
+                    if cached.kind == 1
+                        && cached.type_address == type_address
+                        && cached.type_version == version
+                    {
+                        if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) {
+                            if mapping.as_ptr() as usize == cached.mapping_address {
+                                let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                                if dict.version() == cached.mapping_version {
+                                    if let Some((key, value)) = dict.entry(cached.position) {
+                                        if instance.text_of(key) == Some(name) {
+                                            push(instance, frame.get(), value)?;
+                                            if method_flag {
+                                                push(instance, frame.get(), instance.singletons().null())?;
+                                            }
+                                            return Ok(Step::Continue);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let default_getattribute = instance
+                        .type_lookup_owner(object_type, "__getattribute__")
+                        .is_none_or(|(owner, _)| {
+                            instance.hot_type(HotId::Object).is_some_and(|object| object == owner)
+                        });
+                    if !instance.is_type_object(object)
+                        && default_getattribute
+                        && instance.type_lookup(object_type, "__getattr__").is_none()
+                        && instance.type_lookup(object_type, name).is_none()
+                    {
+                        if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) {
+                            if let Some(value) = instance.dict_get(mapping, name) {
+                                if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
+                                    let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                                    frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
+                                        kind: 1,
+                                        type_address,
+                                        type_version: version,
+                                        mapping_address: mapping.as_ptr() as usize,
+                                        mapping_version: dict.version(),
+                                        position,
+                                    });
+                                }
+                                push(instance, frame.get(), value)?;
+                                if method_flag {
+                                    push(instance, frame.get(), instance.singletons().null())?;
+                                }
+                                return Ok(Step::Continue);
+                            }
+                        }
+                    }
                     // **点号读也走 `__getattr__` 回退** ✓（第 712 轮 ✗ 修）：与 `getattr(obj, 名)` 同一条
                     // 协议 ✓（`attribute_lookup_with_getattr` 一处真相 ✓）。
-                    let found = attribute_lookup_with_getattr(instance, object, &name);
+                    let found = attribute_lookup_with_getattr(instance, object, name);
                     match found {
                         Ok(Attribute::Owned(value)) => {
                             // 槽位交出的就是新引用 ⇒ 直接压栈，不再 incref
@@ -72,8 +129,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         .ok_or(ExecError::Unsupported {
                             opcode: opcode_number,
                             what: "co_names 下标越界",
-                        })?
-                        .to_owned();
+                        })?;
                     // 弹之前先记深度 ✓（用来看"哪条语句留了东西"✗）。
                     let depth_before = frame.get().stack.borrow().len();
                     // **弹之前的整栈转储** ✓（第 302 轮；独立成块、不动上面那两行 ✓）：看"要弹的两项" ✓。
@@ -90,8 +146,61 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             .collect();
                         eprintln!("[store_attr_stack] depth={} items=[{}]", depth_before, items.join(","));
                     }
-                    let object = frame.get().pop()?;
-                    let value = frame.get().pop()?;
+                    let object = frame.get().pop_fast();
+                    let value = frame.get().pop_fast();
+                    // **W3a**：默认 `__setattr__` 且类型上无此名 ⇒ 直写实例 dict。
+                    let offset = frame.get().instruction_pointer();
+                    let object_type = instance.type_of(object);
+                    let type_address = object_type.as_ptr() as usize;
+                    let version = instance.type_version();
+                    let cached = frame.get().attr_cache_entry(offset);
+                    let can_fast = (cached.kind == 2
+                        && cached.type_address == type_address
+                        && cached.type_version == version)
+                        || (name != "__dict__"
+                            && !instance.is_type_object(object)
+                            && instance
+                                .type_lookup_owner(object_type, "__setattr__")
+                                .is_none_or(|(owner, _)| {
+                                    instance.hot_type(HotId::Object).is_some_and(|object| object == owner)
+                                })
+                            && instance.type_lookup(object_type, name).is_none());
+                    if can_fast {
+                        if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) {
+                            if cached.kind == 2
+                                && cached.mapping_address == mapping.as_ptr() as usize
+                                && cached.mapping_version != 0
+                            {
+                                let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                                if dict.version() == cached.mapping_version {
+                                    if let Some((_, _)) = dict.entry(cached.position) {
+                                        let replaced = unsafe {
+                                            (&*mapping.as_ptr().cast::<crate::DictObject>())
+                                                .set_value_at(cached.position, value)
+                                        };
+                                        if let Some(old) = replaced {
+                                            unsafe { instance.release_object(old.as_ptr()) };
+                                        }
+                                        return Ok(Step::Continue);
+                                    }
+                                }
+                            }
+                            instance.dict_set(mapping, name, value);
+                            release(instance, value);
+                            if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
+                                let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                                frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
+                                    kind: 2,
+                                    type_address,
+                                    type_version: version,
+                                    mapping_address: mapping.as_ptr() as usize,
+                                    mapping_version: dict.version(),
+                                    position,
+                                });
+                            }
+                            return Ok(Step::Continue);
+                        }
+                    }
                     // **`STORE_ATTR` 的操作数诊断** ✓（第 294 轮，门控 `PYAWA_STORE_ATTR_DEBUG=1`）：
                     // 打印名字与弹出值的**类型名** ✓ —— 用来定位"接收者变成 None/str"的那类问题 ✓（零开销 ✓）。
                     if crate::diag::flag_site!("PYAWA_STORE_ATTR_DEBUG") {
@@ -129,8 +238,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         .ok_or(ExecError::Unsupported {
                             opcode: opcode_number,
                             what: "co_names 下标越界",
-                        })?
-                        .to_owned();
+                        })?;
                     let object = frame.get().pop()?;
                     let outcome = instance_attribute_delete(instance, object, &name);
                     release(instance, object);

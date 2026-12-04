@@ -1,12 +1,12 @@
-# NEXT（2026-11-29 · A-4 P5c 收尾）
+# NEXT（2026-12-04 · 性能阶段 1/2 部分成果）
 
-- **HEAD**：`647a7733`（round 320 前）· **工作区**：干净
-- **主线／分支**：`main`（PR-only／squash-only）＋ `feat/*`；本片 `feat/a4-p5c-stateful`
-- **本轮（round 320）**：有状态内建挂起
-  - `print(file=user_obj)`：`NativePlan::Print` 逐段 `write`；递归 200／900、1200 可捕获
-  - `dict.update(mapping)`：`keys()` 后 `__getitem__` 走 `NativePlan::DictUpdate`；kwargs 顺序保持
-  - ABI 64／native=2 900；sep/end 顺序、返回值忽略、refcount 0
-- **已采用**：P3/P3b（316）、P4b format（318）、E9-iter（319）、GET_ITER/生成器泄漏（314/315）
-- **残留**：`str.join`／`list.extend` 等原生消费者（`list(it)` 同族）；`dict.update` 序列输入走既有 `advance`；`accumulate(initial=)`；coroutine/asyncgen；`min/max extreme`
-- **下一轮候选**：A-4 收口审计；性能专项 W2/W3
-- **工作流**：`/home/xcc/Coding/Pyawa/target/worktrees/p5c`；`-j4`；禁全量 debug workspace
+- **HEAD**：`01f760c9`（round 322 前）· **工作区**：干净
+- **主线／分支**：`main`（PR-only／squash-only）＋ `feat/*`；本片 `perf/w2-frame-call`
+- **本轮（round 322）**：性能阶段 1/2 部分成果
+  - W2 int/compare 快路；W3a 属性/全局帧级形状缓存；W3b len(容器) CALL 直取；W3c pop_fast/局部直读/STORE_ATTR 位置写/FOR_ITER range 直取
+  - bench_hot 四档几何 **23.8→12.7×**（累计 1.87×）；四档 12.0–13.6×
+- **未达**：阶段 1 的 baseline/builtin≤10×；阶段 2 的四档≤6×
+- **剩余热点**：分派/解码 ~19%、step_locals/Frame ~9%、refcount/活表 ~15%、CALL ~6%、属性 hash ~10%
+- **结论**：无 JIT 常规优化平台约 **11–12×**；6× 需 **W4（代码对象级专用化/超指令/值表示）或 JIT**
+- **待决**：W4 方向（代码对象级专用化 vs JIT vs 接受 12× vs Luau 混合）由用户拍板；不要自行开工
+- **工作流**：`/home/xcc/Coding/Pyawa/target/worktrees/perf-w2`；`-j4`；禁全量 debug workspace

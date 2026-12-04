@@ -548,6 +548,41 @@ pub(crate) fn call_callable(
 ) -> Result<NonNull<Header>, ExecError> {
     // SAFETY: callable 是帧值栈上的存活对象。
     let ty = unsafe { callable.as_ref() }.ty();
+    // **W3b**：最高频内建 `len(精确容器)` 的直取快路（不碰通用协议/参数绑定）。
+    if args.len() == 1
+        && kwargs.is_empty()
+        && bound_self.is_none()
+        && ty == instance.hot_type(HotId::BuiltinFunctionOrMethod).expect("builtin_fn 已登记")
+    {
+        // SAFETY: 类型刚确认。
+        let builtin = unsafe { &*callable.as_ptr().cast::<crate::BuiltinFunctionObject>() };
+        if builtin.name() == "len" {
+            let argument = args[0];
+            let argument_type = instance.type_of(argument);
+            let exact = [
+                HotId::List, HotId::Tuple, HotId::Dict, HotId::Str,
+                HotId::Bytes, HotId::ByteArray, HotId::Range,
+            ]
+            .into_iter()
+            .any(|id| instance.hot_type_is(id, argument_type));
+            if exact {
+                if let Some(length) = instance.length_of(argument) {
+                    let result = instance.new_int(length as i64);
+                    for argument in args {
+                        // SAFETY: 实参由本次调用交出。
+                        unsafe { instance.release_object(argument.as_ptr()) };
+                    }
+                    for (key, value) in kwargs {
+                        unsafe {
+                            instance.release_object(key.as_ptr());
+                            instance.release_object(value.as_ptr());
+                        }
+                    }
+                    return Ok(result);
+                }
+            }
+        }
+    }
     // 本层接线的可调用：函数、**类型对象**（`OM-11` 的 `new` 槽）与**绑定方法**。
     // 内建可调用对象（`builtin_function_or_method`）随后补。
     // `OM-11` 的 `call` 槽：类型自带调用语义（宿主函数一类走这条）

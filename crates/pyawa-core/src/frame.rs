@@ -224,6 +224,19 @@ impl TextProtocol {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct AttrCacheEntry {
+    /// 0 空；1 LOAD_ATTR 安全形状；2 STORE_ATTR 安全形状。
+    pub kind: u8,
+    pub type_address: usize,
+    /// 实例级全局类型版本（任何类型字典变更即失效）。
+    pub type_version: u64,
+    /// 实例字典地址／结构版本／键位置（仅 kind==1）。
+    pub mapping_address: usize,
+    pub mapping_version: u64,
+    pub position: usize,
+}
+
 py_object! {
     /// **BC-42** 要求的最小字段集。
     pub struct Frame {
@@ -231,6 +244,8 @@ py_object! {
         code: RefCell<Option<NonNull<Header>>>,
         /// **BC-42**／**BC-44**：局部槽数组，长度 = `co_nlocals`。
         locals: RefCell<Vec<Option<NonNull<Header>>>>,
+        /// **W3a**：按指令偏移缓存属性安全形状（不改字节码/ABI）。
+        attr_cache: RefCell<Vec<AttrCacheEntry>>,
         /// **`LOAD_NAME`／`STORE_NAME` 的落点**：类体／模块帧的"局部变量"是一个**映射**
         /// （`dict`），而不是槽数组——`__build_class__` 把类命名空间交给类体帧。
         namespace: RefCell<Option<NonNull<Header>>>,
@@ -422,6 +437,7 @@ impl Frame {
             code: RefCell::new(Some(code_reference)),
             f_back: RefCell::new(None),
             locals: RefCell::new(vec![None; info.nlocals()]),
+            attr_cache: RefCell::new(Vec::new()),
             namespace: RefCell::new(None),
             globals: RefCell::new(None),
             stack: RefCell::new(Vec::with_capacity(info.stacksize())),
@@ -526,6 +542,20 @@ impl Frame {
 
     /// **BC-43**：入栈。`value` 是**新引用**（`OM-16`），成功后由帧托管；
     /// 失败（栈满）时**引用仍归调用方**。
+    /// **W3a**：按指令字节偏移取属性形状缓存（0 表示未缓存）。
+    pub(crate) fn attr_cache_entry(&self, offset: usize) -> AttrCacheEntry {
+        self.attr_cache.borrow().get(offset / 2).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn set_attr_cache_entry(&self, offset: usize, entry: AttrCacheEntry) {
+        let mut cache = self.attr_cache.borrow_mut();
+        let index = offset / 2;
+        if cache.len() <= index {
+            cache.resize(index + 1, AttrCacheEntry::default());
+        }
+        cache[index] = entry;
+    }
+
     pub fn push(&self, value: NonNull<Header>) -> Result<(), FrameError> {
         let mut stack = self.stack.borrow_mut();
         if stack.len() >= self.stacksize {
@@ -571,6 +601,18 @@ impl Frame {
         popped.ok_or(FrameError::StackUnderflow)
     }
 
+    /// **W3c**：热路径用——有效字节码保证栈非空，省掉诊断 `OnceLock` 读。
+    #[inline]
+    pub(crate) fn pop_fast(&self) -> NonNull<Header> {
+        self.stack.borrow_mut().pop().expect("有效字节码的值栈不会下溢")
+    }
+
+    /// **W3c**：热路径顶读（有效字节码保证非空）。
+    #[inline]
+    pub(crate) fn peek_fast(&self) -> NonNull<Header> {
+        *self.stack.borrow().last().expect("有效字节码的值栈不会空读")
+    }
+
     /// 只看栈顶（**借用**，不转移所有权）。
     pub fn peek(&self) -> Result<NonNull<Header>, FrameError> {
         let top = self.stack.borrow().last().copied();
@@ -597,6 +639,17 @@ impl Frame {
     /// **BC-44**：局部槽数。
     pub fn local_count(&self) -> usize {
         self.locals.borrow().len()
+    }
+
+    /// **W3c**：无 cell/free 槽时直读 locals（热路径）。
+    #[inline]
+    pub(crate) fn has_cells(&self) -> bool {
+        !self.slot_to_cell.is_empty()
+    }
+
+    #[inline]
+    pub(crate) fn local_plain(&self, slot: usize) -> Option<NonNull<Header>> {
+        self.locals.borrow().get(slot).copied().flatten()
     }
 
     /// 读**槽**（**借用**）。cell／free 槽给的是**那个 cell 对象**（闭包元组要的正是它，

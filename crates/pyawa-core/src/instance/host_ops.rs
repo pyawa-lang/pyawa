@@ -137,9 +137,11 @@ impl Instance {
 
     /// 对象释放时摘掉它的条目（`AB-75` 的生命周期：随对象释放）。
     pub(crate) fn forget_object_ops(&self, object: NonNull<Header>) {
-        self.object_ops
-            .borrow_mut()
-            .remove(&(object.as_ptr() as usize));
+        let mut ops = self.object_ops.borrow_mut();
+        if ops.is_empty() {
+            return;
+        }
+        ops.remove(&(object.as_ptr() as usize));
     }
 }
 
@@ -231,6 +233,9 @@ impl Instance {
 
     /// 宿主对象释放（帧被 GC/丢弃等）⇒ 先按 DESTROY 通知，再清掉该对象对应的条目。
     pub(crate) fn forget_host_await(&self, object: NonNull<Header>) {
+        if self.host_awaiting.borrow().is_empty() {
+            return;
+        }
         let object_key = object.as_ptr() as usize;
         let keys: Vec<usize> = self
             .host_awaiting

@@ -137,6 +137,8 @@ pub use host_ops::{HostObjectAwait, HostObjectAwaitCancel, HostObjectGetAttr, Ho
 pub struct Instance {
     /// **当前帧对象**（第 230 轮；`sys._getframe()` ✓）。
     current_frame: core::cell::Cell<Option<NonNull<Header>>>,
+    /// **W3a**：任何类型字典变更递增；属性形状缓存据此失效。
+    type_version: core::cell::Cell<u64>,
     /// **`NotImplemented` 单例**（第 215 轮）。
     not_implemented_singleton: core::cell::Cell<Option<NonNull<Header>>>,
     /// **`AB-75`**：宿主对象协议钩子（键＝对象地址；类型/实例/模块同一张表，每对象一份）。

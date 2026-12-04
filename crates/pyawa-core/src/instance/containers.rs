@@ -339,6 +339,15 @@ impl Instance {
     ///
     /// 索引惰性建（第一问时 O(n)，之后 O(1)；改键的操作会作废它 ✓）。
     /// 按名字定位（**哈希索引** ✓）：`dict_get`／属性读写／全局名查都走它。
+    pub(crate) fn dict_position_by_name_public(
+        &self,
+        mapping: NonNull<Header>,
+        name: &str,
+    ) -> Option<usize> {
+        let hash = crate::executor::values::hash_text(name);
+        self.dict_position_by_name(mapping, name, hash)
+    }
+
     fn dict_position_by_name(
         &self,
         mapping: NonNull<Header>,

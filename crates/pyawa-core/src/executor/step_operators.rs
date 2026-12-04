@@ -56,9 +56,33 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // **A-4 P0 试点（round 297）**：两侧都是**用户定义类型**（且都没有宿主对象
                     // 协议钩子）时，rich compare 期间的用户调用走**挂起内核**（不嵌套 execute）。
                     // 其余形态（内建容器/数值/混合类型/host 对象）保持旧路径逐字节不变。
-                    if let (Ok(right), Ok(left)) =
-                        (frame.get().peek(), frame.get().peek_from_top(2))
+                    // **W2 热路径**：`int` 精确类型的六种比较，跳过覆写查询。
+                    let right = frame.get().peek_fast();
+                    let left = {
+                        let stack = frame.get().stack.borrow();
+                        *stack.get(stack.len().saturating_sub(2)).expect("两层比较")
+                    };
                     {
+                        if instance.type_of(left) == instance.singletons().int_type()
+                            && instance.type_of(right) == instance.singletons().int_type()
+                        {
+                            if let (Some(a), Some(b)) = (instance.int_value(left), instance.int_value(right)) {
+                                let truth = match operator {
+                                    "==" => a == b,
+                                    "!=" => a != b,
+                                    "<" => a < b,
+                                    "<=" => a <= b,
+                                    ">" => a > b,
+                                    _ => a >= b,
+                                };
+                                frame.get().pop_fast();
+                                frame.get().pop_fast();
+                                release(instance, left);
+                                release(instance, right);
+                                push(instance, frame.get(), instance.singletons().boolean(truth))?;
+                                return Ok(Step::Continue);
+                            }
+                        }
                         if compare_pilot_suspendable(instance, left, right) {
                             return compare_op_suspended(
                                 instance,
@@ -117,8 +141,8 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     }
                 }
                 "BINARY_OP" => {
-                    let right = frame.get().pop()?;
-                    let left = frame.get().pop()?;
+                    let right = frame.get().pop_fast();
+                    let left = frame.get().pop_fast();
 
                     // BC-39：oparg 对应 `get_nb_ops()` 的顺序；BC-50：名字从表里取，不写死
                     let name = opcode::get_nb_ops()
@@ -129,6 +153,22 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                             what: "BINARY_OP 的 oparg 超出 get_nb_ops() 的范围（BC-39）",
                         })?;
 
+                    // **W2 热路径**：`int + int`／`int - int` 无需用户覆写查询。
+                    if matches!(name, "NB_ADD" | "NB_SUBTRACT" | "NB_INPLACE_ADD" | "NB_INPLACE_SUBTRACT")
+                        && instance.type_of(left) == instance.singletons().int_type()
+                        && instance.type_of(right) == instance.singletons().int_type()
+                    {
+                        if let (Some(a), Some(b)) = (instance.int_value(left), instance.int_value(right)) {
+                            let value = if name.ends_with("ADD") { a.checked_add(b) } else { a.checked_sub(b) };
+                            if let Some(value) = value {
+                                let result = instance.new_int(value);
+                                release(instance, left);
+                                release(instance, right);
+                                frame.get().push(result)?;
+                                return Ok(Step::Continue);
+                            }
+                        }
+                    }
                     if name == "NB_SUBSCR" {
                         // 下标读：`[容器, 键]`（实测）
                         let result = subscript_get(instance, left, right, opcode_number);

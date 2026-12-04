@@ -193,7 +193,15 @@ pub(super) fn step_locals<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 // `LOAD_FAST_BORROW` 是 3.14 的借用形态：语义与 `LOAD_FAST` 相同（栈上不留新引用）。
                 // 本层的值栈一律持有引用，故照常新增一份——**可观察语义一致**，只是少了那点优化。
                 "LOAD_FAST" | "LOAD_FAST_CHECK" | "LOAD_FAST_BORROW" => {
-                    if slot_trace_on { slot_trace(instance, &code, oparg as usize, "读"); }                                match frame.get().local(oparg) {
+                    if slot_trace_on { slot_trace(instance, &code, oparg as usize, "读"); }
+                    if !frame.get().has_cells() {
+                        match frame.get().local_plain(oparg) {
+                            Some(raw) => push(instance, frame.get(), raw)?,
+                            None => return Err(unbound_local_error(instance, frame.get(), oparg)),
+                        }
+                        return Ok(Step::Continue);
+                    }
+                    match frame.get().local(oparg) {
                         Ok(Some(raw)) => push(instance, frame.get(), raw)?,
                         Ok(None) => return Err(unbound_local_error(instance, frame.get(), oparg)),
                         // **cell 在参照实现里也是"快速局部槽"**：类体的 `__classdict__` 只有 cell 槽
@@ -219,7 +227,7 @@ pub(super) fn step_locals<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 }
                 "STORE_FAST" => {
                     if slot_trace_on { slot_trace(instance, &code, oparg as usize, "写"); }
-                    let value = frame.get().pop()?;
+                    let value = frame.get().pop_fast();
                     // **NULL 哨兵＝"未绑定"**（第 234 轮）：推导式的 `LOAD_FAST_AND_CLEAR` 在外层同名局部
                     // **本来就没有**时会压那个哨兵，收尾的 `STORE_FAST` 要把它还原成"清空槽"而不是存一个
                     // NULL 对象（否则推导式之后那个名字会变成 NULL 而不是 `NameError`）
