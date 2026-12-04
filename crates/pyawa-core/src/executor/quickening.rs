@@ -299,22 +299,26 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 if let Some(amount) = const_amount(instance, code, &body[2], load_small, load_const) {
                     built = Some((body[0].oparg, BlockBody::AddConst { local: body[1].oparg, amount }));
                 }
-                if let Some(body6) = body.get(0..6) {
-                    if Some(body6[2].opcode) == load_global
-                        && Some(body6[3].opcode) == load_attr
-                        && Some(body6[4].opcode) == binary
-                        && is_add(body6[4].oparg)
-                        && Some(body6[5].opcode) == store_fast
-                        && body6[5].oparg == body6[1].oparg
-                    {
-                        built = Some((body6[0].oparg, BlockBody::AddAttr {
-                            local: body6[1].oparg,
-                            global_index: body6[2].oparg >> 1,
-                            attr_index: body6[3].oparg >> 1,
-                            attr_offset: body6[3].offset,
-                        }));
-                    }
-                }
+            }
+            // **W4b-5**：AddAttr 是 6 条形状（STORE_FAST; LOAD_FAST; LOAD_GLOBAL;
+            // LOAD_ATTR; BINARY add; STORE_FAST），不能塞进上面 5 条的 else-if 条件里。
+            if built.is_none() && body.len() >= 6
+                && Some(body[0].opcode) == store_fast
+                && (Some(body[1].opcode) == load_fast || Some(body[1].opcode) == load_borrow)
+                && Some(body[2].opcode) == load_global
+                && Some(body[3].opcode) == load_attr
+                && Some(body[4].opcode) == binary
+                && is_add(body[4].oparg)
+                && Some(body[5].opcode) == store_fast
+                && body[5].oparg == body[1].oparg
+                && body[0].oparg != body[1].oparg
+            {
+                built = Some((body[0].oparg, BlockBody::AddAttr {
+                    local: body[1].oparg,
+                    global_index: body[2].oparg >> 1,
+                    attr_index: body[3].oparg >> 1,
+                    attr_offset: body[3].offset,
+                }));
             }
             if built.is_none() && body.len() >= 8
                 && Some(body[0].opcode) == store_fast
@@ -537,6 +541,7 @@ pub(crate) fn try_block(
         }
     }
     let mut local_result: Option<(u32, i64, NonNull<Header>)> = None;
+    let mut local_native: Option<(u32, i64, i64)> = None;
     let mut same_attr = false;
     match block.body {
         BlockBody::AddConst { local, amount } => {
@@ -544,6 +549,7 @@ pub(crate) fn try_block(
             let Some(current) = is_exact_int(instance, pointer) else { return Ok(false); };
             let Some(value) = current.checked_add(amount) else { return Ok(false); };
             local_result = Some((local, value, pointer));
+            local_native = Some((local, current, amount));
         }
         BlockBody::AddLen { local, global_index } => {
             let Some(len_fn) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
@@ -558,6 +564,7 @@ pub(crate) fn try_block(
             let Some(current) = is_exact_int(instance, pointer) else { return Ok(false); };
             let Some(value) = current.checked_add(1) else { return Ok(false); };
             local_result = Some((local, value, pointer));
+            local_native = Some((local, current, 1));
         }
         BlockBody::AddAttr { local, global_index, attr_index, attr_offset } => {
             let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
@@ -568,6 +575,7 @@ pub(crate) fn try_block(
             let Some(current) = is_exact_int(instance, pointer) else { return Ok(false); };
             let Some(value) = current.checked_add(attr) else { return Ok(false); };
             local_result = Some((local, value, pointer));
+            local_native = Some((local, current, attr));
         }
         BlockBody::StoreAttr { global_index, attr_index, attr_offset } => {
             let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
@@ -594,6 +602,10 @@ pub(crate) fn try_block(
             }
             same_attr = true;
         }
+    }
+    // **W4b-5**：一次 try_block 尽量跑完剩余 range 循环；不满足时回落到下面的单轮路径。
+    if try_native_block(instance, frame, plan, block, offset, decoder, local_native)? {
+        return Ok(true);
     }
     // 所有判断都已完成：从这里开始推进迭代器。
     let Some(item) = crate::executor::iter_advance::advance_islice(instance, iterator, 0, 0)? else {
@@ -623,6 +635,188 @@ pub(crate) fn try_block(
         Added::New(instance.new_int(value))
     };
     finish_quick(instance, frame, plan, local, added, offset, decoder)
+}
+
+/// **W4b-5**：块内原生多迭代循环。
+///
+/// 只接受 `islice(count, 0, position, stop, 1)` 形状的 range 迭代器，且 body 已在
+/// [`try_block`] 里验证过（无 trace/挂起/内存配额/异常表，属性/全局不变量成立）。
+/// 每次分配前用 [`Instance::reserve_allocations`] 预约 GC 计数；预约失败就在**推进前**
+/// 退出，让普通块路径在原来的分配点触发回收。循环期间没有 GC/用户代码 ⇒ 属性/全局
+/// 不变量不会被终结器改写。
+fn try_native_block(
+    instance: &Instance,
+    frame: &Frame,
+    plan: &QuickPlan,
+    block: &crate::code::QuickBlock,
+    offset: usize,
+    decoder: &mut crate::decode::Decoder,
+    local_native: Option<(u32, i64, i64)>,
+) -> Result<bool, ExecError> {
+    // **W4b-5**：循环变量槽必须是普通局部；且上一轮旧值若是非 int，绑定第一轮时会释放它、
+    // 可能跑 `__del__`（用户代码）⇒ 此时不能提升任何不变量，先退回普通块路径。
+    // 释放待处理栈/延迟 GC 非空时，释放 int 也可能带出用户 `__del__`；不提升不变量。
+    if instance.has_pending_releases() || instance.has_deferred_gc() {
+        return Ok(false);
+    }
+    let int_type = instance.singletons().int_type();
+    if unsafe { int_type.as_ref() }.slots.finalize.is_some() {
+        return Ok(false);
+    }
+    if frame.slot_kind(block.store_slot as usize) != crate::code::SlotKind::Local {
+        return Ok(false);
+    }
+    if let Some(previous) = frame.local_plain(block.store_slot as usize) {
+        if instance.type_of(previous) != instance.singletons().int_type() {
+            return Ok(false);
+        }
+    }
+    if let Some((slot, _, _)) = local_native {
+        if frame.slot_kind(slot as usize) != crate::code::SlotKind::Local {
+            return Ok(false);
+        }
+    }
+    let iterator = frame.peek_fast();
+    let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+    let crate::builtin_objects::ItStateKind::Islice {
+        inner,
+        start,
+        position,
+        stop,
+        step,
+    } = state.kind()
+    else {
+        return Ok(false);
+    };
+    // 只接 `range` 的最简单形状；start/step 不是 0/1 或上界为负都不跑原生。
+    if start != 0 || step != 1 || stop < 0 {
+        return Ok(false);
+    }
+    if !instance.hot_type_is(HotId::Count, instance.type_of(inner)) {
+        return Ok(false);
+    }
+    let counter = unsafe { &*inner.as_ptr().cast::<crate::builtin_objects::CountIteratorObject>() };
+    if counter.step() != 1 {
+        return Ok(false);
+    }
+    let bound = start.max(stop);
+    if position >= bound {
+        return Ok(false);
+    }
+    let mut pos = position;
+    let mut count_value = counter.current();
+    let mut local_current = local_native.map(|(_, current, _)| current);
+    let delta = local_native.map(|(_, _, delta)| delta);
+    let local_slot = local_native.map(|(slot, _, _)| slot);
+    let mut ran = 0u64;
+    while pos < bound {
+        if instance.interrupted() {
+            state.set_kind(crate::builtin_objects::ItStateKind::Islice {
+                inner,
+                start,
+                position: pos,
+                stop,
+                step,
+            });
+            decoder.set_position(offset);
+            return Err(ExecError::Interrupted);
+        }
+        let Some(next_count) = count_value.checked_add(1) else {
+            break;
+        };
+        let item_value = count_value;
+        let item_count = usize::from(!is_small_int(item_value));
+        let mut new_local = None;
+        let mut local_count = 0usize;
+        if let (Some(slot), Some(current), Some(delta)) = (local_slot, local_current, delta) {
+            let Some(value) = current.checked_add(delta) else {
+                break;
+            };
+            local_count = usize::from(!is_small_int(value));
+            new_local = Some((slot, value));
+        }
+        if !instance.reserve_allocations(item_count + local_count) {
+            break;
+        }
+        // 预约已成功 ⇒ 下面全部分配走“不记账”版本，循环内不会触发 GC。
+        pos += 1;
+        count_value = next_count;
+        // SAFETY: 刚验证 step==1 且未溢出。
+        counter.bump().expect("刚校验过上界");
+        let item = if item_count == 1 {
+            instance.new_int_reserved(item_value)
+        } else {
+            instance.new_int(item_value)
+        };
+        bind_local(instance, frame, block.store_slot, item)?;
+        if let Some((slot, value)) = new_local {
+            if local_count == 1 {
+                let pointer = frame.local_plain(slot as usize).expect("刚读过局部");
+                let old = local_current.expect("有 local 就有旧值");
+                if !(instance.int_in_place_ready(pointer, old, value)
+                    && instance.mutate_int_in_place_reserved(pointer, old, value))
+                {
+                    let fresh = instance.new_int_reserved(value);
+                    bind_local_owned(instance, frame, slot, fresh)?;
+                }
+            } else {
+                let fresh = instance.new_int(value);
+                bind_local_owned(instance, frame, slot, fresh)?;
+            }
+            local_current = Some(value);
+        }
+        ran += 1;
+    }
+    state.set_kind(crate::builtin_objects::ItStateKind::Islice {
+        inner,
+        start,
+        position: pos,
+        stop,
+        step,
+    });
+    decoder.set_position(offset);
+    if ran > 0 {
+        plan.hits.set(plan.hits.get() + ran);
+    }
+    Ok(ran > 0)
+}
+
+#[inline]
+fn is_small_int(value: i64) -> bool {
+    (crate::singleton::SMALL_INT_MIN..=crate::singleton::SMALL_INT_MAX).contains(&value)
+}
+
+/// 把 `value`（**新引用**）写进局部槽；旧值归调用方之外的所有权由本函数释放。
+fn bind_local_owned(
+    instance: &Instance,
+    frame: &Frame,
+    slot: u32,
+    value: NonNull<Header>,
+) -> Result<(), ExecError> {
+    match frame.set_local(slot as usize, Some(value)) {
+        Ok(previous) => {
+            if let Some(previous) = previous {
+                // SAFETY: 旧值由本帧交出。
+                unsafe { instance.release_object(previous.as_ptr()) };
+            }
+            Ok(())
+        }
+        Err(error) => {
+            // SAFETY: value 尚未交给帧。
+            unsafe { instance.release_object(value.as_ptr()) };
+            Err(ExecError::Frame(error))
+        }
+    }
+}
+
+/// 同 [`bind_local_owned`]，但用于循环变量（NEW 引用）。
+fn bind_local(
+    instance: &Instance,
+    frame: &Frame,
+    slot: u32,
+    value: NonNull<Header>,
+) -> Result<(), ExecError> {
+    bind_local_owned(instance, frame, slot, value)
 }
 
 pub(crate) fn try_execute(
