@@ -324,7 +324,9 @@ impl Frame {
     pub fn clear_for_python(&self, instance: &Instance) {
         for (index, slot) in self.locals.borrow_mut().iter_mut().enumerate() {
             if let Some(value) = slot.take() {
-                instance.assert_live(value, &format!("clear 局部槽 {index}"));
+                if crate::diag::dangling_mode() {
+                    instance.assert_live(value, &format!("clear 局部槽 {index}"));
+                }
                 // SAFETY: 该引用由本帧持有。
                 unsafe { instance.release_object(value.as_ptr()) };
             }
@@ -1334,7 +1336,9 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
         }
         if let Some(value) = slot.take() {
             // **先查活表** ✓（第 273 轮）：帧槽里的悬垂指针要在**被释放前**抓住 ✓。
-            instance.assert_live(value, &format!("帧槽 {index}"));
+            if crate::diag::dangling_mode() {
+                instance.assert_live(value, &format!("帧槽 {index}"));
+            }
             // SAFETY: 同上。
             unsafe { instance.release_object(value.as_ptr()) };
         }
