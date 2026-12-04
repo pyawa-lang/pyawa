@@ -374,22 +374,29 @@ pub(crate) fn attr_read_hit(
     plan: &QuickPlan,
     offset: usize,
     object: NonNull<Header>,
-    _name: &str,
+    name: &str,
 ) -> Option<NonNull<Header>> {
     let mapping = crate::executor::protocol::instance_attributes(instance, object)?;
     let ty = instance.type_of(object);
+    // 只对精确 dict 做位置读；自定义映射/子类走原协议。
+    if !instance.hot_type_is(HotId::Dict, instance.type_of(mapping)) {
+        return None;
+    }
     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
     let ic = plan.attr_slots.get(offset).and_then(|slot| slot.get())?;
     if ic.kind != 1
         || ic.type_address != ty.as_ptr() as usize
         || ic.type_version != instance.type_version()
-        || ic.mapping_address != mapping.as_ptr() as usize
-        || ic.keys_version != dict.version()
     {
         return None;
     }
+    // **W5-2**：位置缓存不绑实例 dict；用键名兜底，跨实例/跨调用也能命中。
     let (key, value) = dict.entry(ic.position)?;
-    (key.as_ptr() as usize == ic.key_address).then_some(value)
+    if key.as_ptr() as usize == ic.key_address || instance.text_of(key) == Some(name) {
+        Some(value)
+    } else {
+        None
+    }
 }
 
 /// **W4b-2c**：普通 `STORE_ATTR` 的 CodeObject 级形状缓存**命中执行**。
@@ -400,6 +407,7 @@ pub(crate) fn attr_write_hit(
     plan: &QuickPlan,
     offset: usize,
     object: NonNull<Header>,
+    name: &str,
     value: NonNull<Header>,
 ) -> Option<()> {
     if instance.is_type_object(object) {
@@ -407,18 +415,19 @@ pub(crate) fn attr_write_hit(
     }
     let ty = instance.type_of(object);
     let mapping = crate::executor::protocol::instance_attributes(instance, object)?;
+    if !instance.hot_type_is(HotId::Dict, instance.type_of(mapping)) {
+        return None;
+    }
     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
     let ic = plan.attr_slots.get(offset).and_then(|slot| slot.get())?;
     if ic.kind != 2
         || ic.type_address != ty.as_ptr() as usize
         || ic.type_version != instance.type_version()
-        || ic.mapping_address != mapping.as_ptr() as usize
-        || ic.keys_version != dict.version()
     {
         return None;
     }
     let (key, current) = dict.entry(ic.position)?;
-    if key.as_ptr() as usize != ic.key_address {
+    if key.as_ptr() as usize != ic.key_address && instance.text_of(key) != Some(name) {
         return None;
     }
     if current == value {

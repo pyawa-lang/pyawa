@@ -28,3 +28,16 @@ while i < 50:
     i += 1
 
 x = total
+
+# 不同插入顺序的同类型实例：位置缓存必须按键名校验，不能只看位置。
+c = C()
+c.z = 0
+c.x = 6
+total = 0
+i = 0
+while i < 20:
+    total += get(a)
+    total += get(b)
+    total += get(c)
+    i += 1
+y = total

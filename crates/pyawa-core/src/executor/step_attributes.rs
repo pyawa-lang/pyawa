@@ -212,7 +212,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
                     if let Some(plan) = plan {
                         if crate::executor::quickening::attr_write_hit(
-                            instance, plan, offset, object, value,
+                            instance, plan, offset, object, name, value,
                         ).is_some() {
                             release(instance, object);
                             return Ok(Step::Continue);
