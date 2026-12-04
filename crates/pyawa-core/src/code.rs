@@ -39,10 +39,10 @@ pub fn localsplus_kinds_from(
 #[allow(dead_code)]
 pub(crate) enum QuickFused {
     AddConstLocal { local: u32, amount: i64, next_offset: usize },
-    AddConstLocalFromStoreLoad { store_slot: u32, local: u32, amount: i64, next_offset: usize },
-    AddLenList { store_slot: u32, local: u32, global_index: u32, next_offset: usize },
-    AddAttrLocal { store_slot: u32, local: u32, global_index: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
-    StoreAttrConst { store_slot: u32, amount: i64, global_index: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
+    AddConstLocalFromStoreLoad { store_slot: u32, local: u32, amount: i64, keep_loop: bool, next_offset: usize },
+    AddLenList { store_slot: u32, local: u32, global_index: u32, keep_loop: bool, next_offset: usize },
+    AddAttrLocal { store_slot: u32, local: u32, global_index: u32, attr_index: u32, attr_offset: usize, keep_loop: bool, next_offset: usize },
+    StoreAttrConst { store_slot: u32, amount: i64, global_index: u32, attr_index: u32, attr_offset: usize, keep_loop: bool, next_offset: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -53,6 +53,8 @@ pub(crate) struct AttrInline {
     pub(crate) mapping_address: usize,
     pub(crate) keys_version: u64,
     pub(crate) position: usize,
+    pub(crate) key_address: usize,
+    pub(crate) value_address: usize,
 }
 
 pub struct QuickPlan {
@@ -271,6 +273,7 @@ impl CodeObject {
             .map(|plan| plan as *const QuickPlan)
     }
 
+    #[allow(dead_code)]
     pub(crate) fn attr_inline(&self, offset: usize) -> Option<AttrInline> {
         self.quickening
             .borrow()
@@ -278,6 +281,7 @@ impl CodeObject {
             .and_then(|plan| plan.attr_slots.get(offset / 2).and_then(|slot| slot.get()))
     }
 
+    #[allow(dead_code)]
     pub(crate) fn set_attr_inline(&self, offset: usize, entry: AttrInline) {
         if let Some(plan) = self.quickening.borrow().as_ref() {
             if let Some(slot) = plan.attr_slots.get(offset / 2) {

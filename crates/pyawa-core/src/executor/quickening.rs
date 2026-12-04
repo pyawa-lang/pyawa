@@ -31,6 +31,17 @@ fn is_exact_int(instance: &Instance, value: core::ptr::NonNull<crate::Header>) -
 }
 
 /// 懒建计划：只找 `LOAD_FAST x; LOAD_SMALL_INT/LOAD_CONST c; BINARY_OP add/sub; STORE_FAST x`。
+fn loop_var_read(instructions: &[crate::decode::Instruction], slot: u32) -> bool {
+    let load_fast = crate::opcode::opcode("LOAD_FAST").map(|op| op as u8);
+    let load_borrow = crate::opcode::opcode("LOAD_FAST_BORROW").map(|op| op as u8);
+    let store_load = crate::opcode::opcode("STORE_FAST_LOAD_FAST").map(|op| op as u8);
+    instructions.iter().any(|ins| {
+        (Some(ins.opcode) == load_fast && ins.oparg == slot)
+            || (Some(ins.opcode) == load_borrow && ins.oparg == slot)
+            || (Some(ins.opcode) == store_load && (ins.oparg & 0x0F) == slot)
+    })
+}
+
 fn add_len_list_window_fits(len: usize, index: usize) -> bool {
     index.checked_add(8).is_some_and(|end| end <= len)
 }
@@ -90,6 +101,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             store_slot: a.oparg,
             local: l.oparg,
             amount,
+            keep_loop: loop_var_read(&instructions, a.oparg),
             next_offset: d.offset + d.size,
         });
     }
@@ -117,6 +129,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                                     store_slot,
                                     local,
                                     amount,
+                                    keep_loop: loop_var_read(&instructions, store_slot),
                                     next_offset: d.offset + d.size,
                                 });
                             }
@@ -193,6 +206,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 global_index: body[2].oparg >> 1,
                 attr_index: body[3].oparg >> 1,
                 attr_offset: body[3].offset,
+                keep_loop: loop_var_read(&instructions, body[0].oparg),
                 next_offset: body[5].offset + body[5].size,
             });
         }
@@ -208,6 +222,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                     global_index: body4[2].oparg >> 1,
                     attr_index: body4[3].oparg,
                     attr_offset: body4[3].offset,
+                    keep_loop: loop_var_read(&instructions, body4[0].oparg),
                     next_offset: body4[3].offset + body4[3].size,
                 });
             }
@@ -240,6 +255,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 store_slot: body[0].oparg,
                 local: body[1].oparg,
                 global_index: body[2].oparg >> 1,
+                keep_loop: loop_var_read(&instructions, body[0].oparg),
                 next_offset: body[7].offset + body[7].size,
             });
         }
@@ -252,7 +268,8 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
 /// 尝试执行当前偏移的融合项；返回 `true` 表示已消费本组并推进 decoder。
 fn fast_attr_read(
     instance: &Instance,
-    code: &CodeObject,
+    _code: &CodeObject,
+    plan: &crate::code::QuickPlan,
     object: NonNull<Header>,
     name: &str,
     attr_offset: usize,
@@ -262,7 +279,7 @@ fn fast_attr_read(
     let type_address = ty.as_ptr() as usize;
     let version = instance.type_version();
     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
-    if let Some(ic) = code.attr_inline(attr_offset) {
+    if let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) {
         if ic.kind == 1
             && ic.type_address == type_address
             && ic.type_version == version
@@ -270,7 +287,7 @@ fn fast_attr_read(
             && ic.keys_version == dict.version()
         {
             if let Some((key, value)) = dict.entry(ic.position) {
-                if instance.text_of(key) == Some(name) {
+                if key.as_ptr() as usize == ic.key_address {
                     return Some(value);
                 }
             }
@@ -289,21 +306,35 @@ fn fast_attr_read(
     }
     let value = instance.dict_get(mapping, name)?;
     if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
-        code.set_attr_inline(attr_offset, crate::code::AttrInline {
-            kind: 1,
-            type_address,
-            type_version: version,
-            mapping_address: mapping.as_ptr() as usize,
-            keys_version: dict.version(),
-            position,
-        });
+        if let Some(slot) = plan.attr_slots.get(attr_offset / 2) {
+            slot.set(Some(crate::code::AttrInline {
+                kind: 1,
+                type_address,
+                type_version: version,
+                mapping_address: mapping.as_ptr() as usize,
+                keys_version: dict.version(),
+                position,
+                key_address: 0,
+                value_address: 0,
+            }));
+        }
+        // 命中路径 key_address 必须真实可用：补一次读取键指针（仅 miss 时一次）。
+        if let Some((key, _)) = dict.entry(position) {
+            if let Some(slot) = plan.attr_slots.get(attr_offset / 2) {
+                if let Some(mut ic) = slot.get() {
+                    ic.key_address = key.as_ptr() as usize;
+                    slot.set(Some(ic));
+                }
+            }
+        }
     }
     Some(value)
 }
 
 fn fast_attr_write(
     instance: &Instance,
-    code: &CodeObject,
+    _code: &CodeObject,
+    plan: &crate::code::QuickPlan,
     object: NonNull<Header>,
     name: &str,
     value: NonNull<Header>,
@@ -317,7 +348,7 @@ fn fast_attr_write(
     let version = instance.type_version();
     let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) else { return false; };
     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
-    if let Some(ic) = code.attr_inline(attr_offset) {
+    if let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) {
         if ic.kind == 2
             && ic.type_address == type_address
             && ic.type_version == version
@@ -325,7 +356,7 @@ fn fast_attr_write(
             && ic.keys_version == dict.version()
         {
             if let Some((key, current)) = dict.entry(ic.position) {
-                if instance.text_of(key) == Some(name) {
+                if key.as_ptr() as usize == ic.key_address {
                     if current == value {
                         unsafe { instance.release_object(value.as_ptr()) };
                         return true;
@@ -351,27 +382,37 @@ fn fast_attr_write(
         if let Some(old) = replaced {
             unsafe { instance.release_object(old.as_ptr()) };
         }
-        code.set_attr_inline(attr_offset, crate::code::AttrInline {
-            kind: 2,
-            type_address,
-            type_version: version,
-            mapping_address: mapping.as_ptr() as usize,
-            keys_version: dict.version(),
-            position,
-        });
-        true
-    } else {
-        instance.dict_set(mapping, name, value);
-        let position = instance.dict_position_by_name_public(mapping, name);
-        if let Some(position) = position {
-            code.set_attr_inline(attr_offset, crate::code::AttrInline {
+        if let Some(slot) = plan.attr_slots.get(attr_offset / 2) {
+            let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
+            slot.set(Some(crate::code::AttrInline {
                 kind: 2,
                 type_address,
                 type_version: version,
                 mapping_address: mapping.as_ptr() as usize,
                 keys_version: dict.version(),
                 position,
-            });
+                key_address,
+                value_address: value.as_ptr() as usize,
+            }));
+        }
+        true
+    } else {
+        instance.dict_set(mapping, name, value);
+        let position = instance.dict_position_by_name_public(mapping, name);
+        if let Some(position) = position {
+            if let Some(slot) = plan.attr_slots.get(attr_offset / 2) {
+                let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
+                slot.set(Some(crate::code::AttrInline {
+                    kind: 2,
+                    type_address,
+                    type_version: version,
+                    mapping_address: mapping.as_ptr() as usize,
+                    keys_version: dict.version(),
+                    position,
+                    key_address,
+                    value_address: value.as_ptr() as usize,
+                }));
+            }
         }
         true
     }
@@ -400,34 +441,66 @@ pub(crate) fn try_execute(
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
-        Some(QuickFused::AddConstLocalFromStoreLoad { store_slot, local, amount, next_offset }) => {
+        Some(QuickFused::AddConstLocalFromStoreLoad { store_slot, local, amount, keep_loop, next_offset }) => {
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
-            store_loop_item(instance, frame, store_slot, result)?;
+            if let Err(error) = store_loop_item(instance, frame, store_slot, keep_loop) {
+                unsafe { instance.release_object(result.as_ptr()) };
+                return Err(error);
+            }
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
-        Some(QuickFused::AddAttrLocal { store_slot, local, global_index, attr_index, attr_offset, next_offset }) => {
+        Some(QuickFused::AddAttrLocal { store_slot, local, global_index, attr_index, attr_offset, keep_loop, next_offset }) => {
             let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
-            let Some(value) = fast_attr_read(instance, code, object, name, attr_offset) else { return Ok(false); };
+            let Some(value) = fast_attr_read(instance, code, plan, object, name, attr_offset) else { return Ok(false); };
             let Some(value) = is_exact_int(instance, value) else { return Ok(false); };
             let Some(result) = apply_add(local, value) else { return Ok(false); };
-            store_loop_item(instance, frame, store_slot, result)?;
+            if let Err(error) = store_loop_item(instance, frame, store_slot, keep_loop) {
+                unsafe { instance.release_object(result.as_ptr()) };
+                return Err(error);
+            }
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
-        Some(QuickFused::StoreAttrConst { store_slot, amount, global_index, attr_index, attr_offset, next_offset }) => {
+        Some(QuickFused::StoreAttrConst { store_slot, amount, global_index, attr_index, attr_offset, keep_loop, next_offset }) => {
             let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
+            if let Some(ic) = plan.attr_slots.get(attr_offset / 2).and_then(|slot| slot.get()) {
+                if ic.kind == 2
+                    && ic.type_address == instance.type_of(object).as_ptr() as usize
+                    && ic.type_version == instance.type_version()
+                    && ic.mapping_address
+                        == crate::executor::protocol::instance_attributes(instance, object)
+                            .map(|mapping| mapping.as_ptr() as usize)
+                            .unwrap_or(0)
+                {
+                    if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) {
+                        let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                        if dict.version() == ic.keys_version {
+                            if let Some((key, current)) = dict.entry(ic.position) {
+                                if key.as_ptr() as usize == ic.key_address
+                                    && current.as_ptr() as usize == ic.value_address
+                                {
+                                    store_loop_item(instance, frame, store_slot, keep_loop)?;
+                                    plan.hits.set(plan.hits.get() + 1);
+                                    decoder.set_position(next_offset);
+                                    return Ok(true);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             let value = instance.new_int(amount);
-            if !fast_attr_write(instance, code, object, name, value, attr_offset) {
+            if !fast_attr_write(instance, code, plan, object, name, value, attr_offset) {
                 unsafe { instance.release_object(value.as_ptr()) };
                 return Ok(false);
             }
-            store_loop_item(instance, frame, store_slot, value)?;
+            store_loop_item(instance, frame, store_slot, keep_loop)?;
             plan.hits.set(plan.hits.get() + 1);
             decoder.set_position(next_offset);
             Ok(true)
         }
-        Some(QuickFused::AddLenList { store_slot, local, global_index, next_offset }) => {
+        Some(QuickFused::AddLenList { store_slot, local, global_index, keep_loop, next_offset }) => {
             let Some(len_fn) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
             if unsafe { len_fn.as_ref() }.ty() != instance.hot_type(HotId::BuiltinFunctionOrMethod).expect("builtin") {
                 return Ok(false);
@@ -437,7 +510,10 @@ pub(crate) fn try_execute(
                 return Ok(false);
             }
             let Some(result) = apply_add(local, 1) else { return Ok(false); };
-            store_loop_item(instance, frame, store_slot, result)?;
+            if let Err(error) = store_loop_item(instance, frame, store_slot, keep_loop) {
+                unsafe { instance.release_object(result.as_ptr()) };
+                return Err(error);
+            }
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
         None => Ok(false),
@@ -448,9 +524,13 @@ fn store_loop_item(
     instance: &Instance,
     frame: &Frame,
     store_slot: u32,
-    result: NonNull<Header>,
+    keep_loop: bool,
 ) -> Result<(), ExecError> {
     let item = frame.pop_fast();
+    if !keep_loop {
+        unsafe { instance.release_object(item.as_ptr()) };
+        return Ok(());
+    }
     match frame.set_local(store_slot as usize, Some(item)) {
         Ok(previous) => {
             if let Some(previous) = previous {
@@ -460,7 +540,6 @@ fn store_loop_item(
         }
         Err(error) => {
             unsafe { instance.release_object(item.as_ptr()) };
-            unsafe { instance.release_object(result.as_ptr()) };
             Err(ExecError::Frame(error))
         }
     }
