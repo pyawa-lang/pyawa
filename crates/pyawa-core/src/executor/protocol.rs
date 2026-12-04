@@ -424,6 +424,8 @@ pub fn instance_attribute_set(
             // SAFETY: 被顶下来的那份由本函数消费。
             unsafe { instance.release_object(previous.as_ptr()) };
         }
+        // **W3a**：实例字典整体替换 ⇒ 属性形状缓存（键位置）必须失效。
+        instance.bump_type_version();
         return Ok(());
     }
     if !has_instance_dict {

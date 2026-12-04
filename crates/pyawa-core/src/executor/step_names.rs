@@ -99,10 +99,43 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                     //   一直能跑 ✓）；先前这里把 NULL 压在**值之前** ✗ ⇒ `CALL` 把 NULL 当可调用 ⇒
                     //   `TypeError: 'NULL' object is not callable` ✓（实测：**函数里调用任何内建都崩** ✗，
                     //   而 `return 5` 之类的非调用语句都好 ✓ ⇒ 夹具只比编译 ✗、语料又没覆盖 ⇒ 一直没暴露 ✗）。
+                    // **W3a**：全局字典位置缓存（结构版本＋键位置；值替换仍读当前项）。
+                    let offset = frame.get().instruction_pointer();
+                    let cached = frame.get().attr_cache_entry(offset);
+                    if cached.kind == 3 {
+                        if let Some(mapping) = frame.get().effective_globals() {
+                            if mapping.as_ptr() as usize == cached.mapping_address {
+                                let dict = unsafe { &*mapping.as_ptr().cast::<DictObject>() };
+                                if dict.version() == cached.mapping_version {
+                                    if let Some((key, value)) = dict.entry(cached.position) {
+                                        if instance.text_of(key) == Some(name) {
+                                            push(instance, frame.get(), value)?;
+                                            if oparg & 1 != 0 {
+                                                push(instance, frame.get(), instance.singletons().null())?;
+                                            }
+                                            return Ok(Step::Continue);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // 顺序：**全局 → 内建**（`LOAD_GLOBAL` 不看局部）
                     let mut found = None;
                     if let Some(mapping) = frame.get().effective_globals() {
                         found = lookup_in_mapping(instance, mapping, &name);
+                        if found.is_some() {
+                            if let Some(position) = instance.dict_position_by_name_public(mapping, &name) {
+                                let dict = unsafe { &*mapping.as_ptr().cast::<DictObject>() };
+                                frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
+                                    kind: 3,
+                                    mapping_address: mapping.as_ptr() as usize,
+                                    mapping_version: dict.version(),
+                                    position,
+                                    ..Default::default()
+                                });
+                            }
+                        }
                         // **全局映射的 `__missing__` 回退**（round 87，参照口径）：`eval(code, MyGlobals())`
                         // 里 `MyGlobals(dict)` 定义 `__missing__` ⇒ `LOAD_GLOBAL` 未命中时参照会调它 ✓
                         //（`test_dynamic.test_load_global_specialization_failure_keeps_oparg` 钉住 ✓）。

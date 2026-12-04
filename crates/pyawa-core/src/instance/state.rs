@@ -230,6 +230,20 @@ impl Instance {
         // 属性表／函数字典**释放后重用** ⇒ 堆损坏 ✓。口径与 `attribute_write` 完全一致 ✓ = 一处真相 ✓）。
         // SAFETY: 调用方保证 value 存活；属性表要自己那份。
         unsafe { self.incref_object(value.as_ptr()) };
-        crate::executor::protocol::instance_attribute_set(self, object, name, value, 0)
+        let result = crate::executor::protocol::instance_attribute_set(self, object, name, value, 0);
+        if self.is_type_object(object) || name == "__dict__" {
+            // `__dict__` 整体替换会让实例属性形状缓存的 mapping 地址/版本失效。
+            self.bump_type_version();
+        }
+        result
+    }
+
+    /// **W3a**：当前类型版本（属性形状缓存失效判据）。
+    pub(crate) fn type_version(&self) -> u64 {
+        self.type_version.get()
+    }
+
+    pub(crate) fn bump_type_version(&self) {
+        self.type_version.set(self.type_version.get().wrapping_add(1));
     }
 }
