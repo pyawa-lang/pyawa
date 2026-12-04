@@ -57,6 +57,8 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     let store_load = crate::opcode::opcode("STORE_FAST_LOAD_FAST").map(|op| op as u8);
     let load_fast_borrow = crate::opcode::opcode("LOAD_FAST_BORROW").map(|op| op as u8);
     let for_iter = crate::opcode::opcode("FOR_ITER").map(|op| op as u8);
+    let load_attr = crate::opcode::opcode("LOAD_ATTR").map(|op| op as u8);
+    let store_attr = crate::opcode::opcode("STORE_ATTR").map(|op| op as u8);
     // 形态 B：STORE_FAST; LOAD_FAST_BORROW; const; BINARY_OP add; STORE_FAST
     for index in 0..instructions.len().saturating_sub(4) {
         let (a, l, b, c, d) = (
@@ -169,6 +171,48 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             .unwrap_or(false)
     };
     let after_for = |index: usize| index > 0 && instructions[index - 1].opcode == for_iter.unwrap_or(255);
+    // ADD_ATTR_LOCAL / STORE_ATTR_CONST（attr 位置走 CodeObject Inline cache）
+    for index in 0..instructions.len() {
+        if index == 0 || instructions[index - 1].opcode != for_iter.unwrap_or(255) {
+            continue;
+        }
+        let Some(body) = instructions.get(index..index + 6) else { continue; };
+        if Some(body[0].opcode) == store_fast
+            && (Some(body[1].opcode) == load_fast || Some(body[1].opcode) == load_borrow)
+            && Some(body[2].opcode) == load_global
+            && Some(body[3].opcode) == load_attr
+            && Some(body[4].opcode) == binary
+            && is_add(body[4].oparg)
+            && Some(body[5].opcode) == store_fast
+            && body[0].oparg != body[1].oparg
+            && body[5].oparg == body[1].oparg
+        {
+            entries[body[0].offset / 2] = Some(QuickFused::AddAttrLocal {
+                store_slot: body[0].oparg,
+                local: body[1].oparg,
+                global_index: body[2].oparg >> 1,
+                attr_index: body[3].oparg >> 1,
+                attr_offset: body[3].offset,
+                next_offset: body[5].offset + body[5].size,
+            });
+        }
+        if let Some(body4) = instructions.get(index..index + 4) {
+            if Some(body4[0].opcode) == store_fast
+                && Some(body4[1].opcode) == load_small
+                && Some(body4[2].opcode) == load_global
+                && Some(body4[3].opcode) == store_attr
+            {
+                entries[body4[0].offset / 2] = Some(QuickFused::StoreAttrConst {
+                    store_slot: body4[0].oparg,
+                    amount: body4[1].oparg as i64,
+                    global_index: body4[2].oparg >> 1,
+                    attr_index: body4[3].oparg,
+                    attr_offset: body4[3].offset,
+                    next_offset: body4[3].offset + body4[3].size,
+                });
+            }
+        }
+    }
     for index in 0..instructions.len().saturating_sub(7) {
         if !add_len_list_window_fits(instructions.len(), index) {
             continue;
@@ -201,10 +245,138 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
         }
     }
     let has_any = entries.iter().any(Option::is_some);
-    code.install_quick_plan(QuickPlan { entries, has_any, hits: core::cell::Cell::new(0) });
+    let attr_slots = (0..words).map(|_| core::cell::Cell::new(None)).collect();
+    code.install_quick_plan(QuickPlan { entries, attr_slots, has_any, hits: core::cell::Cell::new(0) });
 }
 
 /// 尝试执行当前偏移的融合项；返回 `true` 表示已消费本组并推进 decoder。
+fn fast_attr_read(
+    instance: &Instance,
+    code: &CodeObject,
+    object: NonNull<Header>,
+    name: &str,
+    attr_offset: usize,
+) -> Option<NonNull<Header>> {
+    let mapping = crate::executor::protocol::instance_attributes(instance, object)?;
+    let ty = instance.type_of(object);
+    let type_address = ty.as_ptr() as usize;
+    let version = instance.type_version();
+    let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+    if let Some(ic) = code.attr_inline(attr_offset) {
+        if ic.kind == 1
+            && ic.type_address == type_address
+            && ic.type_version == version
+            && ic.mapping_address == mapping.as_ptr() as usize
+            && ic.keys_version == dict.version()
+        {
+            if let Some((key, value)) = dict.entry(ic.position) {
+                if instance.text_of(key) == Some(name) {
+                    return Some(value);
+                }
+            }
+        }
+    }
+    if instance.is_type_object(object) {
+        return None;
+    }
+    if instance
+        .type_lookup_owner(ty, "__getattribute__")
+        .is_some_and(|(owner, _)| !instance.hot_type(HotId::Object).is_some_and(|object| object == owner))
+        || instance.type_lookup(ty, "__getattr__").is_some()
+        || instance.type_lookup(ty, name).is_some()
+    {
+        return None;
+    }
+    let value = instance.dict_get(mapping, name)?;
+    if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
+        code.set_attr_inline(attr_offset, crate::code::AttrInline {
+            kind: 1,
+            type_address,
+            type_version: version,
+            mapping_address: mapping.as_ptr() as usize,
+            keys_version: dict.version(),
+            position,
+        });
+    }
+    Some(value)
+}
+
+fn fast_attr_write(
+    instance: &Instance,
+    code: &CodeObject,
+    object: NonNull<Header>,
+    name: &str,
+    value: NonNull<Header>,
+    attr_offset: usize,
+) -> bool {
+    if instance.is_type_object(object) {
+        return false;
+    }
+    let ty = instance.type_of(object);
+    let type_address = ty.as_ptr() as usize;
+    let version = instance.type_version();
+    let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) else { return false; };
+    let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+    if let Some(ic) = code.attr_inline(attr_offset) {
+        if ic.kind == 2
+            && ic.type_address == type_address
+            && ic.type_version == version
+            && ic.mapping_address == mapping.as_ptr() as usize
+            && ic.keys_version == dict.version()
+        {
+            if let Some((key, current)) = dict.entry(ic.position) {
+                if instance.text_of(key) == Some(name) {
+                    if current == value {
+                        unsafe { instance.release_object(value.as_ptr()) };
+                        return true;
+                    }
+                    let replaced = dict.set_value_at(ic.position, value);
+                    if let Some(old) = replaced {
+                        unsafe { instance.release_object(old.as_ptr()) };
+                    }
+                    return true;
+                }
+            }
+        }
+    }
+    if instance
+        .type_lookup_owner(ty, "__setattr__")
+        .is_some_and(|(owner, _)| !instance.hot_type(HotId::Object).is_some_and(|object| object == owner))
+        || instance.type_lookup(ty, name).is_some()
+    {
+        return false;
+    }
+    if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
+        let replaced = dict.set_value_at(position, value);
+        if let Some(old) = replaced {
+            unsafe { instance.release_object(old.as_ptr()) };
+        }
+        code.set_attr_inline(attr_offset, crate::code::AttrInline {
+            kind: 2,
+            type_address,
+            type_version: version,
+            mapping_address: mapping.as_ptr() as usize,
+            keys_version: dict.version(),
+            position,
+        });
+        true
+    } else {
+        instance.dict_set(mapping, name, value);
+        let position = instance.dict_position_by_name_public(mapping, name);
+        if let Some(position) = position {
+            code.set_attr_inline(attr_offset, crate::code::AttrInline {
+                kind: 2,
+                type_address,
+                type_version: version,
+                mapping_address: mapping.as_ptr() as usize,
+                keys_version: dict.version(),
+                position,
+            });
+        }
+        true
+    }
+}
+
 pub(crate) fn try_execute(
     instance: &Instance,
     frame: &Frame,
@@ -232,6 +404,28 @@ pub(crate) fn try_execute(
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
             store_loop_item(instance, frame, store_slot, result)?;
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
+        }
+        Some(QuickFused::AddAttrLocal { store_slot, local, global_index, attr_index, attr_offset, next_offset }) => {
+            let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
+            let Some(value) = fast_attr_read(instance, code, object, name, attr_offset) else { return Ok(false); };
+            let Some(value) = is_exact_int(instance, value) else { return Ok(false); };
+            let Some(result) = apply_add(local, value) else { return Ok(false); };
+            store_loop_item(instance, frame, store_slot, result)?;
+            finish_quick(instance, frame, plan, local, result, next_offset, decoder)
+        }
+        Some(QuickFused::StoreAttrConst { store_slot, amount, global_index, attr_index, attr_offset, next_offset }) => {
+            let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
+            let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
+            let value = instance.new_int(amount);
+            if !fast_attr_write(instance, code, object, name, value, attr_offset) {
+                unsafe { instance.release_object(value.as_ptr()) };
+                return Ok(false);
+            }
+            store_loop_item(instance, frame, store_slot, value)?;
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(next_offset);
+            Ok(true)
         }
         Some(QuickFused::AddLenList { store_slot, local, global_index, next_offset }) => {
             let Some(len_fn) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };

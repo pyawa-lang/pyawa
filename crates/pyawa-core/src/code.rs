@@ -41,10 +41,23 @@ pub(crate) enum QuickFused {
     AddConstLocal { local: u32, amount: i64, next_offset: usize },
     AddConstLocalFromStoreLoad { store_slot: u32, local: u32, amount: i64, next_offset: usize },
     AddLenList { store_slot: u32, local: u32, global_index: u32, next_offset: usize },
+    AddAttrLocal { store_slot: u32, local: u32, global_index: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
+    StoreAttrConst { store_slot: u32, amount: i64, global_index: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct AttrInline {
+    pub(crate) kind: u8,
+    pub(crate) type_address: usize,
+    pub(crate) type_version: u64,
+    pub(crate) mapping_address: usize,
+    pub(crate) keys_version: u64,
+    pub(crate) position: usize,
 }
 
 pub struct QuickPlan {
     pub(crate) entries: Vec<Option<QuickFused>>,
+    pub(crate) attr_slots: Vec<core::cell::Cell<Option<AttrInline>>>,
     pub(crate) has_any: bool,
     pub(crate) hits: core::cell::Cell<u64>,
 }
@@ -258,6 +271,21 @@ impl CodeObject {
             .map(|plan| plan as *const QuickPlan)
     }
 
+    pub(crate) fn attr_inline(&self, offset: usize) -> Option<AttrInline> {
+        self.quickening
+            .borrow()
+            .as_ref()
+            .and_then(|plan| plan.attr_slots.get(offset / 2).and_then(|slot| slot.get()))
+    }
+
+    pub(crate) fn set_attr_inline(&self, offset: usize, entry: AttrInline) {
+        if let Some(plan) = self.quickening.borrow().as_ref() {
+            if let Some(slot) = plan.attr_slots.get(offset / 2) {
+                slot.set(Some(entry));
+            }
+        }
+    }
+
     pub(crate) fn quick_plan_ready(&self) -> bool {
         self.quickening.borrow().is_some()
     }
@@ -266,18 +294,9 @@ impl CodeObject {
         *self.quickening.borrow_mut() = Some(plan);
     }
 
-    pub(crate) fn quick_fused_at(&self, offset: usize) -> Option<QuickFused> {
-        self.quickening
-            .borrow()
-            .as_ref()
-            .and_then(|plan| plan.entries.get(offset / 2).copied().flatten())
-    }
 
-    pub(crate) fn quickening_hit(&self) {
-        if let Some(plan) = self.quickening.borrow().as_ref() {
-            plan.hits.set(plan.hits.get() + 1);
-        }
-    }
+
+
 
     /// `BC-4`：常量表条数（`co_consts` 的长度）。
     pub fn const_count(&self) -> usize {
