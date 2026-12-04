@@ -871,9 +871,13 @@ fn try_native_block(
     let mut local_current = local_native.map(|(_, current, _)| current);
     let delta = local_native.map(|(_, _, delta)| delta);
     let local_slot = local_native.map(|(slot, _, _)| slot);
+    // **W5-5**：循环变量延迟到退出时绑定。body 无调用/无 GC/无 trace ⇒ 循环内不可观察；
+    // 每次迭代仍预约 item 的 GC 计数，退出时用预留分配造最后一个值。
+    let mut last_value: Option<(i64, bool)> = None;
     let mut ran = 0u64;
     while pos < bound {
         if instance.interrupted() {
+            bind_loop_last(instance, frame, block.store_slot, last_value)?;
             state.set_kind(crate::builtin_objects::ItStateKind::Islice {
                 inner,
                 start,
@@ -906,12 +910,7 @@ fn try_native_block(
         count_value = next_count;
         // SAFETY: 刚验证 step==1 且未溢出。
         counter.bump().expect("刚校验过上界");
-        let item = if item_count == 1 {
-            instance.new_int_reserved(item_value)
-        } else {
-            instance.new_int(item_value)
-        };
-        bind_local(instance, frame, block.store_slot, item)?;
+        last_value = Some((item_value, item_count == 1));
         if let Some((slot, value)) = new_local {
             if local_count == 1 {
                 let pointer = frame.local_plain(slot as usize).expect("刚读过局部");
@@ -930,6 +929,7 @@ fn try_native_block(
         }
         ran += 1;
     }
+    bind_loop_last(instance, frame, block.store_slot, last_value)?;
     state.set_kind(crate::builtin_objects::ItStateKind::Islice {
         inner,
         start,
@@ -942,6 +942,24 @@ fn try_native_block(
         plan.hits.set(plan.hits.get() + ran);
     }
     Ok(ran > 0)
+}
+
+/// 绑定延迟的循环变量：`reserved` 表示该 item 的 GC 计数已在迭代中预约。
+fn bind_loop_last(
+    instance: &Instance,
+    frame: &Frame,
+    slot: u32,
+    last: Option<(i64, bool)>,
+) -> Result<(), ExecError> {
+    let Some((value, reserved)) = last else {
+        return Ok(());
+    };
+    let item = if reserved {
+        instance.new_int_reserved(value)
+    } else {
+        instance.new_int(value)
+    };
+    bind_local(instance, frame, slot, item)
 }
 
 #[inline]
