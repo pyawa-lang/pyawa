@@ -246,6 +246,8 @@ py_object! {
         locals: RefCell<Vec<Option<NonNull<Header>>>>,
         /// **W3a**：按指令偏移缓存属性安全形状（不改字节码/ABI）。
         attr_cache: RefCell<Vec<AttrCacheEntry>>,
+        /// **W4a-1**：本帧 lazy 私有执行计划（不改变 `co_code`/`dis`）。
+        quick_plan: RefCell<Option<crate::executor::quickening::QuickPlan>>,
         /// **`LOAD_NAME`／`STORE_NAME` 的落点**：类体／模块帧的"局部变量"是一个**映射**
         /// （`dict`），而不是槽数组——`__build_class__` 把类命名空间交给类体帧。
         namespace: RefCell<Option<NonNull<Header>>>,
@@ -438,6 +440,7 @@ impl Frame {
             f_back: RefCell::new(None),
             locals: RefCell::new(vec![None; info.nlocals()]),
             attr_cache: RefCell::new(Vec::new()),
+            quick_plan: RefCell::new(None),
             namespace: RefCell::new(None),
             globals: RefCell::new(None),
             stack: RefCell::new(Vec::with_capacity(info.stacksize())),
@@ -542,6 +545,27 @@ impl Frame {
 
     /// **BC-43**：入栈。`value` 是**新引用**（`OM-16`），成功后由帧托管；
     /// 失败（栈满）时**引用仍归调用方**。
+    pub(crate) fn quick_plan_ready(&self) -> bool {
+        self.quick_plan.borrow().is_some()
+    }
+
+    pub(crate) fn install_quick_plan(&self, plan: crate::executor::quickening::QuickPlan) {
+        *self.quick_plan.borrow_mut() = Some(plan);
+    }
+
+    pub(crate) fn quick_fused_at(&self, offset: usize) -> Option<crate::executor::quickening::QuickFused> {
+        self.quick_plan
+            .borrow()
+            .as_ref()
+            .and_then(|plan| plan.entries.get(offset / 2).copied().flatten())
+    }
+
+    pub(crate) fn quickening_hit(&self) {
+        if let Some(plan) = self.quick_plan.borrow().as_ref() {
+            plan.hits.set(plan.hits.get() + 1);
+        }
+    }
+
     /// **W3a**：按指令字节偏移取属性形状缓存（0 表示未缓存）。
     pub(crate) fn attr_cache_entry(&self, offset: usize) -> AttrCacheEntry {
         self.attr_cache.borrow().get(offset / 2).copied().unwrap_or_default()
@@ -885,6 +909,10 @@ impl Frame {
         if let Some(state) = self.suspension.borrow_mut().as_mut() {
             state.armed = armed;
         }
+    }
+
+    pub(crate) fn has_suspension(&self) -> bool {
+        self.suspension.borrow().is_some()
     }
 
     pub(crate) fn suspension_armed(&self) -> bool {
