@@ -44,7 +44,7 @@ fn counting_class(vm: &Vm, globals: NonNull<Header>) -> NonNull<Header> {
         Vec::new(),
         vec![Some(none)],
         Vec::new(),
-    ));
+    core::cell::RefCell::new(None)));
     // `def __next__(self):`
     //     if counter >= 3: raise StopIteration     # COMPARE_OP(>=) → TO_BOOL → POP_JUMP_IF_TRUE
     //     counter = counter + 1                    # STORE_GLOBAL 0
@@ -89,7 +89,7 @@ fn counting_class(vm: &Vm, globals: NonNull<Header>) -> NonNull<Header> {
         Vec::new(),
         vec![Some(none)],
         Vec::new(),
-    ));
+    core::cell::RefCell::new(None)));
     // 两个方法都包成 `function`（属性通道只对 function 绑 self）
     // `FunctionObject::new` **接手** `__globals__` 的那份引用（`OM-16`）⇒ 两个函数各要一份
     let iter_function = vm.instance.alloc(pyawa_core::FunctionObject::new(

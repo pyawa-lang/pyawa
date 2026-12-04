@@ -5,6 +5,7 @@
 //! 那需要值表示与容器，现在写会替 `SPEC-object-model.md` §12 做主。
 
 use crate::HotId;
+use core::cell::RefCell;
 use core::ptr::NonNull;
 
 use crate::header::Header;
@@ -32,6 +33,62 @@ pub fn localsplus_kinds_from(
         kinds.push(SlotKind::Free);
     }
     kinds
+}
+
+#[derive(Clone, Copy, Debug)]
+#[allow(dead_code)]
+pub(crate) enum QuickFused {
+    AddConstLocal { local: u32, amount: i64, next_offset: usize },
+    AddConstLocalFromStoreLoad { store_slot: u32, local: u32, amount: i64, next_offset: usize },
+    AddLenList { store_slot: u32, local: u32, global_index: u32, next_offset: usize },
+    AddAttrLocal { store_slot: u32, local: u32, global_index: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
+    StoreAttrConst { store_slot: u32, amount: i64, global_index: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct AttrInline {
+    pub(crate) kind: u8,
+    pub(crate) type_address: usize,
+    pub(crate) type_version: u64,
+    pub(crate) mapping_address: usize,
+    pub(crate) keys_version: u64,
+    pub(crate) position: usize,
+    pub(crate) key_address: usize,
+    pub(crate) value_address: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct GlobalInline {
+    pub(crate) globals_address: usize,
+    pub(crate) globals_version: u64,
+    pub(crate) mapping_address: usize,
+    pub(crate) keys_version: u64,
+    pub(crate) position: usize,
+    pub(crate) key_address: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum BlockBody {
+    AddConst { local: u32, amount: i64 },
+    AddLen { local: u32, global_index: u32 },
+    AddAttr { local: u32, global_index: u32, attr_index: u32, attr_offset: usize },
+    StoreAttr { global_index: u32, attr_index: u32, attr_offset: usize },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct QuickBlock {
+    pub(crate) store_slot: u32,
+    pub(crate) body: BlockBody,
+}
+
+pub struct QuickPlan {
+    pub(crate) entries: Vec<Option<QuickFused>>,
+    pub(crate) blocks: Vec<Option<QuickBlock>>,
+    pub(crate) has_blocks: bool,
+    pub(crate) attr_slots: Vec<core::cell::Cell<Option<AttrInline>>>,
+    pub(crate) global_slots: Vec<core::cell::Cell<Option<GlobalInline>>>,
+    pub(crate) has_any: bool,
+    pub(crate) hits: core::cell::Cell<u64>,
 }
 
 py_object! {
@@ -81,6 +138,8 @@ py_object! {
         /// 由编译器产出（`crate::compile`），空表表示"这份 code object 没有位置信息"。
         /// **`BC-4` 扩**：每项可空（合成指令的四个元素都是 `None`）。
         positions: Vec<(Option<u32>, Option<u32>, Option<u32>, Option<u32>)>,
+        /// **W4a-1**：lazy 私有执行计划（不改变 `co_code`/`dis`）。
+        quickening: RefCell<Option<QuickPlan>>,
     }
 }
 
@@ -149,6 +208,11 @@ impl CodeObject {
     /// `BC-4`：第 `index` 个名字表项（`co_names`）；`LOAD_ATTR` 一族按它找属性名。
     pub fn name_at(&self, index: usize) -> Option<&str> {
         self.names.get(index).map(String::as_str)
+    }
+
+    /// `BC-4`：`co_names` 条数（W4b-2c 的 GlobalInline 槽按名字下标分配）。
+    pub fn name_count(&self) -> usize {
+        self.names.len()
     }
 
     /// `BC-4`／**BC-56**：第 `slot` 个局部槽的名字（参数绑定按名字匹配关键字实参）。
@@ -231,6 +295,44 @@ impl CodeObject {
     pub fn instruction_count(&self) -> usize {
         self.code.len() / 2
     }
+
+    /// **W4b-1**：计划装好后**不再变更**（只 hit 计数用 Cell），返回稳定裸指针，
+    /// 调用方在 code object 存活期间以共享借用读取；RefCell 只在安装时短暂借用。
+    pub(crate) fn quick_plan_ptr(&self) -> Option<*const QuickPlan> {
+        self.quickening
+            .borrow()
+            .as_ref()
+            .map(|plan| plan as *const QuickPlan)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn attr_inline(&self, offset: usize) -> Option<AttrInline> {
+        self.quickening
+            .borrow()
+            .as_ref()
+            .and_then(|plan| plan.attr_slots.get(offset / 2).and_then(|slot| slot.get()))
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn set_attr_inline(&self, offset: usize, entry: AttrInline) {
+        if let Some(plan) = self.quickening.borrow().as_ref() {
+            if let Some(slot) = plan.attr_slots.get(offset / 2) {
+                slot.set(Some(entry));
+            }
+        }
+    }
+
+    pub(crate) fn quick_plan_ready(&self) -> bool {
+        self.quickening.borrow().is_some()
+    }
+
+    pub(crate) fn install_quick_plan(&self, plan: QuickPlan) {
+        *self.quickening.borrow_mut() = Some(plan);
+    }
+
+
+
+
 
     /// `BC-4`：常量表条数（`co_consts` 的长度）。
     pub fn const_count(&self) -> usize {
@@ -542,7 +644,7 @@ unsafe fn code_replace_native(
             exceptiontable,
             consts,
             positions,
-        ))
+        core::cell::RefCell::new(None)))
         .into_raw()
         .cast::<Header>())
 }

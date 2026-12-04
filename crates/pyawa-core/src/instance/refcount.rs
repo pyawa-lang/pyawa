@@ -44,6 +44,17 @@ static REF_TRACKED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashS
     std::sync::OnceLock::new();
 
 impl Instance {
+    /// **W4b-5**：释放待处理栈是否为空。原生循环里释放 int 会走同一 `release_zero`
+    /// 路径；栈里若已有“终结延迟判定”的对象，就可能在这里跑用户 `__del__`，必须先回落。
+    pub(crate) fn has_pending_releases(&self) -> bool {
+        !self.pending.borrow().is_empty()
+    }
+
+    /// **W4b-5**：是否有被推迟的 `gc.collect()`（释放链结束后会真的跑）。
+    pub(crate) fn has_deferred_gc(&self) -> bool {
+        self.gc_deferred.get()
+    }
+
     /// **B3 试点**（round 252）：调用边 canary 是否开 —— 与释放路径**同一快照位**
     /// （`Instance::new` 时从 `PYAWA_REFCOUNT_CANARY` 采；见 `diag::release_diag_bits`）。
     #[inline]

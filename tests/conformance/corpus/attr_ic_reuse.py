@@ -1,0 +1,30 @@
+# 普通 LOAD_ATTR/STORE_ATTR 的 CodeObject 级缓存跨实例/跨调用复用（W4b-2c）。
+class C:
+    pass
+
+
+a = C()
+b = C()
+a.x = 1
+b.x = 2
+
+
+def get(o):
+    return o.x
+
+
+def put(o, v):
+    o.x = v
+
+
+total = 0
+i = 0
+while i < 50:
+    total += get(a)
+    total += get(b)
+    put(a, 3)
+    put(b, 4)
+    total += get(a)
+    i += 1
+
+x = total

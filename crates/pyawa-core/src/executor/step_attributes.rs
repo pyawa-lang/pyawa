@@ -19,6 +19,23 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     let object = frame.get().pop()?;
                     // **W3a**：实例属性形状缓存（默认 __getattribute__、无 __getattr__、类型上无此名）。
                     let offset = frame.get().instruction_pointer();
+                    let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
+                    if let Some(plan) = plan {
+                        if let Some(value) = crate::executor::quickening::attr_read_hit(
+                            instance, plan, offset, object, name,
+                        ) {
+                            let pushed = push(instance, frame.get(), value).and_then(|()| {
+                                if method_flag {
+                                    push(instance, frame.get(), instance.singletons().null())
+                                } else {
+                                    Ok(())
+                                }
+                            });
+                            release(instance, object);
+                            pushed?;
+                            return Ok(Step::Continue);
+                        }
+                    }
                     let object_type = instance.type_of(object);
                     let type_address = object_type.as_ptr() as usize;
                     let cached = frame.get().attr_cache_entry(offset);
@@ -33,10 +50,29 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                 if dict.version() == cached.mapping_version {
                                     if let Some((key, value)) = dict.entry(cached.position) {
                                         if instance.text_of(key) == Some(name) {
-                                            push(instance, frame.get(), value)?;
-                                            if method_flag {
-                                                push(instance, frame.get(), instance.singletons().null())?;
+                                            if let Some(plan) = plan {
+                                                if let Some(slot) = plan.attr_slots.get(offset / 2) {
+                                                    slot.set(Some(crate::code::AttrInline {
+                                                        kind: 1,
+                                                        type_address,
+                                                        type_version: version,
+                                                        mapping_address: cached.mapping_address,
+                                                        keys_version: cached.mapping_version,
+                                                        position: cached.position,
+                                                        key_address: key.as_ptr() as usize,
+                                                        value_address: 0,
+                                                    }));
+                                                }
                                             }
+                                            let pushed = push(instance, frame.get(), value).and_then(|()| {
+                                                if method_flag {
+                                                    push(instance, frame.get(), instance.singletons().null())
+                                                } else {
+                                                    Ok(())
+                                                }
+                                            });
+                                            release(instance, object);
+                                            pushed?;
                                             return Ok(Step::Continue);
                                         }
                                     }
@@ -58,19 +94,42 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             if let Some(value) = instance.dict_get(mapping, name) {
                                 if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
                                     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                                    let keys_version = dict.version();
                                     frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
                                         kind: 1,
                                         type_address,
                                         type_version: version,
                                         mapping_address: mapping.as_ptr() as usize,
-                                        mapping_version: dict.version(),
+                                        mapping_version: keys_version,
                                         position,
                                     });
+                                    if let Some(plan) = plan {
+                                        if let Some(slot) = plan.attr_slots.get(offset / 2) {
+                                            let key_address = dict.entry(position)
+                                                .map(|(key, _)| key.as_ptr() as usize)
+                                                .unwrap_or(0);
+                                            slot.set(Some(crate::code::AttrInline {
+                                                kind: 1,
+                                                type_address,
+                                                type_version: version,
+                                                mapping_address: mapping.as_ptr() as usize,
+                                                keys_version,
+                                                position,
+                                                key_address,
+                                                value_address: 0,
+                                            }));
+                                        }
+                                    }
                                 }
-                                push(instance, frame.get(), value)?;
-                                if method_flag {
-                                    push(instance, frame.get(), instance.singletons().null())?;
-                                }
+                                let pushed = push(instance, frame.get(), value).and_then(|()| {
+                                    if method_flag {
+                                        push(instance, frame.get(), instance.singletons().null())
+                                    } else {
+                                        Ok(())
+                                    }
+                                });
+                                release(instance, object);
+                                pushed?;
                                 return Ok(Step::Continue);
                             }
                         }
@@ -150,9 +209,19 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     let value = frame.get().pop_fast();
                     // **W3a**：默认 `__setattr__` 且类型上无此名 ⇒ 直写实例 dict。
                     let offset = frame.get().instruction_pointer();
+                    let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
+                    if let Some(plan) = plan {
+                        if crate::executor::quickening::attr_write_hit(
+                            instance, plan, offset, object, value,
+                        ).is_some() {
+                            release(instance, object);
+                            return Ok(Step::Continue);
+                        }
+                    }
                     let object_type = instance.type_of(object);
                     let type_address = object_type.as_ptr() as usize;
                     let version = instance.type_version();
+                    let value_address = value.as_ptr() as usize;
                     let cached = frame.get().attr_cache_entry(offset);
                     let can_fast = (cached.kind == 2
                         && cached.type_address == type_address
@@ -173,7 +242,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             {
                                 let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
                                 if dict.version() == cached.mapping_version {
-                                    if let Some((_, _)) = dict.entry(cached.position) {
+                                    if let Some((key, _)) = dict.entry(cached.position) {
                                         let replaced = unsafe {
                                             (&*mapping.as_ptr().cast::<crate::DictObject>())
                                                 .set_value_at(cached.position, value)
@@ -181,6 +250,21 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                         if let Some(old) = replaced {
                                             unsafe { instance.release_object(old.as_ptr()) };
                                         }
+                                        if let Some(plan) = plan {
+                                            if let Some(slot) = plan.attr_slots.get(offset / 2) {
+                                                slot.set(Some(crate::code::AttrInline {
+                                                    kind: 2,
+                                                    type_address,
+                                                    type_version: version,
+                                                    mapping_address: cached.mapping_address,
+                                                    keys_version: cached.mapping_version,
+                                                    position: cached.position,
+                                                    key_address: key.as_ptr() as usize,
+                                                    value_address,
+                                                }));
+                                            }
+                                        }
+                                        release(instance, object);
                                         return Ok(Step::Continue);
                                     }
                                 }
@@ -189,15 +273,34 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             release(instance, value);
                             if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
                                 let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                                let keys_version = dict.version();
                                 frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
                                     kind: 2,
                                     type_address,
                                     type_version: version,
                                     mapping_address: mapping.as_ptr() as usize,
-                                    mapping_version: dict.version(),
+                                    mapping_version: keys_version,
                                     position,
                                 });
+                                if let Some(plan) = plan {
+                                    if let Some(slot) = plan.attr_slots.get(offset / 2) {
+                                        let key_address = dict.entry(position)
+                                            .map(|(key, _)| key.as_ptr() as usize)
+                                            .unwrap_or(0);
+                                        slot.set(Some(crate::code::AttrInline {
+                                            kind: 2,
+                                            type_address,
+                                            type_version: version,
+                                            mapping_address: mapping.as_ptr() as usize,
+                                            keys_version,
+                                            position,
+                                            key_address,
+                                            value_address,
+                                        }));
+                                    }
+                                }
                             }
+                            release(instance, object);
                             return Ok(Step::Continue);
                         }
                     }

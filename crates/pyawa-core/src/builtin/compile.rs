@@ -190,7 +190,7 @@ fn code_with_filename(
         source.exceptiontable().to_vec(),
         constants,
         source.positions().to_vec(),
-    ));
+    core::cell::RefCell::new(None)));
     code.into_raw().cast::<Header>()
 }
 

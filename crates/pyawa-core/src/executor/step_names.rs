@@ -99,6 +99,19 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                     //   一直能跑 ✓）；先前这里把 NULL 压在**值之前** ✗ ⇒ `CALL` 把 NULL 当可调用 ⇒
                     //   `TypeError: 'NULL' object is not callable` ✓（实测：**函数里调用任何内建都崩** ✗，
                     //   而 `return 5` 之类的非调用语句都好 ✓ ⇒ 夹具只比编译 ✗、语料又没覆盖 ⇒ 一直没暴露 ✗）。
+                    // **W4b-2c**：CodeObject 级全局位置缓存（跨调用共享）；未命中再走 W3a。
+                    let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
+                    if let Some(plan) = plan {
+                        if let Some(value) = crate::executor::quickening::global_load(
+                            instance, frame.get(), code, plan, oparg >> 1,
+                        ) {
+                            push(instance, frame.get(), value)?;
+                            if oparg & 1 != 0 {
+                                push(instance, frame.get(), instance.singletons().null())?;
+                            }
+                            return Ok(Step::Continue);
+                        }
+                    }
                     // **W3a**：全局字典位置缓存（结构版本＋键位置；值替换仍读当前项）。
                     let offset = frame.get().instruction_pointer();
                     let cached = frame.get().attr_cache_entry(offset);

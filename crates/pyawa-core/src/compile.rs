@@ -3093,7 +3093,7 @@ pub fn instantiate_named<'a>(
         unit.exceptiontable.clone(),
         consts,
         unit.positions.clone(),
-    ))
+    core::cell::RefCell::new(None)))
 }
 
 /// **`co_stacksize` 的保守上界**（`BC-43` 只要求"它是值栈上界、越界必须报错"）。

@@ -238,7 +238,7 @@ impl Instance {
             code.exceptiontable().to_vec(),
             consts,
             code.positions().to_vec(),
-        ))
+        core::cell::RefCell::new(None)))
         .into_raw()
         .cast::<Header>()
     }

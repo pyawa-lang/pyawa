@@ -498,6 +498,72 @@ impl Instance {
         ptr
     }
 
+    /// **W4b-5**：与 [`Instance::alloc_int`] 相同，但**不触发 GC 记账**。
+    ///
+    /// 调用方必须先用 [`Instance::reserve_allocations`] 预约过这一次分配；否则
+    /// `gc.get_count()` 会少一格。
+    fn alloc_int_reserved(&self, value: IntValue) -> NonNull<Header> {
+        let reused = self.int_pool.borrow_mut().pop();
+        if let Some(ptr) = reused {
+            return self.reuse_int_reserved(ptr, value);
+        }
+        let int_type = self.singletons().int_type();
+        self.adopt(IntObject::new(int_type, value))
+            .cast::<Header>()
+    }
+
+    /// **W4b-5**：[`Instance::reuse_int`] 的无记账版本（内存复用、活表、字节记账照旧）。
+    fn reuse_int_reserved(&self, ptr: NonNull<Header>, value: IntValue) -> NonNull<Header> {
+        let int_type = self.singletons().int_type();
+        let fresh = IntObject::new(int_type, value);
+        // SAFETY: 与 `reuse_int` 同前提：ptr 来自本实例的 int_pool，布局仍是 IntObject。
+        unsafe {
+            let slot = ptr.cast::<IntObject>().as_ptr();
+            core::ptr::drop_in_place(slot);
+            slot.write(fresh);
+        }
+        let ty = int_type.cast::<crate::TypeObject>();
+        // SAFETY: ty 由注册表持有，存活。
+        let size = unsafe { ty.as_ref() }.instance_size;
+        if self.zombie_trace.get() {
+            self.freed_sites
+                .borrow_mut()
+                .remove(&(ptr.as_ptr() as usize));
+        }
+        self.live.borrow_mut().insert(ptr.as_ptr() as usize);
+        self.account_allocation(size);
+        ptr
+    }
+
+    /// **W4b-5**：预约 `count` 次“会走 `note_allocation` 的分配”的计数。
+    ///
+    /// 若预约会让下一次分配到达回收阈值（或有强制回收请求），返回 `false`；调用方必须
+    /// 改走普通分配，让 GC 在原来的分配点触发。这样块内原生循环可以**保证循环期间没有
+    /// GC/终结器**，从而安全地提升循环不变式。
+    pub(crate) fn reserve_allocations(&self, count: usize) -> bool {
+        if count == 0 {
+            return true;
+        }
+        let Some(next) = self.gc_alloc_count.get().checked_add(count) else {
+            return false;
+        };
+        if self.gc_force_full.get() || next >= self.gc_next_collect.get() {
+            return false;
+        }
+        self.gc_alloc_count.set(next);
+        true
+    }
+
+    /// **W4b-5**：`new_int` 的无记账版本。小整数单例照旧 incref；其余走预留分配。
+    pub(crate) fn new_int_reserved(&self, value: i64) -> NonNull<Header> {
+        if let Some(singleton) = self.singletons().small_int(value) {
+            // SAFETY: 单例由实例持有，存活。
+            unsafe { self.incref_object(singleton.as_ptr()) };
+            return singleton;
+        }
+        self.alloc_int_reserved(IntValue::Small(value))
+    }
+
     /// 在**本实例**的堆上分配一个对象，返回**新引用**（**OM-16**）。
     ///
     /// `value` 由 `T::new(ty, …)` 构造（见 [`crate::py_object!`]）；类型取自它的头部。
@@ -652,5 +718,65 @@ impl Instance {
         // 出现后自动重建 ✓。
         self.types_generation.set(self.types_generation.get() + 1);
         ptr
+    }
+}
+
+impl Instance {
+    /// **W4b-4**：`rc==1`、精确 int、非单例区间、`Small(old)` 时原地改载荷。
+    pub(crate) fn mutate_int_in_place(
+        &self,
+        object: NonNull<Header>,
+        old: i64,
+        new: i64,
+    ) -> bool {
+        if !self.int_in_place_ready(object, old, new) {
+            return false;
+        }
+        // **W4b-5**：先预约计数（不触发 GC），再写；到达阈值就返回 false，让调用方走
+        // 普通分配并在原分配点触发回收。
+        if !self.reserve_allocations(1) {
+            return false;
+        }
+        self.write_int_in_place(object, new);
+        true
+    }
+
+    /// **W4b-5**：分配计数已由调用方 [`Instance::reserve_allocations`] 预约过的原地写。
+    pub(crate) fn mutate_int_in_place_reserved(
+        &self,
+        object: NonNull<Header>,
+        old: i64,
+        new: i64,
+    ) -> bool {
+        if !self.int_in_place_ready(object, old, new) {
+            return false;
+        }
+        self.write_int_in_place(object, new);
+        true
+    }
+
+    /// 原地写的**全部前提**（不含计数）：精确 int、非单例新值、rc==1、旧载荷 `Small(old)`。
+    pub(crate) fn int_in_place_ready(&self, object: NonNull<Header>, old: i64, new: i64) -> bool {
+        if (crate::singleton::SMALL_INT_MIN..=crate::singleton::SMALL_INT_MAX).contains(&new) {
+            return false;
+        }
+        let ty = unsafe { object.as_ref() }.ty();
+        if ty != self.singletons().int_type() {
+            return false;
+        }
+        if unsafe { object.as_ref() }.refcount() != 1 {
+            return false;
+        }
+        // SAFETY: 类型刚确认。
+        let int = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::IntObject>() };
+        int.small_value() == Some(old)
+    }
+
+    /// 写载荷。调用方必须已确认 [`Instance::int_in_place_ready`]，且对象地址在写期间不变。
+    fn write_int_in_place(&self, object: NonNull<Header>, new: i64) {
+        // SAFETY: 前提由调用方保证；只改载荷，不动头部/活表/地址。
+        unsafe {
+            (&mut *object.as_ptr().cast::<crate::builtin_objects::IntObject>()).set_small_value(new);
+        }
     }
 }
