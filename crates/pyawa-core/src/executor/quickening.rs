@@ -23,6 +23,8 @@ fn const_amount(
     None
 }
 
+enum Added { New(NonNull<Header>), InPlace(NonNull<Header>) }
+
 fn is_exact_int(instance: &Instance, value: core::ptr::NonNull<crate::Header>) -> Option<i64> {
     if instance.type_of(value) != instance.singletons().int_type() {
         return None;
@@ -534,14 +536,14 @@ pub(crate) fn try_block(
             return Ok(false);
         }
     }
-    let mut local_result: Option<(u32, i64)> = None;
+    let mut local_result: Option<(u32, i64, NonNull<Header>)> = None;
     let mut same_attr = false;
     match block.body {
         BlockBody::AddConst { local, amount } => {
-            let Some(current) = frame.local_plain(local as usize) else { return Ok(false); };
-            let Some(current) = is_exact_int(instance, current) else { return Ok(false); };
+            let Some(pointer) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(current) = is_exact_int(instance, pointer) else { return Ok(false); };
             let Some(value) = current.checked_add(amount) else { return Ok(false); };
-            local_result = Some((local, value));
+            local_result = Some((local, value, pointer));
         }
         BlockBody::AddLen { local, global_index } => {
             let Some(len_fn) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
@@ -552,20 +554,20 @@ pub(crate) fn try_block(
             if unsafe { &*len_fn.as_ptr().cast::<crate::BuiltinFunctionObject>() }.name() != "len" {
                 return Ok(false);
             }
-            let Some(current) = frame.local_plain(local as usize) else { return Ok(false); };
-            let Some(current) = is_exact_int(instance, current) else { return Ok(false); };
+            let Some(pointer) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(current) = is_exact_int(instance, pointer) else { return Ok(false); };
             let Some(value) = current.checked_add(1) else { return Ok(false); };
-            local_result = Some((local, value));
+            local_result = Some((local, value, pointer));
         }
         BlockBody::AddAttr { local, global_index, attr_index, attr_offset } => {
             let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
             let Some(attr) = fast_attr_read(instance, code, plan, object, name, attr_offset) else { return Ok(false); };
             let Some(attr) = is_exact_int(instance, attr) else { return Ok(false); };
-            let Some(current) = frame.local_plain(local as usize) else { return Ok(false); };
-            let Some(current) = is_exact_int(instance, current) else { return Ok(false); };
+            let Some(pointer) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(current) = is_exact_int(instance, pointer) else { return Ok(false); };
             let Some(value) = current.checked_add(attr) else { return Ok(false); };
-            local_result = Some((local, value));
+            local_result = Some((local, value, pointer));
         }
         BlockBody::StoreAttr { global_index, attr_index, attr_offset } => {
             let Some(object) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
@@ -613,22 +615,14 @@ pub(crate) fn try_block(
         decoder.set_position(offset);
         return Ok(true);
     }
-    let Some((local, value)) = local_result else { return Ok(false); };
-    let result = instance.new_int(value);
-    match frame.set_local(local as usize, Some(result)) {
-        Ok(previous) => {
-            if let Some(previous) = previous {
-                unsafe { instance.release_object(previous.as_ptr()) };
-            }
-            plan.hits.set(plan.hits.get() + 1);
-            decoder.set_position(offset);
-            Ok(true)
-        }
-        Err(error) => {
-            unsafe { instance.release_object(result.as_ptr()) };
-            Err(ExecError::Frame(error))
-        }
-    }
+    let Some((local, value, pointer)) = local_result else { return Ok(false); };
+    let current = match is_exact_int(instance, pointer) { Some(current) => current, None => return Ok(false) };
+    let added = if instance.mutate_int_in_place(pointer, current, value) {
+        Added::InPlace(pointer)
+    } else {
+        Added::New(instance.new_int(value))
+    };
+    finish_quick(instance, frame, plan, local, added, offset, decoder)
 }
 
 pub(crate) fn try_execute(
@@ -642,11 +636,15 @@ pub(crate) fn try_execute(
     if frame.trace_active() || frame.has_suspension() {
         return Ok(false);
     }
-    let apply_add = |local: u32, amount: i64| -> Option<NonNull<Header>> {
-        let current = frame.local_plain(local as usize)?;
-        let current = is_exact_int(instance, current)?;
+    let apply_add = |local: u32, amount: i64| -> Option<Added> {
+        let pointer = frame.local_plain(local as usize)?;
+        let current = is_exact_int(instance, pointer)?;
         let value = current.checked_add(amount)?;
-        Some(instance.new_int(value))
+        if instance.mutate_int_in_place(pointer, current, value) {
+            Some(Added::InPlace(pointer))
+        } else {
+            Some(Added::New(instance.new_int(value)))
+        }
     };
     let fused = plan.entries.get(offset / 2).copied().flatten();
     match fused {
@@ -657,7 +655,9 @@ pub(crate) fn try_execute(
         Some(QuickFused::AddConstLocalFromStoreLoad { store_slot, local, amount, next_offset }) => {
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
             if let Err(error) = store_loop_item(instance, frame, store_slot) {
-                unsafe { instance.release_object(result.as_ptr()) };
+                if let Added::New(pointer) = &result {
+                    unsafe { instance.release_object(pointer.as_ptr()) };
+                }
                 return Err(error);
             }
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
@@ -669,7 +669,9 @@ pub(crate) fn try_execute(
             let Some(value) = is_exact_int(instance, value) else { return Ok(false); };
             let Some(result) = apply_add(local, value) else { return Ok(false); };
             if let Err(error) = store_loop_item(instance, frame, store_slot) {
-                unsafe { instance.release_object(result.as_ptr()) };
+                if let Added::New(pointer) = &result {
+                    unsafe { instance.release_object(pointer.as_ptr()) };
+                }
                 return Err(error);
             }
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
@@ -721,7 +723,9 @@ pub(crate) fn try_execute(
             }
             let Some(result) = apply_add(local, 1) else { return Ok(false); };
             if let Err(error) = store_loop_item(instance, frame, store_slot) {
-                unsafe { instance.release_object(result.as_ptr()) };
+                if let Added::New(pointer) = &result {
+                    unsafe { instance.release_object(pointer.as_ptr()) };
+                }
                 return Err(error);
             }
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
@@ -755,24 +759,31 @@ fn finish_quick(
     frame: &Frame,
     plan: &crate::code::QuickPlan,
     local: u32,
-    result: NonNull<Header>,
+    result: Added,
     next_offset: usize,
     decoder: &mut crate::decode::Decoder,
 ) -> Result<bool, ExecError> {
-    match frame.set_local(local as usize, Some(result)) {
-        Ok(previous) => {
-            if let Some(previous) = previous {
-                unsafe { instance.release_object(previous.as_ptr()) };
+    match result {
+        Added::New(result) => match frame.set_local(local as usize, Some(result)) {
+            Ok(previous) => {
+                if let Some(previous) = previous {
+                    unsafe { instance.release_object(previous.as_ptr()) };
+                }
             }
-            plan.hits.set(plan.hits.get() + 1);
-            decoder.set_position(next_offset);
-            Ok(true)
-        }
-        Err(error) => {
-            unsafe { instance.release_object(result.as_ptr()) };
-            Err(ExecError::Frame(error))
+            Err(error) => {
+                unsafe { instance.release_object(result.as_ptr()) };
+                return Err(ExecError::Frame(error));
+            }
+        },
+        Added::InPlace(pointer) => {
+            if let Err(error) = frame.replace_local_same(local as usize, pointer) {
+                return Err(ExecError::Frame(error));
+            }
         }
     }
+    plan.hits.set(plan.hits.get() + 1);
+    decoder.set_position(next_offset);
+    Ok(true)
 }
 
 

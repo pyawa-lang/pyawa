@@ -30,6 +30,19 @@ py_object! {
     }
 }
 
+impl IntObject {
+    pub(crate) fn small_value(&self) -> Option<i64> {
+        match &self.value {
+            IntValue::Small(value) => Some(*value),
+            IntValue::Big(_) => None,
+        }
+    }
+
+    pub(crate) fn set_small_value(&mut self, value: i64) {
+        self.value = IntValue::Small(value);
+    }
+}
+
 py_object! {
     /// `object` 的实例。*占位*：`object()` 不携带状态。
     pub struct PlainObject {}

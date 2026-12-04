@@ -654,3 +654,38 @@ impl Instance {
         ptr
     }
 }
+
+impl Instance {
+    /// **W4b-4**：`rc==1`、精确 int、非单例区间、`Small(old)` 时原地改载荷。
+    pub(crate) fn mutate_int_in_place(
+        &self,
+        object: NonNull<Header>,
+        old: i64,
+        new: i64,
+    ) -> bool {
+        if (crate::singleton::SMALL_INT_MIN..=crate::singleton::SMALL_INT_MAX).contains(&new) {
+            return false;
+        }
+        let ty = unsafe { object.as_ref() }.ty();
+        if ty != self.singletons().int_type() {
+            return false;
+        }
+        if unsafe { object.as_ref() }.refcount() != 1 {
+            return false;
+        }
+        // SAFETY: 刚确认精确 IntObject；先校验旧值，再 note/write（不跨借用）。
+        let old_ok = {
+            let int = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::IntObject>() };
+            int.small_value() == Some(old)
+        };
+        if !old_ok {
+            return false;
+        }
+        self.note_allocation();
+        // SAFETY: 校验后无借用、对象仍由调用方局部持有，地址不变。
+        unsafe {
+            (&mut *object.as_ptr().cast::<crate::builtin_objects::IntObject>()).set_small_value(new);
+        }
+        true
+    }
+}

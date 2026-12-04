@@ -690,6 +690,33 @@ impl Frame {
         }
     }
 
+    /// **W4b-4**：原地改同址局部（旧值就是同一个指针，不返回/不释放）。
+    pub(crate) fn replace_local_same(
+        &self,
+        slot: usize,
+        value: NonNull<Header>,
+    ) -> Result<(), FrameError> {
+        if self.slot_kind(slot) != SlotKind::Local {
+            return Err(FrameError::SlotOutOfRange {
+                slot,
+                count: self.locals.borrow().len(),
+                site: "replace_local_same",
+            });
+        }
+        let mut locals = self.locals.borrow_mut();
+        match locals.get_mut(slot) {
+            Some(cell) => {
+                *cell = Some(value);
+                Ok(())
+            }
+            None => Err(FrameError::SlotOutOfRange {
+                slot,
+                count: locals.len(),
+                site: "replace_local_same",
+            }),
+        }
+    }
+
     /// **`MAKE_CELL` 的初值来源**：读**原样的**局部槽（此时它还可能是参数值，不是 cell）。
     pub fn raw_local(&self, slot: usize) -> Option<NonNull<Header>> {
         self.locals.borrow().get(slot).copied().flatten()
