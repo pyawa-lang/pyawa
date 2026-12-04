@@ -1506,7 +1506,7 @@ fn advance_repeat(instance: &Instance, iterator: NonNull<Header>, opcode: u8) ->
 }
 
 /// `islice` 的推进分支（从 `advance_iterator` 原样搬来）。
-fn advance_islice(instance: &Instance, iterator: NonNull<Header>, opcode: u8, depth: usize) -> Result<Option<NonNull<Header>>, ExecError> {
+pub(crate) fn advance_islice(instance: &Instance, iterator: NonNull<Header>, opcode: u8, depth: usize) -> Result<Option<NonNull<Header>>, ExecError> {
         // SAFETY: 类型身份刚确认。
         let state = unsafe {
             &*iterator

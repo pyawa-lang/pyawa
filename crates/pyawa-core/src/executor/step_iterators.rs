@@ -72,6 +72,23 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     let iterator = frame.get().peek()?;
                     // SAFETY: iterator 在帧值栈上，存活。
                     let ty = unsafe { iterator.as_ref() }.ty();
+                    // **W3c**：`for _ in range(...)` 直取（跳过通用迭代器分派/类型检查）。
+                    if instance.hot_type_is(HotId::RangeIterator, ty)
+                        || instance.hot_type_is(HotId::LongRangeIterator, ty)
+                    {
+                        match crate::executor::iter_advance::advance_islice(instance, iterator, 0, 0)? {
+                            Some(item) => frame.get().push(item)?,
+                            None => {
+                                push(instance, frame.get(), instance.singletons().null())?;
+                                let target = instruction.jump_target().ok_or(ExecError::Unsupported {
+                                    opcode: opcode_number,
+                                    what: "BC-55：这条指令没有跳转目标",
+                                })?;
+                                decoder.set_position(target);
+                            }
+                        }
+                        return Ok(Step::Continue);
+                    }
                     if ty == instance.hot_type(HotId::Generator).expect("generator 已登记") {
                         // **A-4 P3c**：`FOR_ITER` 的"取下一个"把生成器帧作为**委托帧**压进同一
                         // `execute_stack`（不再 `resume_generator → execute`）：

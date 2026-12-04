@@ -601,6 +601,18 @@ impl Frame {
         popped.ok_or(FrameError::StackUnderflow)
     }
 
+    /// **W3c**：热路径用——有效字节码保证栈非空，省掉诊断 `OnceLock` 读。
+    #[inline]
+    pub(crate) fn pop_fast(&self) -> NonNull<Header> {
+        self.stack.borrow_mut().pop().expect("有效字节码的值栈不会下溢")
+    }
+
+    /// **W3c**：热路径顶读（有效字节码保证非空）。
+    #[inline]
+    pub(crate) fn peek_fast(&self) -> NonNull<Header> {
+        *self.stack.borrow().last().expect("有效字节码的值栈不会空读")
+    }
+
     /// 只看栈顶（**借用**，不转移所有权）。
     pub fn peek(&self) -> Result<NonNull<Header>, FrameError> {
         let top = self.stack.borrow().last().copied();
@@ -627,6 +639,17 @@ impl Frame {
     /// **BC-44**：局部槽数。
     pub fn local_count(&self) -> usize {
         self.locals.borrow().len()
+    }
+
+    /// **W3c**：无 cell/free 槽时直读 locals（热路径）。
+    #[inline]
+    pub(crate) fn has_cells(&self) -> bool {
+        !self.slot_to_cell.is_empty()
+    }
+
+    #[inline]
+    pub(crate) fn local_plain(&self, slot: usize) -> Option<NonNull<Header>> {
+        self.locals.borrow().get(slot).copied().flatten()
     }
 
     /// 读**槽**（**借用**）。cell／free 槽给的是**那个 cell 对象**（闭包元组要的正是它，

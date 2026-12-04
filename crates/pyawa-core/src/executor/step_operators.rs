@@ -57,8 +57,11 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // 协议钩子）时，rich compare 期间的用户调用走**挂起内核**（不嵌套 execute）。
                     // 其余形态（内建容器/数值/混合类型/host 对象）保持旧路径逐字节不变。
                     // **W2 热路径**：`int` 精确类型的六种比较，跳过覆写查询。
-                    if let (Ok(right), Ok(left)) =
-                        (frame.get().peek(), frame.get().peek_from_top(2))
+                    let right = frame.get().peek_fast();
+                    let left = {
+                        let stack = frame.get().stack.borrow();
+                        *stack.get(stack.len().saturating_sub(2)).expect("两层比较")
+                    };
                     {
                         if instance.type_of(left) == instance.singletons().int_type()
                             && instance.type_of(right) == instance.singletons().int_type()
@@ -72,8 +75,8 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     ">" => a > b,
                                     _ => a >= b,
                                 };
-                                let _ = frame.get().pop();
-                                let _ = frame.get().pop();
+                                frame.get().pop_fast();
+                                frame.get().pop_fast();
                                 release(instance, left);
                                 release(instance, right);
                                 push(instance, frame.get(), instance.singletons().boolean(truth))?;
@@ -138,8 +141,8 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     }
                 }
                 "BINARY_OP" => {
-                    let right = frame.get().pop()?;
-                    let left = frame.get().pop()?;
+                    let right = frame.get().pop_fast();
+                    let left = frame.get().pop_fast();
 
                     // BC-39：oparg 对应 `get_nb_ops()` 的顺序；BC-50：名字从表里取，不写死
                     let name = opcode::get_nb_ops()

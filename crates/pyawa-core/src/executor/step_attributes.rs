@@ -146,8 +146,8 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             .collect();
                         eprintln!("[store_attr_stack] depth={} items=[{}]", depth_before, items.join(","));
                     }
-                    let object = frame.get().pop()?;
-                    let value = frame.get().pop()?;
+                    let object = frame.get().pop_fast();
+                    let value = frame.get().pop_fast();
                     // **W3a**：默认 `__setattr__` 且类型上无此名 ⇒ 直写实例 dict。
                     let offset = frame.get().instruction_pointer();
                     let object_type = instance.type_of(object);
@@ -167,16 +167,37 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             && instance.type_lookup(object_type, name).is_none());
                     if can_fast {
                         if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, object) {
-                            if cached.kind != 2 {
+                            if cached.kind == 2
+                                && cached.mapping_address == mapping.as_ptr() as usize
+                                && cached.mapping_version != 0
+                            {
+                                let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                                if dict.version() == cached.mapping_version {
+                                    if let Some((_, _)) = dict.entry(cached.position) {
+                                        let replaced = unsafe {
+                                            (&*mapping.as_ptr().cast::<crate::DictObject>())
+                                                .set_value_at(cached.position, value)
+                                        };
+                                        if let Some(old) = replaced {
+                                            unsafe { instance.release_object(old.as_ptr()) };
+                                        }
+                                        return Ok(Step::Continue);
+                                    }
+                                }
+                            }
+                            instance.dict_set(mapping, name, value);
+                            release(instance, value);
+                            if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
+                                let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
                                 frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
                                     kind: 2,
                                     type_address,
                                     type_version: version,
-                                    ..Default::default()
+                                    mapping_address: mapping.as_ptr() as usize,
+                                    mapping_version: dict.version(),
+                                    position,
                                 });
                             }
-                            instance.dict_set(mapping, name, value);
-                            release(instance, value);
                             return Ok(Step::Continue);
                         }
                     }
