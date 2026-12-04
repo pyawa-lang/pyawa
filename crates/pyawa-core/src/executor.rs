@@ -2764,6 +2764,9 @@ fn run_frame<'a>(
     let code: &'a CodeObject = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
     let frame = &slot.frame;
     crate::executor::quickening::ensure(instance, code);
+    // **W4b-1**：计划建好后不可变；无融合的 code 完全跳过 `try_execute`。
+    let quick_plan = code.quick_plan_ptr();
+    let quick_active = quick_plan.filter(|plan| unsafe { &**plan }.has_any);
     let slot_trace = slot_trace_enabled();
     // **每实例内存配额**（`OM-3` 扩，沙箱硬需求）：配额为 0（默认宿主）时只多读一次 `Cell`
     // （在循环外读一次本地量 ⇒ 每条指令只剩一个分支 ✓）；命中位由分配器置、这里**取走**并抛
@@ -2810,14 +2813,19 @@ fn run_frame<'a>(
         }
         let opcode_number = instruction.opcode;
         frame.get().set_instruction_pointer(instruction.offset);
-        if crate::executor::quickening::try_execute(
-            instance,
-            frame.get(),
-            code,
-            instruction.offset,
-            &mut slot.decoder,
-        )? {
-            continue;
+        if let Some(plan) = quick_active {
+            // SAFETY: 计划装好后不再变更（条目只读，hit 为 Cell）。
+            let plan = unsafe { &*plan };
+            if crate::executor::quickening::try_execute(
+                instance,
+                frame.get(),
+                code,
+                plan,
+                instruction.offset,
+                &mut slot.decoder,
+            )? {
+                continue;
+            }
         }
         slot.call_offset = instruction.offset;
         // **本地追踪的 `'line'` 事件**（round 181）：只有 `f_trace` 被设成可调用值时

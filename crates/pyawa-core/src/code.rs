@@ -45,6 +45,7 @@ pub(crate) enum QuickFused {
 
 pub struct QuickPlan {
     pub(crate) entries: Vec<Option<QuickFused>>,
+    pub(crate) has_any: bool,
     pub(crate) hits: core::cell::Cell<u64>,
 }
 
@@ -246,6 +247,15 @@ impl CodeObject {
     /// `BC-33`：码元数（每码元 2 字节）。
     pub fn instruction_count(&self) -> usize {
         self.code.len() / 2
+    }
+
+    /// **W4b-1**：计划装好后**不再变更**（只 hit 计数用 Cell），返回稳定裸指针，
+    /// 调用方在 code object 存活期间以共享借用读取；RefCell 只在安装时短暂借用。
+    pub(crate) fn quick_plan_ptr(&self) -> Option<*const QuickPlan> {
+        self.quickening
+            .borrow()
+            .as_ref()
+            .map(|plan| plan as *const QuickPlan)
     }
 
     pub(crate) fn quick_plan_ready(&self) -> bool {

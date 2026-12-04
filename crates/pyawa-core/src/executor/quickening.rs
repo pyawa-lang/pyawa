@@ -200,7 +200,8 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             });
         }
     }
-    code.install_quick_plan(QuickPlan { entries, hits: core::cell::Cell::new(0) });
+    let has_any = entries.iter().any(Option::is_some);
+    code.install_quick_plan(QuickPlan { entries, has_any, hits: core::cell::Cell::new(0) });
 }
 
 /// 尝试执行当前偏移的融合项；返回 `true` 表示已消费本组并推进 decoder。
@@ -208,6 +209,7 @@ pub(crate) fn try_execute(
     instance: &Instance,
     frame: &Frame,
     code: &CodeObject,
+    plan: &crate::code::QuickPlan,
     offset: usize,
     decoder: &mut crate::decode::Decoder,
 ) -> Result<bool, ExecError> {
@@ -220,16 +222,16 @@ pub(crate) fn try_execute(
         let value = current.checked_add(amount)?;
         Some(instance.new_int(value))
     };
-    let fused = code.quick_fused_at(offset);
+    let fused = plan.entries.get(offset / 2).copied().flatten();
     match fused {
         Some(QuickFused::AddConstLocal { local, amount, next_offset }) => {
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
-            finish_quick(instance, frame, code, local, result, next_offset, decoder)
+            finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
         Some(QuickFused::AddConstLocalFromStoreLoad { store_slot, local, amount, next_offset }) => {
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
             store_loop_item(instance, frame, store_slot, result)?;
-            finish_quick(instance, frame, code, local, result, next_offset, decoder)
+            finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
         Some(QuickFused::AddLenList { store_slot, local, global_index, next_offset }) => {
             let Some(len_fn) = global_value(instance, frame, code, global_index as usize) else { return Ok(false); };
@@ -242,7 +244,7 @@ pub(crate) fn try_execute(
             }
             let Some(result) = apply_add(local, 1) else { return Ok(false); };
             store_loop_item(instance, frame, store_slot, result)?;
-            finish_quick(instance, frame, code, local, result, next_offset, decoder)
+            finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
         None => Ok(false),
     }
@@ -273,7 +275,7 @@ fn store_loop_item(
 fn finish_quick(
     instance: &Instance,
     frame: &Frame,
-    code: &CodeObject,
+    plan: &crate::code::QuickPlan,
     local: u32,
     result: NonNull<Header>,
     next_offset: usize,
@@ -284,7 +286,7 @@ fn finish_quick(
             if let Some(previous) = previous {
                 unsafe { instance.release_object(previous.as_ptr()) };
             }
-            code.quickening_hit();
+            plan.hits.set(plan.hits.get() + 1);
             decoder.set_position(next_offset);
             Ok(true)
         }
