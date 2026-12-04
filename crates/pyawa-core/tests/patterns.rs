@@ -402,7 +402,7 @@ fn match_program(vm: &Vm, subject: core::ptr::NonNull<pyawa_core::Header>) -> py
             Some(none),
         ],
     
-    Vec::new(),))
+    Vec::new(),core::cell::RefCell::new(None)))
 }
 
 /// 把返回的对象读成"命中哪一支 + 绑定值"（与夹具同形）。

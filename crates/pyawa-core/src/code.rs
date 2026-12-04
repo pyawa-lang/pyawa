@@ -5,6 +5,7 @@
 //! 那需要值表示与容器，现在写会替 `SPEC-object-model.md` §12 做主。
 
 use crate::HotId;
+use core::cell::RefCell;
 use core::ptr::NonNull;
 
 use crate::header::Header;
@@ -32,6 +33,17 @@ pub fn localsplus_kinds_from(
         kinds.push(SlotKind::Free);
     }
     kinds
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum QuickFused {
+    AddConstLocal { local: u32, amount: i64, next_offset: usize },
+    AddConstLocalFromStoreLoad { store_slot: u32, local: u32, amount: i64, next_offset: usize },
+}
+
+pub struct QuickPlan {
+    pub(crate) entries: Vec<Option<QuickFused>>,
+    pub(crate) hits: core::cell::Cell<u64>,
 }
 
 py_object! {
@@ -81,6 +93,8 @@ py_object! {
         /// 由编译器产出（`crate::compile`），空表表示"这份 code object 没有位置信息"。
         /// **`BC-4` 扩**：每项可空（合成指令的四个元素都是 `None`）。
         positions: Vec<(Option<u32>, Option<u32>, Option<u32>, Option<u32>)>,
+        /// **W4a-1**：lazy 私有执行计划（不改变 `co_code`/`dis`）。
+        quickening: RefCell<Option<QuickPlan>>,
     }
 }
 
@@ -230,6 +244,27 @@ impl CodeObject {
     /// `BC-33`：码元数（每码元 2 字节）。
     pub fn instruction_count(&self) -> usize {
         self.code.len() / 2
+    }
+
+    pub(crate) fn quick_plan_ready(&self) -> bool {
+        self.quickening.borrow().is_some()
+    }
+
+    pub(crate) fn install_quick_plan(&self, plan: QuickPlan) {
+        *self.quickening.borrow_mut() = Some(plan);
+    }
+
+    pub(crate) fn quick_fused_at(&self, offset: usize) -> Option<QuickFused> {
+        self.quickening
+            .borrow()
+            .as_ref()
+            .and_then(|plan| plan.entries.get(offset / 2).copied().flatten())
+    }
+
+    pub(crate) fn quickening_hit(&self) {
+        if let Some(plan) = self.quickening.borrow().as_ref() {
+            plan.hits.set(plan.hits.get() + 1);
+        }
     }
 
     /// `BC-4`：常量表条数（`co_consts` 的长度）。
@@ -542,7 +577,7 @@ unsafe fn code_replace_native(
             exceptiontable,
             consts,
             positions,
-        ))
+        core::cell::RefCell::new(None)))
         .into_raw()
         .cast::<Header>())
 }

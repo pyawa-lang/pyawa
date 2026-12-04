@@ -846,7 +846,7 @@ fn class_creation_fills_in_the_method_qualname() {
         // 常量表**接手**一份引用 ⇒ 单例要先 `own`（`OM-16`）
         vec![Some(vm.instance.own(none).into_raw())],
         Vec::new(),
-    ));
+    core::cell::RefCell::new(None)));
     // 类体：`m = <函数>`（`MAKE_FUNCTION` ＋ `STORE_NAME`）
     let body = vm.code_with_names(
         8,

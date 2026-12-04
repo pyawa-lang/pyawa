@@ -45,7 +45,7 @@ fn the_cell_family_round_trips_the_namespace() {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-    ));
+    core::cell::RefCell::new(None)));
     let namespace = vm.instance.new_dict();
     // `Frame::for_code_with_namespace` **接手**一份命名空间引用 ⇒ 先补一份（`OM-16`）
     // SAFETY: namespace 由本测试持有。

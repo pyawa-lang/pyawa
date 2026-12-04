@@ -73,7 +73,7 @@ fn generator_code(vm: &Vm, returned: i64) -> pyawa_core::Owned<'_, pyawa_core::C
             Some(none),
         ],
     
-    Vec::new(),))
+    Vec::new(),core::cell::RefCell::new(None)))
 }
 
 #[test]
@@ -321,7 +321,7 @@ fn yield_from_code(
         Vec::new(),
         vec![Some(inner), Some(none)],
     
-    Vec::new(),))
+    Vec::new(),core::cell::RefCell::new(None)))
 }
 
 #[test]
@@ -599,7 +599,7 @@ fn catching_generator_code(vm: &Vm) -> pyawa_core::Owned<'_, pyawa_core::CodeObj
             Some(vm.constant(5)), // 处理块里让出的标记值（下标 4）
         ],
     
-    Vec::new(),))
+    Vec::new(),core::cell::RefCell::new(None)))
 }
 
 fn call_with_code(

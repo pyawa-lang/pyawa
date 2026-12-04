@@ -2763,7 +2763,7 @@ fn run_frame<'a>(
     // SAFETY: 帧存活，code object 由其持有。
     let code: &'a CodeObject = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
     let frame = &slot.frame;
-    crate::executor::quickening::ensure(instance, frame.get(), code);
+    crate::executor::quickening::ensure(instance, code);
     let slot_trace = slot_trace_enabled();
     // **每实例内存配额**（`OM-3` 扩，沙箱硬需求）：配额为 0（默认宿主）时只多读一次 `Cell`
     // （在循环外读一次本地量 ⇒ 每条指令只剩一个分支 ✓）；命中位由分配器置、这里**取走**并抛

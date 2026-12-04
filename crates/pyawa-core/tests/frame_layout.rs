@@ -76,7 +76,7 @@ fn code(fixture: &Fixture, stacksize: usize, nlocals: usize, ncells: usize, nfre
         vec![0b1000_0001, 0x02],
         Vec::new(),
     
-    Vec::new(),))
+    Vec::new(),core::cell::RefCell::new(None)))
 }
 
 fn leaf(fixture: &Fixture, value: u32) -> Owned<'_, Leaf> {

@@ -175,7 +175,7 @@ fn a_bound_method_repr_uses_the_code_qualname() {
         Vec::new(),
         vec![Some(none)],
         Vec::new(),
-    ));
+    core::cell::RefCell::new(None)));
     let function = vm.instance.alloc(pyawa_core::FunctionObject::new(
         vm.instance.type_named("function").expect("function 已登记"),
         code.into_raw().cast::<Header>(),

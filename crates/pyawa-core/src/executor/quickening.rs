@@ -2,7 +2,7 @@
 //!
 //! `co_code`/`dis` 不变；计划只在**执行器**内使用，守卫失败从首条原指令回落。
 
-use crate::code::CodeObject;
+use crate::code::{CodeObject, QuickFused, QuickPlan};
 use crate::instance::Instance;
 use crate::{ExecError, Frame};
 
@@ -22,17 +22,6 @@ fn const_amount(
     None
 }
 
-#[derive(Clone, Copy)]
-pub enum QuickFused {
-    AddConstLocal { local: u32, amount: i64, next_offset: usize },
-    AddConstLocalFromStoreLoad { store_slot: u32, local: u32, amount: i64, next_offset: usize },
-}
-
-pub struct QuickPlan {
-    pub(crate) entries: Vec<Option<QuickFused>>,
-    pub(crate) hits: core::cell::Cell<u64>,
-}
-
 fn is_exact_int(instance: &Instance, value: core::ptr::NonNull<crate::Header>) -> Option<i64> {
     if instance.type_of(value) != instance.singletons().int_type() {
         return None;
@@ -41,12 +30,8 @@ fn is_exact_int(instance: &Instance, value: core::ptr::NonNull<crate::Header>) -
 }
 
 /// 懒建计划：只找 `LOAD_FAST x; LOAD_SMALL_INT/LOAD_CONST c; BINARY_OP add/sub; STORE_FAST x`。
-pub(crate) fn ensure(
-    instance: &Instance,
-    frame: &Frame,
-    code: &CodeObject,
-) {
-    if frame.quick_plan_ready() {
+pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
+    if code.quick_plan_ready() {
         return;
     }
     let words = code.code().len() / 2;
@@ -168,21 +153,21 @@ pub(crate) fn ensure(
             next_offset: d.offset + d.size,
         });
     }
-    frame.install_quick_plan(QuickPlan { entries, hits: core::cell::Cell::new(0) });
+    code.install_quick_plan(QuickPlan { entries, hits: core::cell::Cell::new(0) });
 }
 
 /// 尝试执行当前偏移的融合项；返回 `true` 表示已消费本组并推进 decoder。
 pub(crate) fn try_execute(
     instance: &Instance,
     frame: &Frame,
-    _code: &CodeObject,
+    code: &CodeObject,
     offset: usize,
     decoder: &mut crate::decode::Decoder,
 ) -> Result<bool, ExecError> {
     if frame.trace_active() || frame.has_suspension() {
         return Ok(false);
     }
-    let (store_slot, local, amount, next_offset) = match frame.quick_fused_at(offset) {
+    let (store_slot, local, amount, next_offset) = match code.quick_fused_at(offset) {
         Some(QuickFused::AddConstLocal { local, amount, next_offset }) => (None, local, amount, next_offset),
         Some(QuickFused::AddConstLocalFromStoreLoad { store_slot, local, amount, next_offset }) => {
             (Some(store_slot), local, amount, next_offset)
@@ -215,7 +200,7 @@ pub(crate) fn try_execute(
                 // SAFETY: 旧值由本帧交出。
                 unsafe { instance.release_object(previous.as_ptr()) };
             }
-            frame.quickening_hit();
+            code.quickening_hit();
             decoder.set_position(next_offset);
             Ok(true)
         }

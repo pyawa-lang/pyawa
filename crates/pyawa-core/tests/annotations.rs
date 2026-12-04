@@ -48,7 +48,7 @@ fn the_annotate_bit_attaches_the_callable_to_the_function() {
         Vec::new(),
         vec![Some(none)],
         Vec::new(),
-    ));
+    core::cell::RefCell::new(None)));
     let function = vm.instance.alloc(pyawa_core::FunctionObject::new(
         vm.instance.type_named("function").expect("function 已登记"),
         code.into_raw().cast::<Header>(),
@@ -309,7 +309,7 @@ fn a_function_exposes_the_measured_attributes() {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-    ));
+    core::cell::RefCell::new(None)));
     let two = vm.instance.new_int(2);
     let h = vm.instance.alloc(pyawa_core::FunctionObject::new(
         vm.instance.type_named("function").expect("function 已登记"),

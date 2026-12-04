@@ -67,7 +67,7 @@ fn run_assignment_at<'a>(
         Vec::new(),
         vec![Some(signature), Some(value)],
         vec![(Some(line), Some(line), Some(0), Some(1)); 4],
-    ));
+    core::cell::RefCell::new(None)));
     let namespace = vm
         .instance
         .alloc(pyawa_core::DictObject::new(
