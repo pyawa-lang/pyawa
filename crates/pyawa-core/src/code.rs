@@ -49,6 +49,8 @@ pub(crate) enum QuickFused {
     LocalBinary { a: u32, b: u32, op: u8, store: Option<u32>, next_offset: usize },
     /// **W9-P2**：`BINARY_OP add/sub; STORE_FAST c` 合并为一次分派（精确 int）。
     BinaryStore { op: u8, store: u32, next_offset: usize },
+    /// **W9-P3**：`LOAD_FAST i; LOAD_CONST/SMALL n; COMPARE_OP; POP_JUMP_IF_*` 本地 int 条件跳转。
+    CompareConstJump { local: u32, value: i64, op: u8, jump_if_true: bool, target: usize, next_offset: usize },
     /// **W8-4**：`LOAD_FAST_BORROW obj; LOAD_SMALL_INT c; STORE_ATTR 名` 直接写。
     StoreAttrLocalConst { local: u32, amount: i64, attr_index: u32, attr_offset: usize, next_offset: usize },
 }

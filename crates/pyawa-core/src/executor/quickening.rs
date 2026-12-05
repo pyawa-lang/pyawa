@@ -68,6 +68,9 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     let for_iter = crate::opcode::opcode("FOR_ITER").map(|op| op as u8);
     let load_attr = crate::opcode::opcode("LOAD_ATTR").map(|op| op as u8);
     let store_attr = crate::opcode::opcode("STORE_ATTR").map(|op| op as u8);
+    let compare = crate::opcode::opcode("COMPARE_OP").map(|op| op as u8);
+    let pop_jump_false = crate::opcode::opcode("POP_JUMP_IF_FALSE").map(|op| op as u8);
+    let pop_jump_true = crate::opcode::opcode("POP_JUMP_IF_TRUE").map(|op| op as u8);
     // 形态 B：STORE_FAST; LOAD_FAST_BORROW; const; BINARY_OP add; STORE_FAST
     for index in 0..instructions.len().saturating_sub(4) {
         let (a, l, b, c, d) = (
@@ -403,6 +406,47 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             attr_index: (b.oparg >> 1) as u32,
             attr_offset: b.offset,
             next_offset: b.offset + b.size,
+        });
+    }
+    // **W9-P3**：`LOAD_FAST local; LOAD_CONST/SMALL n; COMPARE_OP; POP_JUMP_IF_*` 条件快路。
+    for index in 0..instructions.len().saturating_sub(3) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        let c = &instructions[index + 2];
+        let d = &instructions[index + 3];
+        let a_load = Some(a.opcode) == load_fast || Some(a.opcode) == load_fast_borrow;
+        let d_jump = Some(d.opcode) == pop_jump_false || Some(d.opcode) == pop_jump_true;
+        if !a_load
+            || Some(c.opcode) != compare
+            || !d_jump
+            || entries[a.offset].is_some()
+        {
+            continue;
+        }
+        if Some(b.opcode) != load_small && Some(b.opcode) != load_const {
+            continue;
+        }
+        let Some(value) = const_amount(instance, code, b, load_small, load_const) else { continue; };
+        let Some(cmp) = crate::opcode::get_cmp_op().get((c.oparg >> 5) as usize) else { continue; };
+        if !matches!(*cmp, "==" | "!=" | "<" | "<=" | ">" | ">=") {
+            continue;
+        }
+        let Some(target) = d.jump_target() else { continue; };
+        let inter_target = instructions.iter().any(|probe| {
+            probe.jump_target() == Some(b.offset)
+                || probe.jump_target() == Some(c.offset)
+                || probe.jump_target() == Some(d.offset)
+        });
+        if inter_target {
+            continue;
+        }
+        entries[a.offset] = Some(QuickFused::CompareConstJump {
+            local: a.oparg as u32,
+            value,
+            op: c.oparg as u8,
+            jump_if_true: Some(d.opcode) == pop_jump_true,
+            target,
+            next_offset: d.offset + d.size,
         });
     }
     // **W9-P2**：`BINARY_OP add/sub; STORE_FAST c` 合并（操作数留在栈上，成功才弹出）。
@@ -1214,6 +1258,24 @@ pub(crate) fn try_execute(
     };
     let fused = plan.entries.get(offset).copied().flatten();
     match fused {
+        Some(QuickFused::CompareConstJump { local, value, op, jump_if_true, target, next_offset }) => {
+            let Some(pointer) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(left) = is_exact_int(instance, pointer) else { return Ok(false); };
+            let Some(cmp) = crate::opcode::get_cmp_op().get((op >> 5) as usize).copied() else {
+                return Ok(false);
+            };
+            let truth = match cmp {
+                "==" => left == value,
+                "!=" => left != value,
+                "<" => left < value,
+                "<=" => left <= value,
+                ">" => left > value,
+                _ => left >= value,
+            };
+            decoder.set_position(if truth == jump_if_true { target } else { next_offset });
+            plan.hits.set(plan.hits.get() + 1);
+            return Ok(true);
+        }
         Some(QuickFused::BinaryStore { op, store, next_offset }) => {
             let stack = frame.stack.borrow();
             if stack.len() < 2 {
