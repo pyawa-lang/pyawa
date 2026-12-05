@@ -737,6 +737,14 @@ impl Frame {
     }
 
     /// 写局部槽：`value` 是**新引用**；返回被顶下来的旧引用，**调用方负责释放**。
+    /// **W6**：整体换掉 locals（绑定结果直接换入，避免逐槽复制）。
+    pub(crate) fn replace_locals(
+        &self,
+        locals: Vec<Option<NonNull<Header>>>,
+    ) -> Vec<Option<NonNull<Header>>> {
+        core::mem::replace(&mut *self.locals.borrow_mut(), locals)
+    }
+
     pub fn set_local(
         &self,
         slot: usize,

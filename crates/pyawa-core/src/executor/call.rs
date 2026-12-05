@@ -1285,11 +1285,9 @@ pub(crate) fn call_callable(
         unsafe { instance.incref_object(mapping.as_ptr()) };
         frame.get().set_globals(mapping);
     }
-    for (slot, value) in locals.into_iter().enumerate() {
-        if let Some(value) = value {
-            let _ = frame.get().set_local(slot, Some(value))?;
-        }
-    }
+    // **W6**：把绑定结果整块换进帧，避免逐槽 set_local 复制。
+    let old_locals = frame.get().replace_locals(locals);
+    code.return_frame_locals_buffer(old_locals);
     // **建帧装闭包**（`CPython` 3.11+ 的时机）：第 i 个自由槽 ← 闭包元组第 i 项（cell 对象）
     // **整条闭包一次装完** ✓（第 637 轮真 bug 修 ✗）：先前是**逐条**调 `install_closure(&[cell])` ✗
     // —— 而 `install_closure` 自己会从**第一个** `Free` 槽开始按序装 ✓ ⇒ 每一次调用**都装到槽 0** ✗
