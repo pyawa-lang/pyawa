@@ -246,10 +246,8 @@ impl Instance {
                 }
                 return;
             }
-            // **W7-2**：精确 int 同样无弱引用/终结器/宿主协议；摘链/记账后进位池。
+            // **W7-5**：精确 int 留在 live 表里进复用池（省每轮 live 摘/插与记账）。
             if self.hot_type_is(HotId::Int, ty) && self.int_pool.borrow().len() < 64 {
-                self.unlink(ptr);
-                self.release_accounting(ty, ptr);
                 // SAFETY: ptr 是刚释放的 int，内存仍有效、类型已确认。
                 unsafe {
                     (*ptr.cast::<crate::builtin_objects::IntObject>().as_ptr()).value =

@@ -493,8 +493,8 @@ impl Instance {
                 .borrow_mut()
                 .remove(&(ptr.as_ptr() as usize));
         }
-        self.live.borrow_mut().insert(ptr.as_ptr() as usize);
-        self.account_allocation(size);
+        // **W7-5**：int 池里的对象仍留在 live 表（release 时故意不摘）⇒ 复用不再插入/记账。
+        let _ = size;
         ptr
     }
 
@@ -522,16 +522,12 @@ impl Instance {
             core::ptr::drop_in_place(slot);
             slot.write(fresh);
         }
-        let ty = int_type.cast::<crate::TypeObject>();
-        // SAFETY: ty 由注册表持有，存活。
-        let size = unsafe { ty.as_ref() }.instance_size;
+        // **W7-5**：与 `reuse_int` 相同，池里的 int 仍在 live 表，复用不再插入/记账。
         if self.zombie_trace.get() {
             self.freed_sites
                 .borrow_mut()
                 .remove(&(ptr.as_ptr() as usize));
         }
-        self.live.borrow_mut().insert(ptr.as_ptr() as usize);
-        self.account_allocation(size);
         ptr
     }
 
