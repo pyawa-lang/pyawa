@@ -1,10 +1,11 @@
-# NEXT（2026-12-05 · W5 收口，待合入）
+# NEXT（2026-12-05 · W6 通用脚本收口）
 
-- **HEAD**：`7540f3f7`（main；W4 合并）· **W5 分支**：`perf/w5-general`（未 push／未 PR）
-- **本轮（round 325）**：W5 通用提速收口
-  - 预解码 IR、跨实例属性 IC、`LOAD_NAME/STORE_NAME` IC、incref 快路、原生循环延迟绑定、共享布局、帧缓冲池
-  - 普通微基准整体 **−26%**；bench_hot 几何 **0.56×**（≤2.0×）
-- **已达成**：bench_hot ≤2.0×；普通微基准整体 ≥20%；check.py 20/20、slowcheck 12/12、conformance 411
-- **未合入**：W5 分支待审／PR；Frame 对象池、LocalsPlus、borrowed 栈槽实测否决或未做
-- **下一步**：审 W5 分支并开 PR；之后再做 Frame/CALL 结构性快路
-- **工作流**：`/home/xcc/Coding/Pyawa/.agents/worktrees/perf/w5-general`；`-j4`；禁全量 debug workspace
+- **main**：`f3d14123`（W5 已合并）
+- **W6 分支**：`perf/w6-general`（PR `#128`，待审）
+- **W6 结果**（相对 W5，release 中位数）：
+  - 普通调用：读 −21%、写 −14%、全局 −24%（几何约 −19.5%）
+  - 混合通用脚本 −32%；方法调用 −37%；list 500k 循环 −47%
+  - bench_hot 不退化
+- **落地**：帧池（池帧留在 live/GC 链）、locals/defaults/closure 借用、方法位＋方法 IC、`.pyac` v4、list/tuple 块融合
+- **闸门**：check 20/20；slowcheck 12/12；conformance 411＋3 夹具
+- **下一步**：审 #128 并合入；之后普通调用写路径（−14%）仍是单档最低项
