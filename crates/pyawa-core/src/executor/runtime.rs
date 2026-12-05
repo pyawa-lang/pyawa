@@ -23,7 +23,14 @@ pub(crate) fn opcode_of(name: &str) -> u8 {
 
 /// 把一份**新引用**交给帧的值栈（`BC-43`）。
 pub(crate) fn push(instance: &Instance, frame: &Frame, raw: NonNull<Header>) -> Result<(), ExecError> {
-    frame.push(instance.own(raw).into_raw())?;
+    // 直接 retain＋入栈；栈满时归还这份引用（旧写法 `own(..).into_raw()` 在 push 失败时会漏）。
+    // SAFETY: 调用方保证 raw 存活，这里新增一份交给帧。
+    unsafe { instance.incref_object(raw.as_ptr()) };
+    if let Err(error) = frame.push(raw) {
+        // SAFETY: 刚新增的引用尚未交给帧。
+        unsafe { instance.release_object(raw.as_ptr()) };
+        return Err(error.into());
+    }
     Ok(())
 }
 

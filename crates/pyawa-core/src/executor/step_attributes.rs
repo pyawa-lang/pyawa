@@ -51,7 +51,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                     if let Some((key, value)) = dict.entry(cached.position) {
                                         if instance.text_of(key) == Some(name) {
                                             if let Some(plan) = plan {
-                                                if let Some(slot) = plan.attr_slots.get(offset / 2) {
+                                                if let Some(slot) = plan.attr_slots.get(offset) {
                                                     slot.set(Some(crate::code::AttrInline {
                                                         kind: 1,
                                                         type_address,
@@ -104,7 +104,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                         position,
                                     });
                                     if let Some(plan) = plan {
-                                        if let Some(slot) = plan.attr_slots.get(offset / 2) {
+                                        if let Some(slot) = plan.attr_slots.get(offset) {
                                             let key_address = dict.entry(position)
                                                 .map(|(key, _)| key.as_ptr() as usize)
                                                 .unwrap_or(0);
@@ -212,7 +212,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
                     if let Some(plan) = plan {
                         if crate::executor::quickening::attr_write_hit(
-                            instance, plan, offset, object, value,
+                            instance, plan, offset, object, name, value,
                         ).is_some() {
                             release(instance, object);
                             return Ok(Step::Continue);
@@ -251,7 +251,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                             unsafe { instance.release_object(old.as_ptr()) };
                                         }
                                         if let Some(plan) = plan {
-                                            if let Some(slot) = plan.attr_slots.get(offset / 2) {
+                                            if let Some(slot) = plan.attr_slots.get(offset) {
                                                 slot.set(Some(crate::code::AttrInline {
                                                     kind: 2,
                                                     type_address,
@@ -283,7 +283,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                     position,
                                 });
                                 if let Some(plan) = plan {
-                                    if let Some(slot) = plan.attr_slots.get(offset / 2) {
+                                    if let Some(slot) = plan.attr_slots.get(offset) {
                                         let key_address = dict.entry(position)
                                             .map(|(key, _)| key.as_ptr() as usize)
                                             .unwrap_or(0);

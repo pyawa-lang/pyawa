@@ -31,6 +31,9 @@
 
 round 319（wasm E9 扩展：P3/P3b 迭代器族链）—— 卷 04 第 15629 行
 round 322（性能阶段1/2 部分：W2+W3a/b/c，几何 23.8→12.7×）—— 卷 04 第 15730 行
+round 323（W4 代码对象专用化＋原生 range 循环，几何 12.7→2.1×）—— 卷 04 第 15751 行
+round 324（W5 通用提速：IR/IC/帧缓冲，bench_hot 2.1→0.56×）—— 卷 04 第 15772 行
+round 325（W5 收口：普通微基准整体 −26%，bench_hot 0.56×）—— 卷 04 第 15789 行
 round 321（性能 W2：bench_vs_cpython＋int/compare 快路）—— 卷 04 第 15699 行
 round 320（A-4 P5c：print(file=)/dict.update 挂起）—— 卷 04 第 15687 行
 round 318（A-4 P4b：format/f-string 用户回调挂起）—— 卷 04 第 15618 行

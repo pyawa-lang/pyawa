@@ -67,8 +67,25 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                         opcode: opcode_number,
                         what: "LOAD_NAME 需要命名空间帧（模块／类体）",
                     })?;
+                    let offset = frame.get().instruction_pointer();
+                    let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
+                    if let Some(plan) = plan {
+                        if let Some(value) = crate::executor::quickening::name_read_hit(
+                            instance, frame.get(), plan, offset, name,
+                        ) {
+                            push(instance, frame.get(), value)?;
+                            return Ok(Step::Continue);
+                        }
+                    }
                     match lookup_in_mapping(instance, namespace, &name) {
-                        Some(value) => push(instance, frame.get(), value)?,
+                        Some(value) => {
+                            if let Some(plan) = plan {
+                                crate::executor::quickening::remember_name(
+                                    instance, frame.get(), plan, offset, 3, name,
+                                );
+                            }
+                            push(instance, frame.get(), value)?;
+                        }
                         None => {
                             // 第二层：全局（类体帧的全局在 `PUSH_EXC_INFO` 之外的另一格上）
                             let globals = frame.get().globals();
@@ -281,6 +298,15 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                         }),
                     })?;
                     let value = frame.get().pop()?;
+                    let offset = frame.get().instruction_pointer();
+                    let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
+                    if let Some(plan) = plan {
+                        if crate::executor::quickening::name_write_hit(
+                            instance, frame.get(), plan, offset, name, value,
+                        ) {
+                            return Ok(Step::Continue);
+                        }
+                    }
                     // SAFETY: namespace 由帧持有，存活。
                     // **映射协议**（第 506 轮真 bug 修 ✗）：命名空间的类型若**自带** `__setitem__`
                     //（不是从 `dict` 继承的那份 ✓，典型 `Lib/enum.py` 的 `_EnumDict` ✓），
@@ -316,6 +342,11 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                         // SAFETY: namespace 由帧持有，存活。
                         unsafe { &*namespace.as_ptr().cast::<DictObject>() }
                             .insert_hashed(key, value, hash);
+                        if let Some(plan) = plan {
+                            crate::executor::quickening::remember_name(
+                                instance, frame.get(), plan, offset, 4, name,
+                            );
+                        }
                     }
                 }
                 "DELETE_NAME" => {

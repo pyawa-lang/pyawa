@@ -82,6 +82,8 @@ pub(crate) struct QuickBlock {
 }
 
 pub struct QuickPlan {
+    /// **W5-1**：按码元偏移预解码的指令（`co_code`/`dis` 不变；缺项回落 Decoder）。
+    pub(crate) decoded: Vec<Option<crate::decode::Instruction>>,
     pub(crate) entries: Vec<Option<QuickFused>>,
     pub(crate) blocks: Vec<Option<QuickBlock>>,
     pub(crate) has_blocks: bool,
@@ -89,6 +91,23 @@ pub struct QuickPlan {
     pub(crate) global_slots: Vec<core::cell::Cell<Option<GlobalInline>>>,
     pub(crate) has_any: bool,
     pub(crate) hits: core::cell::Cell<u64>,
+}
+
+/// **W5-8**：每个 code object 只算一次的 localsplus 布局（帧共享，不再逐帧 clone）。
+/// **W5-9**：帧的 locals/stack/cells 缓冲池（每个 code object 自己的、有界）。
+#[doc(hidden)]
+#[derive(Default)]
+pub struct FrameBuffers {
+    locals: Vec<Vec<Option<NonNull<Header>>>>,
+    stack: Vec<Vec<NonNull<Header>>>,
+    cells: Vec<Vec<Option<NonNull<Header>>>>,
+}
+
+/// **W5-8**：code object 的不可变 localsplus 布局（帧共享）。
+#[doc(hidden)]
+pub struct CodeLayout {
+    pub(crate) kinds: Vec<SlotKind>,
+    pub(crate) slot_to_cell: Vec<Option<usize>>,
 }
 
 py_object! {
@@ -140,6 +159,12 @@ py_object! {
         positions: Vec<(Option<u32>, Option<u32>, Option<u32>, Option<u32>)>,
         /// **W4a-1**：lazy 私有执行计划（不改变 `co_code`/`dis`）。
         quickening: RefCell<Option<QuickPlan>>,
+        {
+            /// **W5-8**：localsplus 布局，只算一次、帧共享。
+            layout: core::cell::OnceCell<CodeLayout>,
+            /// **W5-9**：空闲的帧缓冲（清空后的 Vec，复用容量）。
+            frame_buffers: RefCell<FrameBuffers>,
+        }
     }
 }
 
@@ -261,6 +286,66 @@ impl CodeObject {
         self.cellvars.len()
     }
 
+    /// **W5-8**：布局缓存指针（首次调用时计算；帧持有 code 引用 ⇒ 地址稳定）。
+    pub(crate) fn layout_ptr(&self) -> NonNull<CodeLayout> {
+        let layout = self.layout.get_or_init(|| CodeLayout {
+            kinds: self.localsplus_kinds(),
+            slot_to_cell: self.slot_to_cell_index(),
+        });
+        NonNull::from(layout)
+    }
+
+    /// **W5-9**：取一个已清空的局部缓冲（容量复用）。
+    pub(crate) fn take_frame_locals(&self, len: usize) -> Vec<Option<NonNull<Header>>> {
+        let mut pool = self.frame_buffers.borrow_mut();
+        let mut buffer = pool.locals.pop().unwrap_or_default();
+        buffer.clear();
+        buffer.resize(len, None);
+        buffer
+    }
+
+    /// **W5-9**：取值栈缓冲（清空，保证容量 ≥ `capacity`）。
+    pub(crate) fn take_frame_stack(&self, capacity: usize) -> Vec<NonNull<Header>> {
+        let mut pool = self.frame_buffers.borrow_mut();
+        let mut buffer = pool.stack.pop().unwrap_or_default();
+        buffer.clear();
+        if buffer.capacity() < capacity {
+            buffer.reserve_exact(capacity - buffer.capacity());
+        }
+        buffer
+    }
+
+    /// **W5-9**：取 cell 缓冲。
+    pub(crate) fn take_frame_cells(&self, len: usize) -> Vec<Option<NonNull<Header>>> {
+        let mut pool = self.frame_buffers.borrow_mut();
+        let mut buffer = pool.cells.pop().unwrap_or_default();
+        buffer.clear();
+        buffer.resize(len, None);
+        buffer
+    }
+
+    /// **W5-9**：清空后归还缓冲；每类最多留 64 个，避免常驻内存无界。
+    pub(crate) fn return_frame_buffers(
+        &self,
+        mut locals: Vec<Option<NonNull<Header>>>,
+        mut stack: Vec<NonNull<Header>>,
+        mut cells: Vec<Option<NonNull<Header>>>,
+    ) {
+        locals.clear();
+        stack.clear();
+        cells.clear();
+        let mut pool = self.frame_buffers.borrow_mut();
+        if pool.locals.len() < 64 {
+            pool.locals.push(locals);
+        }
+        if pool.stack.len() < 64 {
+            pool.stack.push(stack);
+        }
+        if pool.cells.len() < 64 {
+            pool.cells.push(cells);
+        }
+    }
+
     /// `BC-45`：free 槽数。
     pub fn nfreevars(&self) -> usize {
         self.freevars.len()
@@ -310,13 +395,13 @@ impl CodeObject {
         self.quickening
             .borrow()
             .as_ref()
-            .and_then(|plan| plan.attr_slots.get(offset / 2).and_then(|slot| slot.get()))
+            .and_then(|plan| plan.attr_slots.get(offset).and_then(|slot| slot.get()))
     }
 
     #[allow(dead_code)]
     pub(crate) fn set_attr_inline(&self, offset: usize, entry: AttrInline) {
         if let Some(plan) = self.quickening.borrow().as_ref() {
-            if let Some(slot) = plan.attr_slots.get(offset / 2) {
+            if let Some(slot) = plan.attr_slots.get(offset) {
                 slot.set(Some(entry));
             }
         }
