@@ -74,7 +74,7 @@ impl Instance {
         // W6-10：池帧故意挂在 live/GC 链上（复用省摘链），但它们已 clear、计数为 0，
         // 对“活对象”诊断口径不算活对象。
         let live = self.live.borrow().len();
-        let pooled = self.frame_pool.borrow().len();
+        let pooled = self.frame_pool.borrow().len() + self.int_pool.borrow().len();
         live.saturating_sub(pooled)
     }
 

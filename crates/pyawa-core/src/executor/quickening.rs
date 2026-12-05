@@ -140,7 +140,10 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             &instructions[index + 2],
             &instructions[index + 3],
         );
-        if Some(a.opcode) != load_fast || Some(c.opcode) != binary || Some(d.opcode) != store_fast {
+        if (Some(a.opcode) != load_fast && Some(a.opcode) != load_fast_borrow)
+            || Some(c.opcode) != binary
+            || Some(d.opcode) != store_fast
+        {
             continue;
         }
         if Some(b.opcode) != load_small && Some(b.opcode) != load_const {
@@ -376,6 +379,57 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 blocks[for_offset] = Some(QuickBlock { store_slot, body, iterator, body_offset });
             }
         }
+    }
+    // **W8-3**：`LOAD_FAST_BORROW local; LOAD_ATTR 名` 直读融合（非取方法位）。
+    for index in 0..instructions.len().saturating_sub(1) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        if (Some(a.opcode) != load_fast && Some(a.opcode) != load_fast_borrow)
+            || Some(b.opcode) != load_attr
+            || b.oparg & 1 != 0
+            || entries[a.offset].is_some()
+        {
+            continue;
+        }
+        // 不能从第二条指令中间跳进来。
+        let b_is_target = instructions
+            .iter()
+            .any(|probe| probe.jump_target() == Some(b.offset));
+        if b_is_target {
+            continue;
+        }
+        entries[a.offset] = Some(QuickFused::LoadAttrLocal {
+            local: a.oparg as u32,
+            attr_index: (b.oparg >> 1) as u32,
+            attr_offset: b.offset,
+            next_offset: b.offset + b.size,
+        });
+    }
+    // **W8-4**：`LOAD_FAST_BORROW local; LOAD_SMALL_INT c; STORE_ATTR 名` 直写。
+    for index in 0..instructions.len().saturating_sub(2) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        let c = &instructions[index + 2];
+        if (Some(a.opcode) != load_fast && Some(a.opcode) != load_fast_borrow)
+            || Some(b.opcode) != load_small
+            || Some(c.opcode) != store_attr
+            || entries[a.offset].is_some()
+        {
+            continue;
+        }
+        let b_is_target = instructions
+            .iter()
+            .any(|probe| probe.jump_target() == Some(b.offset) || probe.jump_target() == Some(c.offset));
+        if b_is_target {
+            continue;
+        }
+        entries[a.offset] = Some(QuickFused::StoreAttrLocalConst {
+            local: a.oparg as u32,
+            amount: b.oparg as i64,
+            attr_index: c.oparg as u32,
+            attr_offset: c.offset,
+            next_offset: c.offset + c.size,
+        });
     }
     let has_any = entries.iter().any(Option::is_some) || blocks.iter().any(Option::is_some);
     let attr_slots = (0..words).map(|_| core::cell::Cell::new(None)).collect();
@@ -821,6 +875,8 @@ pub(crate) fn try_block(
                 return Ok(true);
             }
         };
+        // **W7-3**：`total` 还是独占的小整数 ⇒ 原地加，省每轮 alloc/release。
+        let mutated = instance.mutate_int_in_place(pointer, current, value);
         match frame.set_local(block.store_slot as usize, Some(item)) {
             Ok(previous) => {
                 if let Some(previous) = previous {
@@ -832,13 +888,17 @@ pub(crate) fn try_block(
                 return Err(ExecError::Frame(error));
             }
         }
+        if mutated {
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(offset);
+            return Ok(true);
+        }
         let result = instance.new_int(value);
         match frame.set_local(local as usize, Some(result)) {
             Ok(previous) => {
                 if let Some(previous) = previous {
                     unsafe { instance.release_object(previous.as_ptr()) };
                 }
-                let _ = pointer;
                 plan.hits.set(plan.hits.get() + 1);
                 decoder.set_position(offset);
                 return Ok(true);
@@ -1098,6 +1158,29 @@ pub(crate) fn try_execute(
     };
     let fused = plan.entries.get(offset).copied().flatten();
     match fused {
+        Some(QuickFused::LoadAttrLocal { local, attr_index, attr_offset, next_offset }) => {
+            let Some(object) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
+            let Some(value) = fast_attr_read(instance, code, plan, object, name, attr_offset) else {
+                return Ok(false);
+            };
+            crate::executor::runtime::push(instance, frame, value)?;
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(next_offset);
+            return Ok(true);
+        }
+        Some(QuickFused::StoreAttrLocalConst { local, amount, attr_index, attr_offset, next_offset }) => {
+            let Some(object) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
+            let value = instance.new_int(amount);
+            if fast_attr_write(instance, code, plan, object, name, value, attr_offset) {
+                plan.hits.set(plan.hits.get() + 1);
+                decoder.set_position(next_offset);
+                return Ok(true);
+            }
+            unsafe { instance.release_object(value.as_ptr()) };
+            return Ok(false);
+        }
         Some(QuickFused::AddConstLocal { local, amount, next_offset }) => {
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
