@@ -235,6 +235,20 @@ impl Instance {
         // 必须等这条释放链排空（见 `Instance::releasing` 的注释）。
         let _releasing_guard = ReleasingGuard::new(self);
         let ty = unsafe { ptr.as_ref() }.ty();
+        // **W7-1**：内部 Frame 没有弱引用／终结器／宿主协议／用户类型登记 ⇒
+        // 走最短释放：直接入池并 clear，跳过通用释放的一串旁表检查。
+        if !quarantine_mode()
+            && !leak_mode()
+            && self.hot_type_is(HotId::Frame, ty)
+            && self.frame_pool.borrow().len() < 64
+        {
+            self.frame_pool.borrow_mut().push(ptr);
+            if let Some(clear) = unsafe { ty.as_ref() }.slots.clear {
+                // SAFETY: 计数 0；帧无弱引用/终结器；clear 期间帧已在池里，GC 会跳过。
+                unsafe { clear(ptr.as_ptr(), self) };
+            }
+            return;
+        }
         self.unregister_user_instance(ty, ptr);
         // **`AB-75`**：对象释放 ⇒ 摘掉它的宿主协议钩子（地址复用不会串味）。
         self.forget_object_ops(ptr);
@@ -310,21 +324,6 @@ impl Instance {
         // ② 本对象若是弱引用本体，从目标的登记表里摘掉自己 ✓。
         self.invalidate_weakrefs(ptr);
         self.forget_weakref_object(ptr);
-
-        // **W6-10**：Frame 复用池——留在 live/GC 链上，不摘链、不记账、不 dealloc；
-        // clear 前先入池，让重入 GC 把它当“池对象”跳过。
-        if !quarantine_mode()
-            && !leak_mode()
-            && self.hot_type_is(HotId::Frame, ty)
-            && self.frame_pool.borrow().len() < 64
-        {
-            self.frame_pool.borrow_mut().push(ptr);
-            if let Some(clear) = unsafe { ty.as_ref() }.slots.clear {
-                // SAFETY: 计数 0，已失效弱引用；清引用期间帧仍在池里。
-                unsafe { clear(ptr.as_ptr(), self) };
-            }
-            return;
-        }
 
         // **先摘出 GC 链表再清引用**（`P3-41` round 43 修 ✗✗）：`clear` 会释放持有的引用，
         // 里面可能跑 `__del__`（`test_dict.test_store_evilattr` 的 `__del__` 里就 `gc.collect()`）⇒
