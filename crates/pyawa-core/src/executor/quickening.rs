@@ -2,7 +2,7 @@
 //!
 //! `co_code`/`dis` 不变；计划只在**执行器**内使用，守卫失败从首条原指令回落。
 
-use crate::code::{BlockBody, CodeObject, QuickBlock, QuickFused, QuickPlan};
+use crate::code::{BlockBody, BlockIterator, CodeObject, QuickBlock, QuickFused, QuickPlan};
 use crate::instance::Instance;
 use crate::{ExecError, Frame, Header, HotId};
 use core::ptr::NonNull;
@@ -276,7 +276,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             let Some(end) = end else { continue; };
             let body = &instructions[index + 1..end];
             // 复用单指令 plan 的四种 body 形状，构造 FOR_ITER 块。
-            let mut built: Option<(u32, BlockBody)> = None;
+            let mut built: Option<(u32, BlockBody, BlockIterator)> = None;
             if body.len() >= 4
                 && Some(body[0].opcode) == store_load
                 && Some(body[2].opcode) == binary
@@ -289,7 +289,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                     built = Some((body[0].oparg >> 4, BlockBody::AddConst {
                         local: body[0].oparg & 0x0F,
                         amount,
-                    }));
+                    }, BlockIterator::Range));
                 }
             } else if body.len() >= 5
                 && Some(body[0].opcode) == store_fast
@@ -301,7 +301,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 && body[0].oparg != body[1].oparg
             {
                 if let Some(amount) = const_amount(instance, code, &body[2], load_small, load_const) {
-                    built = Some((body[0].oparg, BlockBody::AddConst { local: body[1].oparg, amount }));
+                    built = Some((body[0].oparg, BlockBody::AddConst { local: body[1].oparg, amount }, BlockIterator::Range));
                 }
             }
             // **W4b-5**：AddAttr 是 6 条形状（STORE_FAST; LOAD_FAST; LOAD_GLOBAL;
@@ -322,7 +322,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                     global_index: body[2].oparg >> 1,
                     attr_index: body[3].oparg >> 1,
                     attr_offset: body[3].offset,
-                }));
+                }, BlockIterator::Range));
             }
             if built.is_none() && body.len() >= 8
                 && Some(body[0].opcode) == store_fast
@@ -343,7 +343,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                 built = Some((body[0].oparg, BlockBody::AddLen {
                     local: body[1].oparg,
                     global_index: body[2].oparg >> 1,
-                }));
+                }, BlockIterator::Range));
             }
             if built.is_none() && body.len() >= 4
                 && Some(body[0].opcode) == store_fast
@@ -355,10 +355,25 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
                     global_index: body[2].oparg >> 1,
                     attr_index: body[3].oparg,
                     attr_offset: body[3].offset,
-                }));
+                }, BlockIterator::Range));
             }
-            if let Some((store_slot, body)) = built {
-                blocks[for_offset] = Some(QuickBlock { store_slot, body });
+            // **W6-7**：`total += loop_var`（list/tuple 迭代的单轮块融合）。
+            if built.is_none() && body.len() >= 5
+                && Some(body[0].opcode) == store_fast
+                && (Some(body[1].opcode) == load_fast || Some(body[1].opcode) == load_borrow)
+                && (Some(body[2].opcode) == load_fast || Some(body[2].opcode) == load_borrow)
+                && body[2].oparg == body[0].oparg
+                && Some(body[3].opcode) == binary
+                && is_add(body[3].oparg)
+                && Some(body[4].opcode) == store_fast
+                && body[4].oparg == body[1].oparg
+                && body[0].oparg != body[1].oparg
+            {
+                built = Some((body[0].oparg, BlockBody::AddLocal { local: body[1].oparg }, BlockIterator::ListTuple));
+            }
+            if let Some((store_slot, body, iterator)) = built {
+                let body_offset = instructions.get(index + 1).map(|instruction| instruction.offset).unwrap_or(0);
+                blocks[for_offset] = Some(QuickBlock { store_slot, body, iterator, body_offset });
             }
         }
     }
@@ -689,22 +704,32 @@ pub(crate) fn try_block(
     }
     let iterator = frame.peek_fast();
     let ty = instance.type_of(iterator);
-    if !instance.hot_type_is(HotId::RangeIterator, ty)
-        && !instance.hot_type_is(HotId::LongRangeIterator, ty)
-    {
-        return Ok(false);
-    }
-    {
-        let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
-        let crate::builtin_objects::ItStateKind::Islice { stop, position, step, .. } = state.kind() else {
-            return Ok(false);
-        };
-        if step != 1 || stop <= position {
-            return Ok(false);
+    let is_range = instance.hot_type_is(HotId::RangeIterator, ty)
+        || instance.hot_type_is(HotId::LongRangeIterator, ty);
+    let is_list_tuple = instance.hot_type_is(HotId::ListIterator, ty)
+        || instance.hot_type_is(HotId::TupleIterator, ty);
+    match block.iterator {
+        BlockIterator::Range => {
+            if !is_range {
+                return Ok(false);
+            }
+            let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+            let crate::builtin_objects::ItStateKind::Islice { stop, position, step, .. } = state.kind() else {
+                return Ok(false);
+            };
+            if step != 1 || stop <= position {
+                return Ok(false);
+            }
+        }
+        BlockIterator::ListTuple => {
+            if !is_list_tuple {
+                return Ok(false);
+            }
         }
     }
     let mut local_result: Option<(u32, i64, NonNull<Header>)> = None;
     let mut local_native: Option<(u32, i64, i64)> = None;
+    let mut add_local: Option<(u32, i64, NonNull<Header>)> = None;
     let mut same_attr = false;
     match block.body {
         BlockBody::AddConst { local, amount } => {
@@ -740,6 +765,11 @@ pub(crate) fn try_block(
             local_result = Some((local, value, pointer));
             local_native = Some((local, current, attr));
         }
+        BlockBody::AddLocal { local } => {
+            let Some(pointer) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(current) = is_exact_int(instance, pointer) else { return Ok(false); };
+            add_local = Some((local, current, pointer));
+        }
         BlockBody::StoreAttr { global_index, attr_index, attr_offset } => {
             let Some(object) = global_value(instance, frame, code, plan, global_index as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
@@ -767,13 +797,58 @@ pub(crate) fn try_block(
         }
     }
     // **W4b-5**：一次 try_block 尽量跑完剩余 range 循环；不满足时回落到下面的单轮路径。
-    if try_native_block(instance, frame, plan, block, offset, decoder, local_native)? {
+    if block.iterator == BlockIterator::Range
+        && try_native_block(instance, frame, plan, block, offset, decoder, local_native)?
+    {
         return Ok(true);
     }
     // 所有判断都已完成：从这里开始推进迭代器。
-    let Some(item) = crate::executor::iter_advance::advance_islice(instance, iterator, 0, 0)? else {
-        return Ok(false);
+    let advanced = match block.iterator {
+        BlockIterator::Range => crate::executor::iter_advance::advance_islice(instance, iterator, 0, 0)?,
+        BlockIterator::ListTuple => crate::executor::iter_advance::advance_iterator_at(instance, iterator, 0, 0)?,
     };
+    let Some(item) = advanced else { return Ok(false); };
+    if let Some((local, current, pointer)) = add_local {
+        // item 不是精确 int / 溢出 ⇒ 把 item 压回，按原 body 从 STORE_FAST 执行。
+        let value = match is_exact_int(instance, item).and_then(|item_int| current.checked_add(item_int)) {
+            Some(value) => value,
+            None => {
+                if let Err(error) = frame.push(item) {
+                    unsafe { instance.release_object(item.as_ptr()) };
+                    return Err(error.into());
+                }
+                decoder.set_position(block.body_offset);
+                return Ok(true);
+            }
+        };
+        match frame.set_local(block.store_slot as usize, Some(item)) {
+            Ok(previous) => {
+                if let Some(previous) = previous {
+                    unsafe { instance.release_object(previous.as_ptr()) };
+                }
+            }
+            Err(error) => {
+                unsafe { instance.release_object(item.as_ptr()) };
+                return Err(ExecError::Frame(error));
+            }
+        }
+        let result = instance.new_int(value);
+        match frame.set_local(local as usize, Some(result)) {
+            Ok(previous) => {
+                if let Some(previous) = previous {
+                    unsafe { instance.release_object(previous.as_ptr()) };
+                }
+                let _ = pointer;
+                plan.hits.set(plan.hits.get() + 1);
+                decoder.set_position(offset);
+                return Ok(true);
+            }
+            Err(error) => {
+                unsafe { instance.release_object(result.as_ptr()) };
+                return Err(ExecError::Frame(error));
+            }
+        }
+    }
     match frame.set_local(block.store_slot as usize, Some(item)) {
         Ok(previous) => {
             if let Some(previous) = previous {
