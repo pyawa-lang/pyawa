@@ -569,23 +569,26 @@ impl Instance {
         let reused = self.frame_pool.borrow_mut().pop();
         if let Some(ptr) = reused {
             let frame_ptr = ptr.cast::<crate::Frame>();
+            let header = ptr.cast::<Header>();
+            // **W6-10**：池里的帧仍挂在 live/GC 链上（release 时故意不摘）⇒
+            // 复用时要保留链指针，不能再 insert/link/记账。
+            let (gc_prev, gc_next) = unsafe {
+                let old = header.as_ref();
+                (old.gc_prev(), old.gc_next())
+            };
             // SAFETY: ptr 来自本实例 frame_pool，布局仍是 Frame；旧帧已 clear。
             unsafe {
                 let slot = frame_ptr.as_ptr();
                 core::ptr::drop_in_place(slot);
                 slot.write(value);
+                let new_header = &*header.as_ptr();
+                new_header.set_gc_prev(gc_prev);
+                new_header.set_gc_next(gc_next);
+                new_header.set_flag(flags::GC_TRACKED);
             }
-            let header = ptr.cast::<Header>();
-            // SAFETY: 刚写入新帧，头部有效。
-            unsafe { header.as_ref() }.set_flag(flags::GC_TRACKED);
             if self.zombie_trace.get() {
                 self.freed_sites.borrow_mut().remove(&(ptr.as_ptr() as usize));
             }
-            self.live.borrow_mut().insert(ptr.as_ptr() as usize);
-            let size = unsafe { header.as_ref().ty().as_ref().instance_size };
-            self.account_allocation(size);
-            // **关键**：帧是 GC tracked；必须入 GC 链，否则 release 的 unlink 会错。
-            self.link_gc(header);
             self.note_allocation();
             return crate::refcount::Owned::new(frame_ptr, self);
         }

@@ -71,7 +71,11 @@ impl Instance {
 
     /// 本实例中尚未释放的普通对象数（类型对象不计）。
     pub fn live_objects(&self) -> usize {
-        self.live.borrow().len()
+        // W6-10：池帧故意挂在 live/GC 链上（复用省摘链），但它们已 clear、计数为 0，
+        // 对“活对象”诊断口径不算活对象。
+        let live = self.live.borrow().len();
+        let pooled = self.frame_pool.borrow().len();
+        live.saturating_sub(pooled)
     }
 
     /// **全部存活对象地址快照**（round 121 诊断：反查"谁持有某个对象"时要用到**未跟踪**对象 ✓）。
