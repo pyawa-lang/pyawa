@@ -314,6 +314,12 @@ impl Emitter {
                         let index = self.intern_name(name);
                         self.emit_shifted(*name_span, "LOAD_GLOBAL", (index << 1) | 1);
                     }
+                } else if let Expression::Attribute(target, name, attribute_span) = function.as_ref() {
+                    // **W6-6**：属性直接调用发 `LOAD_ATTR (下标 << 1) | 1`（取方法位），
+                    // 不再 `LOAD_ATTR; PUSH_NULL`；运行时压 [函数, self]，CALL 直接绑定。
+                    self.emit_expression(target)?;
+                    let index = self.intern_name(name);
+                    self.emit_shifted(*attribute_span, "LOAD_ATTR", (index << 1) | 1);
                 } else {
                     self.emit_expression(function)?;
                     self.emit_at(

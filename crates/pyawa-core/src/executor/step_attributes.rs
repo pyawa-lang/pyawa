@@ -20,6 +20,24 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     // **W3a**：实例属性形状缓存（默认 __getattribute__、无 __getattr__、类型上无此名）。
                     let offset = frame.get().instruction_pointer();
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
+                    // **W6-6**：方法调用 IC（kind=5）：缓存类型 MRO 上直接函数条目的指针。
+                    if method_flag {
+                        if let Some(plan) = plan {
+                            if let Some(ic) = plan.attr_slots.get(offset).and_then(|slot| slot.get()) {
+                                if ic.kind == 5
+                                    && ic.type_address == instance.type_of(object).as_ptr() as usize
+                                    && ic.type_version == instance.type_version()
+                                {
+                                    if let Some(function) = NonNull::new(ic.value_address as *mut Header) {
+                                        push(instance, frame.get(), function)?;
+                                        push(instance, frame.get(), object)?;
+                                        release(instance, object);
+                                        return Ok(Step::Continue);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if let Some(plan) = plan {
                         if let Some(value) = crate::executor::quickening::attr_read_hit(
                             instance, plan, offset, object, name,
@@ -154,6 +172,38 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         }
                         Ok(Attribute::Method { function, this }) => {
                             if method_flag {
+                                // **W6-6**：只缓存“类型字典里就是这个函数、this 就是对象、
+                                // 默认 __getattribute__”的直接方法；描述符/classmethod 不缓存。
+                                if default_getattribute
+                                    && !instance.is_type_object(object)
+                                    && this.as_ptr() == object.as_ptr()
+                                {
+                                    let fn_type = instance.type_of(function);
+                                    let cacheable = fn_type
+                                        == instance.hot_type(HotId::Function).expect("function")
+                                        || fn_type
+                                            == instance
+                                                .hot_type(HotId::BuiltinFunctionOrMethod)
+                                                .expect("builtin");
+                                    let direct = instance.type_lookup_owner(object_type, name)
+                                        .is_some_and(|(_, entry)| entry.as_ptr() == function.as_ptr());
+                                    if cacheable && direct {
+                                        if let Some(plan) = plan {
+                                            if let Some(slot) = plan.attr_slots.get(offset) {
+                                                slot.set(Some(crate::code::AttrInline {
+                                                    kind: 5,
+                                                    type_address,
+                                                    type_version: version,
+                                                    mapping_address: 0,
+                                                    keys_version: 0,
+                                                    position: 0,
+                                                    key_address: 0,
+                                                    value_address: function.as_ptr() as usize,
+                                                }));
+                                            }
+                                        }
+                                    }
+                                }
                                 // 编译器的取方法位：栈上给"函数 ＋ self"，CALL 直接按 [可调用, self] 处理
                                 push(instance, frame.get(), function)?;
                                 push(instance, frame.get(), this)?;
