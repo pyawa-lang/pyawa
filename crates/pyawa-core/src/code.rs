@@ -47,6 +47,8 @@ pub(crate) enum QuickFused {
     LoadAttrLocal { local: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
     /// **W9-P1**：本地 int 二元运算（可带 STORE_FAST）；直接读本地槽，不压栈/不增删引用。
     LocalBinary { a: u32, b: u32, op: u8, store: Option<u32>, next_offset: usize },
+    /// **W9-P2**：`BINARY_OP add/sub; STORE_FAST c` 合并为一次分派（精确 int）。
+    BinaryStore { op: u8, store: u32, next_offset: usize },
     /// **W8-4**：`LOAD_FAST_BORROW obj; LOAD_SMALL_INT c; STORE_ATTR 名` 直接写。
     StoreAttrLocalConst { local: u32, amount: i64, attr_index: u32, attr_offset: usize, next_offset: usize },
 }

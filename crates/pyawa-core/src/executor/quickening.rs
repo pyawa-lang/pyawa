@@ -405,6 +405,27 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             next_offset: b.offset + b.size,
         });
     }
+    // **W9-P2**：`BINARY_OP add/sub; STORE_FAST c` 合并（操作数留在栈上，成功才弹出）。
+    for index in 0..instructions.len().saturating_sub(1) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        if Some(a.opcode) != binary || Some(b.opcode) != store_fast || entries[a.offset].is_some() {
+            continue;
+        }
+        let Some((name, _)) = crate::opcode::get_nb_ops().get(a.oparg as usize) else { continue; };
+        if *name != "NB_ADD" && *name != "NB_SUBTRACT" && *name != "NB_INPLACE_ADD" && *name != "NB_INPLACE_SUBTRACT" {
+            continue;
+        }
+        let b_is_target = instructions.iter().any(|probe| probe.jump_target() == Some(b.offset));
+        if b_is_target {
+            continue;
+        }
+        entries[a.offset] = Some(QuickFused::BinaryStore {
+            op: a.oparg as u8,
+            store: b.oparg as u32,
+            next_offset: b.offset + b.size,
+        });
+    }
     // **W9-P1**：`LOAD_FAST_BORROW a; LOAD_FAST_BORROW b; BINARY_OP add/sub [; STORE_FAST c]`
     // 的本地 int 快路——直接读本地槽，不压栈、不增删引用；非精确 int/溢出回落原指令。
     for index in 0..instructions.len().saturating_sub(2) {
@@ -1193,6 +1214,48 @@ pub(crate) fn try_execute(
     };
     let fused = plan.entries.get(offset).copied().flatten();
     match fused {
+        Some(QuickFused::BinaryStore { op, store, next_offset }) => {
+            let stack = frame.stack.borrow();
+            if stack.len() < 2 {
+                return Ok(false);
+            }
+            let right = stack[stack.len() - 1];
+            let left = stack[stack.len() - 2];
+            let (Some(left_value), Some(right_value)) =
+                (is_exact_int(instance, left), is_exact_int(instance, right))
+            else {
+                return Ok(false);
+            };
+            let name = crate::opcode::get_nb_ops().get(op as usize).map(|(name, _)| *name);
+            let value = match name {
+                Some("NB_ADD" | "NB_INPLACE_ADD") => left_value.checked_add(right_value),
+                Some("NB_SUBTRACT" | "NB_INPLACE_SUBTRACT") => left_value.checked_sub(right_value),
+                _ => None,
+            };
+            let Some(value) = value else { return Ok(false); };
+            drop(stack);
+            let right = frame.pop_fast();
+            let left = frame.pop_fast();
+            unsafe {
+                instance.release_object(right.as_ptr());
+                instance.release_object(left.as_ptr());
+            }
+            let result = instance.new_int(value);
+            match frame.set_local(store as usize, Some(result)) {
+                Ok(previous) => {
+                    if let Some(previous) = previous {
+                        unsafe { instance.release_object(previous.as_ptr()) };
+                    }
+                }
+                Err(error) => {
+                    unsafe { instance.release_object(result.as_ptr()) };
+                    return Err(ExecError::Frame(error));
+                }
+            }
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(next_offset);
+            return Ok(true);
+        }
         Some(QuickFused::LocalBinary { a, b, op, store, next_offset }) => {
             let (Some(left), Some(right)) = (frame.local_plain(a as usize), frame.local_plain(b as usize)) else {
                 return Ok(false);
