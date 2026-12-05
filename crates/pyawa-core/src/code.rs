@@ -43,6 +43,10 @@ pub(crate) enum QuickFused {
     AddLenList { store_slot: u32, local: u32, global_index: u32, next_offset: usize },
     AddAttrLocal { store_slot: u32, local: u32, global_index: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
     StoreAttrConst { store_slot: u32, amount: i64, global_index: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
+    /// **W8-3**：`LOAD_FAST_BORROW obj; LOAD_ATTR 名` 直接读本地对象属性。
+    LoadAttrLocal { local: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
+    /// **W8-4**：`LOAD_FAST_BORROW obj; LOAD_SMALL_INT c; STORE_ATTR 名` 直接写。
+    StoreAttrLocalConst { local: u32, amount: i64, attr_index: u32, attr_offset: usize, next_offset: usize },
 }
 
 #[derive(Clone, Copy)]
