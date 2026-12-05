@@ -5,7 +5,7 @@
 //! * `use` 块照抄原文件 ✓（`cargo fix` 随后删多余的 ✓），缺失项由自愈循环补 ✓。
 
 use crate::HotId;
-use crate::executor::{attribute::attribute_lookup_swallowing, attribute_lookup, bind_arguments, builtin_type, execute, function_closure, function_defaults, own_code, raise_builtin, release, value_into_raw};
+use crate::executor::{attribute::attribute_lookup_swallowing, attribute_lookup, bind_arguments, builtin_type, execute, function_closure, own_code, raise_builtin, release, value_into_raw};
 use crate::executor::Attribute;
 use crate::builtin_objects::BuiltinFunctionObject;
 use core::cell::Cell;
@@ -1250,7 +1250,12 @@ pub(crate) fn call_callable(
         return result;
     }
 
-    let (code_header, defaults, kwdefaults) = function_defaults(callable);
+    // **W6-2**：直接借用函数载荷的 defaults/kwdefaults，不再每次 clone 一个 Vec。
+    // SAFETY: 上面的类型分派已确认进入函数路径，callable 存活到本次调用结束。
+    let function_object = unsafe { &*callable.as_ptr().cast::<FunctionObject>() };
+    let code_header = function_object.code();
+    let defaults = function_object.defaults();
+    let kwdefaults = function_object.kwdefaults();
     // **`__globals__`**：函数帧的全局映射取自函数自己（`BC-57`）；`MAKE_FUNCTION` 时捕获。
     let function_globals = {
         // SAFETY: callable 是存活对象。

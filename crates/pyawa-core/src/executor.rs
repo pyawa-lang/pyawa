@@ -1146,12 +1146,6 @@ pub(crate) fn function_closure(instance: &Instance, callable: NonNull<Header>) -
     object.closure()
 }
 
-pub(crate) fn function_defaults(function: NonNull<Header>) -> (NonNull<Header>, Vec<NonNull<Header>>, Option<NonNull<Header>>) {
-    // SAFETY: function 是帧值栈上的存活对象，且调用方已确认它是 function。
-    let object = unsafe { &*function.as_ptr().cast::<FunctionObject>() };
-    (object.code(), object.defaults().to_vec(), object.kwdefaults())
-}
-
 /// **`BC-56`**：把实参绑进局部槽；返回长度 ＝ `co_nlocals` 的槽数组（**新引用**）。
 ///
 /// 顺序与报错类别都按 `BC-56`：仅位置 → 位置或关键字 → `*args` → 仅关键字 → `**kwargs`；
