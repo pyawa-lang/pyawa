@@ -564,6 +564,34 @@ impl Instance {
         self.alloc_int_reserved(IntValue::Small(value))
     }
 
+    /// **W6-5**：分配帧；优先复用本实例的已 clear Frame 内存。
+    pub(crate) fn alloc_frame<'a>(&'a self, value: crate::Frame) -> crate::refcount::Owned<'a, crate::Frame> {
+        let reused = self.frame_pool.borrow_mut().pop();
+        if let Some(ptr) = reused {
+            let frame_ptr = ptr.cast::<crate::Frame>();
+            // SAFETY: ptr 来自本实例 frame_pool，布局仍是 Frame；旧帧已 clear。
+            unsafe {
+                let slot = frame_ptr.as_ptr();
+                core::ptr::drop_in_place(slot);
+                slot.write(value);
+            }
+            let header = ptr.cast::<Header>();
+            // SAFETY: 刚写入新帧，头部有效。
+            unsafe { header.as_ref() }.set_flag(flags::GC_TRACKED);
+            if self.zombie_trace.get() {
+                self.freed_sites.borrow_mut().remove(&(ptr.as_ptr() as usize));
+            }
+            self.live.borrow_mut().insert(ptr.as_ptr() as usize);
+            let size = unsafe { header.as_ref().ty().as_ref().instance_size };
+            self.account_allocation(size);
+            // **关键**：帧是 GC tracked；必须入 GC 链，否则 release 的 unlink 会错。
+            self.link_gc(header);
+            self.note_allocation();
+            return crate::refcount::Owned::new(frame_ptr, self);
+        }
+        self.alloc(value)
+    }
+
     /// 在**本实例**的堆上分配一个对象，返回**新引用**（**OM-16**）。
     ///
     /// `value` 由 `T::new(ty, …)` 构造（见 [`crate::py_object!`]）；类型取自它的头部。

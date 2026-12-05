@@ -1284,7 +1284,7 @@ pub(crate) fn call_callable(
     // **帧类型是"内部"类型** ✓（不进探测表 ✓）⇒ 这里必须用 `type_named` ✗（用 `builtin_type` 会 panic ✓）。
     let frame_type = instance.hot_type(HotId::Frame)
         .expect("引导期已登记 frame 类型（内部类型 ✓）");
-    let frame = instance.alloc(Frame::for_code_with_locals(
+    let frame = instance.alloc_frame(Frame::for_code_with_locals(
         frame_type,
         &own_code(instance, code_header),
         locals,

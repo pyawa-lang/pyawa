@@ -356,7 +356,10 @@ impl Instance {
         let dealloc = unsafe { ty.as_ref() }.slots.dealloc;
         self.release_accounting(ty, ptr);
         // **小元组进复用池**（round 96）：参照 tuple freelist ✓（`test_genexps` 的 id 复用 doctest ✓）。
-        if !quarantine_mode() && !leak_mode() && (self.pool_int(ptr, ty) || self.pool_tuple(ptr, ty)) {
+        if !quarantine_mode()
+            && !leak_mode()
+            && (self.pool_int(ptr, ty) || self.pool_tuple(ptr, ty) || self.pool_frame(ptr, ty))
+        {
             return;
         }
         // **实验（第 238 轮）**：暂不真释放 ✓ ⇒ 崩溃消失即证明"释放后仍被用／写" ✗。
@@ -419,6 +422,19 @@ impl Instance {
         unsafe {
             (*ptr.cast::<crate::builtin_objects::IntObject>().as_ptr()).value =
                 crate::bigint::IntValue::Small(0);
+        }
+        pool.push(ptr);
+        true
+    }
+
+    /// **W6-5**：已 clear 的 `Frame` 进复用池（上限 64）。
+    fn pool_frame(&self, ptr: NonNull<Header>, ty: NonNull<crate::TypeObject>) -> bool {
+        if !self.hot_type_is(HotId::Frame, ty) {
+            return false;
+        }
+        let mut pool = self.frame_pool.borrow_mut();
+        if pool.len() >= 64 {
+            return false;
         }
         pool.push(ptr);
         true

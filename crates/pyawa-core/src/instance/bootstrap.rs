@@ -72,6 +72,7 @@ impl Instance {
             gc_debug: Cell::new(0),
             tuple_pool: RefCell::new(Vec::new()),
             int_pool: RefCell::new(Vec::new()),
+            frame_pool: RefCell::new(Vec::new()),
             diag_bits: Cell::new(crate::diag::release_diag_bits()),
             releasing: Cell::new(0),
             gc_deferred: Cell::new(false),
