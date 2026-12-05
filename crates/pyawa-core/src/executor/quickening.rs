@@ -821,6 +821,8 @@ pub(crate) fn try_block(
                 return Ok(true);
             }
         };
+        // **W7-3**：`total` 还是独占的小整数 ⇒ 原地加，省每轮 alloc/release。
+        let mutated = instance.mutate_int_in_place(pointer, current, value);
         match frame.set_local(block.store_slot as usize, Some(item)) {
             Ok(previous) => {
                 if let Some(previous) = previous {
@@ -832,13 +834,17 @@ pub(crate) fn try_block(
                 return Err(ExecError::Frame(error));
             }
         }
+        if mutated {
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(offset);
+            return Ok(true);
+        }
         let result = instance.new_int(value);
         match frame.set_local(local as usize, Some(result)) {
             Ok(previous) => {
                 if let Some(previous) = previous {
                     unsafe { instance.release_object(previous.as_ptr()) };
                 }
-                let _ = pointer;
                 plan.hits.set(plan.hits.get() + 1);
                 decoder.set_position(offset);
                 return Ok(true);
