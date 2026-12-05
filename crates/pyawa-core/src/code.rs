@@ -67,18 +67,29 @@ pub(crate) struct GlobalInline {
     pub(crate) key_address: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BlockIterator {
+    Range,
+    ListTuple,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum BlockBody {
     AddConst { local: u32, amount: i64 },
     AddLen { local: u32, global_index: u32 },
     AddAttr { local: u32, global_index: u32, attr_index: u32, attr_offset: usize },
     StoreAttr { global_index: u32, attr_index: u32, attr_offset: usize },
+    /// **W6-7**：`total += loop_var`（list/tuple 迭代；单轮块融合）。
+    AddLocal { local: u32 },
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct QuickBlock {
     pub(crate) store_slot: u32,
     pub(crate) body: BlockBody,
+    pub(crate) iterator: BlockIterator,
+    /// body 首指令偏移（列表块失败时从这里继续）。
+    pub(crate) body_offset: usize,
 }
 
 pub struct QuickPlan {

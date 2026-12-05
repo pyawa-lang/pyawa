@@ -5,7 +5,7 @@
 //! * `use` 块照抄原文件 ✓（`cargo fix` 随后删多余的 ✓），缺失项由自愈循环补 ✓。
 
 use crate::HotId;
-use crate::executor::{attribute::attribute_lookup_swallowing, attribute_lookup, bind_arguments, builtin_type, execute, function_closure, function_defaults, own_code, raise_builtin, release, value_into_raw};
+use crate::executor::{attribute::attribute_lookup_swallowing, attribute_lookup, bind_arguments, builtin_type, execute, own_code, raise_builtin, release, value_into_raw};
 use crate::executor::Attribute;
 use crate::builtin_objects::BuiltinFunctionObject;
 use core::cell::Cell;
@@ -1250,7 +1250,12 @@ pub(crate) fn call_callable(
         return result;
     }
 
-    let (code_header, defaults, kwdefaults) = function_defaults(callable);
+    // **W6-2**：直接借用函数载荷的 defaults/kwdefaults，不再每次 clone 一个 Vec。
+    // SAFETY: 上面的类型分派已确认进入函数路径，callable 存活到本次调用结束。
+    let function_object = unsafe { &*callable.as_ptr().cast::<FunctionObject>() };
+    let code_header = function_object.code();
+    let defaults = function_object.defaults();
+    let kwdefaults = function_object.kwdefaults();
     // **`__globals__`**：函数帧的全局映射取自函数自己（`BC-57`）；`MAKE_FUNCTION` 时捕获。
     let function_globals = {
         // SAFETY: callable 是存活对象。
@@ -1273,31 +1278,32 @@ pub(crate) fn call_callable(
         args.insert(0, self_object);
     }
 
-    let locals = bind_arguments(instance, code, args, kwargs, &defaults, kwdefaults, opcode)?;
+    let mut locals = code.take_frame_locals(code.nlocals());
+    bind_arguments(instance, code, args, kwargs, &defaults, kwdefaults, opcode, &mut locals)?;
 
     // **帧类型是"内部"类型** ✓（不进探测表 ✓）⇒ 这里必须用 `type_named` ✗（用 `builtin_type` 会 panic ✓）。
     let frame_type = instance.hot_type(HotId::Frame)
         .expect("引导期已登记 frame 类型（内部类型 ✓）");
-    let frame = instance.alloc(Frame::for_code(frame_type, &own_code(instance, code_header)));
+    let frame = instance.alloc_frame(Frame::for_code_with_locals(
+        frame_type,
+        &own_code(instance, code_header),
+        locals,
+    ));
     if let Some(mapping) = function_globals {
         // 帧接手的是**新引用**（`Frame::clear` 会释放它）
         // SAFETY: 映射由函数持有，存活。
         unsafe { instance.incref_object(mapping.as_ptr()) };
         frame.get().set_globals(mapping);
     }
-    for (slot, value) in locals.into_iter().enumerate() {
-        if let Some(value) = value {
-            let _ = frame.get().set_local(slot, Some(value))?;
-        }
-    }
+
     // **建帧装闭包**（`CPython` 3.11+ 的时机）：第 i 个自由槽 ← 闭包元组第 i 项（cell 对象）
     // **整条闭包一次装完** ✓（第 637 轮真 bug 修 ✗）：先前是**逐条**调 `install_closure(&[cell])` ✗
     // —— 而 `install_closure` 自己会从**第一个** `Free` 槽开始按序装 ✓ ⇒ 每一次调用**都装到槽 0** ✗
     // ⇒ 第二个及之后的自由变量**永远拿到空 cell** ✓（实测 `def c(first, second=2): def inner():
     // return first + second` ⇒ 读 `second` 报 "free variable … 还没有值" ✗；`functools.lru_cache` 的
     // `decorating_function`（闭包 `maxsize`／`typed` ✓）同型 ✓ —— `import re` 就断在这 ✓）。
-    let closure = function_closure(instance, callable);
-    for cell in &closure {
+    let closure = function_object.closure_slice();
+    for cell in closure.iter() {
         // SAFETY: cell 由函数的闭包持有，存活；帧要自己那份引用。
         unsafe { instance.incref_object(cell.as_ptr()) };
     }

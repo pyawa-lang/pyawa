@@ -49,6 +49,8 @@ impl Drop for Instance {
             // SAFETY: 同上。
             unsafe { Self::force_free(ptr) };
         }
+        // W6-10：池里的帧**仍在 live 表**里（故意不摘链），上面第一轮已统一释放；这里只清池。
+        self.frame_pool.borrow_mut().clear();
 
         let types = core::mem::take(&mut *self.types.borrow_mut());
         for ty in types {

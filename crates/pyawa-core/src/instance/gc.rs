@@ -77,7 +77,10 @@ impl Instance {
 
     /// **OM-25**：当前参与循环回收（`GC_TRACKED`）的对象数。
     pub fn tracked_objects(&self) -> usize {
-        self.gc_count.get()
+        // 同 `live_objects`：池帧已 clear、计数 0，不入“参与循环回收”的诊断口径。
+        self.gc_count
+            .get()
+            .saturating_sub(self.frame_pool.borrow().len())
     }
 }
 
@@ -308,6 +311,21 @@ impl Instance {
         self.invalidate_weakrefs(ptr);
         self.forget_weakref_object(ptr);
 
+        // **W6-10**：Frame 复用池——留在 live/GC 链上，不摘链、不记账、不 dealloc；
+        // clear 前先入池，让重入 GC 把它当“池对象”跳过。
+        if !quarantine_mode()
+            && !leak_mode()
+            && self.hot_type_is(HotId::Frame, ty)
+            && self.frame_pool.borrow().len() < 64
+        {
+            self.frame_pool.borrow_mut().push(ptr);
+            if let Some(clear) = unsafe { ty.as_ref() }.slots.clear {
+                // SAFETY: 计数 0，已失效弱引用；清引用期间帧仍在池里。
+                unsafe { clear(ptr.as_ptr(), self) };
+            }
+            return;
+        }
+
         // **先摘出 GC 链表再清引用**（`P3-41` round 43 修 ✗✗）：`clear` 会释放持有的引用，
         // 里面可能跑 `__del__`（`test_dict.test_store_evilattr` 的 `__del__` 里就 `gc.collect()`）⇒
         // 若对象仍挂在回收链表上、且计数已是 0 ⇒ 回收器把它当"不可达"再 `clear` 一次 ⇒
@@ -356,7 +374,10 @@ impl Instance {
         let dealloc = unsafe { ty.as_ref() }.slots.dealloc;
         self.release_accounting(ty, ptr);
         // **小元组进复用池**（round 96）：参照 tuple freelist ✓（`test_genexps` 的 id 复用 doctest ✓）。
-        if !quarantine_mode() && !leak_mode() && (self.pool_int(ptr, ty) || self.pool_tuple(ptr, ty)) {
+        if !quarantine_mode()
+            && !leak_mode()
+            && (self.pool_int(ptr, ty) || self.pool_tuple(ptr, ty))
+        {
             return;
         }
         // **实验（第 238 轮）**：暂不真释放 ✓ ⇒ 崩溃消失即证明"释放后仍被用／写" ✗。
@@ -747,10 +768,14 @@ impl Instance {
             }
         }
 
+        // **W6-10**：池里的帧故意留在 GC 链上（refcount 0、已 clear）⇒ 不能当垃圾收。
+        let frame_pool = self.frame_pool.borrow();
         candidates
             .iter()
             .zip(marked)
-            .filter(|(_, reached)| !*reached)
+            .filter(|(candidate, reached)| {
+                !*reached && !frame_pool.iter().any(|pooled| pooled.as_ptr() == candidate.as_ptr())
+            })
             .map(|(candidate, _)| *candidate)
             .collect()
     }

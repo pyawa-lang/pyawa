@@ -1391,6 +1391,11 @@ impl FunctionObject {
         self.closure.borrow().clone()
     }
 
+    /// **W6-3**：借用闭包表（不 clone），供建帧时直接读。
+    pub(crate) fn closure_slice(&self) -> core::cell::Ref<'_, [NonNull<Header>]> {
+        core::cell::Ref::map(self.closure.borrow(), |items| items.as_slice())
+    }
+
     /// 设置闭包（**新引用**，由本对象接手；返回旧的，调用方负责释放）。
     pub fn set_closure(&self, items: Vec<NonNull<Header>>) -> Vec<NonNull<Header>> {
         core::mem::replace(&mut *self.closure.borrow_mut(), items)

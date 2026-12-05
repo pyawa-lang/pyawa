@@ -416,6 +416,8 @@ pub struct Instance {
     /// 每轮都造/丢一个 `IntObject` 的循环不再每次 `malloc`／`free`（perf：`cfree` ~3–4% ✗）。
     /// 只放**已 clear 过、内存还在**的 `IntObject`（载荷已重置成小值 ⇒ 不钉住大整数堆 ✓）。
     int_pool: RefCell<Vec<NonNull<Header>>>,
+    /// **W6-5**：已 clear 的 `Frame` 对象复用池（有界 64）。
+    frame_pool: RefCell<Vec<NonNull<Header>>>,
     /// **释放路径诊断位快照**（round 251 性能，A2-6）：见 `diag::release_diag_bits`。
     diag_bits: Cell<u32>,
     /// **正在 `release_one` 里的深度**（round 256 内存安全修）：终结器／弱引用回调在
