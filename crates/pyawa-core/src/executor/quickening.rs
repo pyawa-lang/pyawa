@@ -140,7 +140,10 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             &instructions[index + 2],
             &instructions[index + 3],
         );
-        if Some(a.opcode) != load_fast || Some(c.opcode) != binary || Some(d.opcode) != store_fast {
+        if (Some(a.opcode) != load_fast && Some(a.opcode) != load_fast_borrow)
+            || Some(c.opcode) != binary
+            || Some(d.opcode) != store_fast
+        {
             continue;
         }
         if Some(b.opcode) != load_small && Some(b.opcode) != load_const {
