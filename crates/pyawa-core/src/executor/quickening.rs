@@ -405,6 +405,41 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             next_offset: b.offset + b.size,
         });
     }
+    // **W9-P1**：`LOAD_FAST_BORROW a; LOAD_FAST_BORROW b; BINARY_OP add/sub [; STORE_FAST c]`
+    // 的本地 int 快路——直接读本地槽，不压栈、不增删引用；非精确 int/溢出回落原指令。
+    for index in 0..instructions.len().saturating_sub(2) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        let c = &instructions[index + 2];
+        let a_load = Some(a.opcode) == load_fast || Some(a.opcode) == load_fast_borrow;
+        let b_load = Some(b.opcode) == load_fast || Some(b.opcode) == load_fast_borrow;
+        if !a_load || !b_load || Some(c.opcode) != binary || entries[a.offset].is_some() {
+            continue;
+        }
+        let Some((name, _)) = crate::opcode::get_nb_ops().get(c.oparg as usize) else { continue; };
+        if *name != "NB_ADD" && *name != "NB_SUBTRACT" && *name != "NB_INPLACE_ADD" && *name != "NB_INPLACE_SUBTRACT" {
+            continue;
+        }
+        let next = instructions.get(index + 3);
+        let store = next.filter(|next| Some(next.opcode) == store_fast).map(|next| next.oparg as u32);
+        let next_offset = match (store, next) {
+            (Some(_), Some(next)) => next.offset + next.size,
+            _ => c.offset + c.size,
+        };
+        let b_is_target = instructions
+            .iter()
+            .any(|probe| probe.jump_target() == Some(b.offset) || probe.jump_target() == Some(c.offset));
+        if b_is_target {
+            continue;
+        }
+        entries[a.offset] = Some(QuickFused::LocalBinary {
+            a: a.oparg as u32,
+            b: b.oparg as u32,
+            op: c.oparg as u8,
+            store,
+            next_offset,
+        });
+    }
     // **W8-4**：`LOAD_FAST_BORROW local; LOAD_SMALL_INT c; STORE_ATTR 名` 直写。
     for index in 0..instructions.len().saturating_sub(2) {
         let a = &instructions[index];
@@ -1158,6 +1193,47 @@ pub(crate) fn try_execute(
     };
     let fused = plan.entries.get(offset).copied().flatten();
     match fused {
+        Some(QuickFused::LocalBinary { a, b, op, store, next_offset }) => {
+            let (Some(left), Some(right)) = (frame.local_plain(a as usize), frame.local_plain(b as usize)) else {
+                return Ok(false);
+            };
+            let left_pointer = left;
+            let (Some(left), Some(right)) = (is_exact_int(instance, left), is_exact_int(instance, right)) else {
+                return Ok(false);
+            };
+            let name = crate::opcode::get_nb_ops().get(op as usize).map(|(name, _)| *name);
+            let value = match name {
+                Some("NB_ADD" | "NB_INPLACE_ADD") => left.checked_add(right),
+                Some("NB_SUBTRACT" | "NB_INPLACE_SUBTRACT") => left.checked_sub(right),
+                _ => None,
+            };
+            let Some(value) = value else { return Ok(false); };
+            // 写回同一个本地槽且独占 ⇒ 原地改，省一次 alloc/release。
+            if store == Some(a) && instance.mutate_int_in_place(left_pointer, left, value) {
+                plan.hits.set(plan.hits.get() + 1);
+                decoder.set_position(next_offset);
+                return Ok(true);
+            }
+            let result = instance.new_int(value);
+            if let Some(slot) = store {
+                match frame.set_local(slot as usize, Some(result)) {
+                    Ok(previous) => {
+                        if let Some(previous) = previous {
+                            unsafe { instance.release_object(previous.as_ptr()) };
+                        }
+                    }
+                    Err(error) => {
+                        unsafe { instance.release_object(result.as_ptr()) };
+                        return Err(ExecError::Frame(error));
+                    }
+                }
+            } else {
+                crate::executor::runtime::push(instance, frame, result)?;
+            }
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(next_offset);
+            return Ok(true);
+        }
         Some(QuickFused::LoadAttrLocal { local, attr_index, attr_offset, next_offset }) => {
             let Some(object) = frame.local_plain(local as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
