@@ -431,12 +431,23 @@ impl Frame {
     /// 按 code object 的尺寸建帧，并**复制一份对 code 的引用**由帧持有（`BC-42`）。
     pub fn for_code(ty: NonNull<TypeObject>, code: &Owned<'_, CodeObject>) -> Self {
         let info = code.get();
+        let locals = info.take_frame_locals(info.nlocals());
+        Self::for_code_with_locals(ty, code, locals)
+    }
+
+    /// **W6-4**：用调用方已绑好的 locals 建帧（不再从池里另取一块再 swap）。
+    pub(crate) fn for_code_with_locals(
+        ty: NonNull<TypeObject>,
+        code: &Owned<'_, CodeObject>,
+        locals: Vec<Option<NonNull<Header>>>,
+    ) -> Self {
+        let info = code.get();
         let code_reference = code.clone().into_raw().cast::<Header>();
         Self {
             header: Header::new(ty),
             code: RefCell::new(Some(code_reference)),
             f_back: RefCell::new(None),
-            locals: RefCell::new(info.take_frame_locals(info.nlocals())),
+            locals: RefCell::new(locals),
             attr_cache: RefCell::new(Vec::new()),
             namespace: RefCell::new(None),
             globals: RefCell::new(None),
@@ -737,14 +748,6 @@ impl Frame {
     }
 
     /// 写局部槽：`value` 是**新引用**；返回被顶下来的旧引用，**调用方负责释放**。
-    /// **W6**：整体换掉 locals（绑定结果直接换入，避免逐槽复制）。
-    pub(crate) fn replace_locals(
-        &self,
-        locals: Vec<Option<NonNull<Header>>>,
-    ) -> Vec<Option<NonNull<Header>>> {
-        core::mem::replace(&mut *self.locals.borrow_mut(), locals)
-    }
-
     pub fn set_local(
         &self,
         slot: usize,

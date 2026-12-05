@@ -1278,21 +1278,24 @@ pub(crate) fn call_callable(
         args.insert(0, self_object);
     }
 
-    let locals = bind_arguments(instance, code, args, kwargs, &defaults, kwdefaults, opcode)?;
+    let mut locals = code.take_frame_locals(code.nlocals());
+    bind_arguments(instance, code, args, kwargs, &defaults, kwdefaults, opcode, &mut locals)?;
 
     // **帧类型是"内部"类型** ✓（不进探测表 ✓）⇒ 这里必须用 `type_named` ✗（用 `builtin_type` 会 panic ✓）。
     let frame_type = instance.hot_type(HotId::Frame)
         .expect("引导期已登记 frame 类型（内部类型 ✓）");
-    let frame = instance.alloc(Frame::for_code(frame_type, &own_code(instance, code_header)));
+    let frame = instance.alloc(Frame::for_code_with_locals(
+        frame_type,
+        &own_code(instance, code_header),
+        locals,
+    ));
     if let Some(mapping) = function_globals {
         // 帧接手的是**新引用**（`Frame::clear` 会释放它）
         // SAFETY: 映射由函数持有，存活。
         unsafe { instance.incref_object(mapping.as_ptr()) };
         frame.get().set_globals(mapping);
     }
-    // **W6**：把绑定结果整块换进帧，避免逐槽 set_local 复制。
-    let old_locals = frame.get().replace_locals(locals);
-    code.return_frame_locals_buffer(old_locals);
+
     // **建帧装闭包**（`CPython` 3.11+ 的时机）：第 i 个自由槽 ← 闭包元组第 i 项（cell 对象）
     // **整条闭包一次装完** ✓（第 637 轮真 bug 修 ✗）：先前是**逐条**调 `install_closure(&[cell])` ✗
     // —— 而 `install_closure` 自己会从**第一个** `Free` 槽开始按序装 ✓ ⇒ 每一次调用**都装到槽 0** ✗

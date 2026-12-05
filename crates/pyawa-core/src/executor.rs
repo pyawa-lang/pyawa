@@ -1198,8 +1198,10 @@ pub(crate) fn bind_arguments(
     defaults: &[NonNull<Header>],
     kwdefaults: Option<NonNull<Header>>,
     opcode: u8,
-) -> Result<Vec<Option<NonNull<Header>>>, ExecError> {
-    let mut locals: Vec<Option<NonNull<Header>>> = vec![None; code.nlocals()];
+    locals: &mut Vec<Option<NonNull<Header>>>,
+) -> Result<(), ExecError> {
+    locals.clear();
+    locals.resize(code.nlocals(), None);
     let argcount = code.argcount();
     let kwonly = code.kwonlyargcount();
     let mut args = args.into_iter();
@@ -1508,7 +1510,7 @@ pub(crate) fn bind_arguments(
         }
     }
 
-    Ok(locals)
+    Ok(())
 }
 
 /// 为 code object 现取一个 [`Owned`] 守卫（**新增一份引用**）。

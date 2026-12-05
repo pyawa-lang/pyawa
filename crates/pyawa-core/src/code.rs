@@ -324,15 +324,6 @@ impl CodeObject {
         buffer
     }
 
-    /// **W6**：只归还 locals 缓冲。
-    pub(crate) fn return_frame_locals_buffer(&self, mut locals: Vec<Option<NonNull<Header>>>) {
-        locals.clear();
-        let mut pool = self.frame_buffers.borrow_mut();
-        if pool.locals.len() < 64 {
-            pool.locals.push(locals);
-        }
-    }
-
     /// **W5-9**：清空后归还缓冲；每类最多留 64 个，避免常驻内存无界。
     pub(crate) fn return_frame_buffers(
         &self,
