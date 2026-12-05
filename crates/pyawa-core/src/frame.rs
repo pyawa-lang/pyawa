@@ -237,6 +237,30 @@ pub struct AttrCacheEntry {
     pub position: usize,
 }
 
+/// **W9-P0**：值栈 seam。当前仍只是 `Vec<NonNull>` 的零行为包装；
+/// 后续 borrowed 标记/小整数表示在这里演进，调用点走这一层。
+#[derive(Default, Clone)]
+pub struct ValueStack {
+    items: Vec<NonNull<Header>>,
+}
+
+impl ValueStack {
+    fn from_vec(items: Vec<NonNull<Header>>) -> Self {
+        Self { items }
+    }
+    fn into_vec(self) -> Vec<NonNull<Header>> {
+        self.items
+    }
+}
+
+impl core::ops::Deref for ValueStack {
+    type Target = Vec<NonNull<Header>>;
+    fn deref(&self) -> &Self::Target { &self.items }
+}
+impl core::ops::DerefMut for ValueStack {
+    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.items }
+}
+
 py_object! {
     /// **BC-42** 要求的最小字段集。
     pub struct Frame {
@@ -253,7 +277,7 @@ py_object! {
         /// 类体帧取定义处那一层，模块体没有单独的一层（此时就是它的命名空间）。
         globals: RefCell<Option<NonNull<Header>>>,
         /// **BC-42**／**BC-43**：值栈，深度上界 = `co_stacksize`。
-        stack: RefCell<Vec<NonNull<Header>>>,
+        stack: RefCell<ValueStack>,
         /// **BC-45** ＋ **localsplus 统一索引**（第 82 轮）：cell 槽数组，**下标是 cell 序号**
         /// （`cellvars` 在前、`freevars` 在后），由 `slot_to_cell` 把**槽号**翻过来。
         /// 也就是说：`locals` 按槽号、`cells` 按 cell 序号 —— 两套编号的桥就是这个映射。
@@ -315,7 +339,7 @@ py_object! {
 impl Frame {
     /// **临时插桩**（第 171／172 轮）：看一眼值栈（底在前 ✓）。
     pub fn stack_snapshot(&self) -> Vec<NonNull<Header>> {
-        self.stack.borrow().clone()
+        self.stack.borrow().items.clone()
     }
     /// **`frame.clear()` 的实现**（round 126）：释放局部槽（含形参 ✓）、值栈、cell、恢复点、
     /// 回溯挂起与 `f_back`；**保留** `code`／`globals`／`namespace`／`f_builtins` ✓。
@@ -329,7 +353,7 @@ impl Frame {
                 unsafe { instance.release_object(value.as_ptr()) };
             }
         }
-        for value in core::mem::take(&mut *self.stack.borrow_mut()) {
+        for value in core::mem::take(&mut *self.stack.borrow_mut()).into_vec() {
             // SAFETY: 该引用由本帧持有。
             unsafe { instance.release_object(value.as_ptr()) };
         }
@@ -451,7 +475,7 @@ impl Frame {
             attr_cache: RefCell::new(Vec::new()),
             namespace: RefCell::new(None),
             globals: RefCell::new(None),
-            stack: RefCell::new(info.take_frame_stack(info.stacksize())),
+            stack: RefCell::new(ValueStack::from_vec(info.take_frame_stack(info.stacksize()))),
             cells: RefCell::new(info.take_frame_cells(info.ncellvars() + info.nfreevars())),
             layout: info.layout_ptr(),
             instruction_pointer: Cell::new(0),
@@ -1163,7 +1187,7 @@ impl Frame {
         if self.suspended.get() {
             return Err(FrameError::WrongSuspendState { suspended: true });
         }
-        let stack = core::mem::take(&mut *self.stack.borrow_mut());
+        let stack = core::mem::take(&mut *self.stack.borrow_mut()).into_vec();
         *self.resume.borrow_mut() = Some(ResumePoint {
             instruction_pointer: self.instruction_pointer.get(),
             exception_cursor: self.exception_cursor.get(),
@@ -1217,7 +1241,7 @@ impl Frame {
         if let Some(point) = self.resume.borrow_mut().take() {
             self.instruction_pointer.set(point.instruction_pointer);
             self.exception_cursor.set(point.exception_cursor);
-            *self.stack.borrow_mut() = point.stack;
+            *self.stack.borrow_mut() = ValueStack::from_vec(point.stack);
         }
         self.suspended.set(false);
         // **A-2b**：「挂起于 `yield from`」只在**挂起态**有意义；恢复执行后立刻清掉，
@@ -1356,7 +1380,7 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
         }
     }
     let locals_buffer = core::mem::take(&mut *frame.locals.borrow_mut());
-    let stack_buffer = core::mem::take(&mut *frame.stack.borrow_mut());
+    let stack_buffer = core::mem::take(&mut *frame.stack.borrow_mut()).into_vec();
     for value in &stack_buffer {
         // SAFETY: 同上。
         unsafe { instance.release_object(value.as_ptr()) };
