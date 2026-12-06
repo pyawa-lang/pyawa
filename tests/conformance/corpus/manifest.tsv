@@ -421,3 +421,5 @@ attr_refcount.py	python	x,y	-	-
 list_loop_block.py	python	a,b,c,d	-	-
 method_call_checks.py	python	a,b,c,d,e,f,g,h	-	-
 frame_pool_checks.py	python	a,b,c	-	-
+local_binary_checks.py	python	a,b,c,d,e,f,s3,big3	-	-
+while_compare_checks.py	python	a,b,c,d,e	-	-

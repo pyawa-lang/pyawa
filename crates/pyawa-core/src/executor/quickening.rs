@@ -4,7 +4,8 @@
 
 use crate::code::{BlockBody, BlockIterator, CodeObject, QuickBlock, QuickFused, QuickPlan};
 use crate::instance::Instance;
-use crate::{ExecError, Frame, Header, HotId};
+use crate::executor::frame_access::FrameAccess;
+use crate::{ExecError, Header, HotId};
 use core::ptr::NonNull;
 
 fn const_amount(
@@ -68,6 +69,9 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     let for_iter = crate::opcode::opcode("FOR_ITER").map(|op| op as u8);
     let load_attr = crate::opcode::opcode("LOAD_ATTR").map(|op| op as u8);
     let store_attr = crate::opcode::opcode("STORE_ATTR").map(|op| op as u8);
+    let compare = crate::opcode::opcode("COMPARE_OP").map(|op| op as u8);
+    let pop_jump_false = crate::opcode::opcode("POP_JUMP_IF_FALSE").map(|op| op as u8);
+    let pop_jump_true = crate::opcode::opcode("POP_JUMP_IF_TRUE").map(|op| op as u8);
     // 形态 B：STORE_FAST; LOAD_FAST_BORROW; const; BINARY_OP add; STORE_FAST
     for index in 0..instructions.len().saturating_sub(4) {
         let (a, l, b, c, d) = (
@@ -405,6 +409,103 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             next_offset: b.offset + b.size,
         });
     }
+    // **W9-P3**：`LOAD_FAST local; LOAD_CONST/SMALL n; COMPARE_OP; POP_JUMP_IF_*` 条件快路。
+    for index in 0..instructions.len().saturating_sub(3) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        let c = &instructions[index + 2];
+        let d = &instructions[index + 3];
+        let a_load = Some(a.opcode) == load_fast || Some(a.opcode) == load_fast_borrow;
+        let d_jump = Some(d.opcode) == pop_jump_false || Some(d.opcode) == pop_jump_true;
+        if !a_load
+            || Some(c.opcode) != compare
+            || !d_jump
+            || entries[a.offset].is_some()
+        {
+            continue;
+        }
+        if Some(b.opcode) != load_small && Some(b.opcode) != load_const {
+            continue;
+        }
+        let Some(value) = const_amount(instance, code, b, load_small, load_const) else { continue; };
+        let Some(cmp) = crate::opcode::get_cmp_op().get((c.oparg >> 5) as usize) else { continue; };
+        if !matches!(*cmp, "==" | "!=" | "<" | "<=" | ">" | ">=") {
+            continue;
+        }
+        let Some(target) = d.jump_target() else { continue; };
+        let inter_target = instructions.iter().any(|probe| {
+            probe.jump_target() == Some(b.offset)
+                || probe.jump_target() == Some(c.offset)
+                || probe.jump_target() == Some(d.offset)
+        });
+        if inter_target {
+            continue;
+        }
+        entries[a.offset] = Some(QuickFused::CompareConstJump {
+            local: a.oparg as u32,
+            value,
+            op: c.oparg as u8,
+            jump_if_true: Some(d.opcode) == pop_jump_true,
+            target,
+            next_offset: d.offset + d.size,
+        });
+    }
+    // **W9-P2**：`BINARY_OP add/sub; STORE_FAST c` 合并（操作数留在栈上，成功才弹出）。
+    for index in 0..instructions.len().saturating_sub(1) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        if Some(a.opcode) != binary || Some(b.opcode) != store_fast || entries[a.offset].is_some() {
+            continue;
+        }
+        let Some((name, _)) = crate::opcode::get_nb_ops().get(a.oparg as usize) else { continue; };
+        if *name != "NB_ADD" && *name != "NB_SUBTRACT" && *name != "NB_INPLACE_ADD" && *name != "NB_INPLACE_SUBTRACT" {
+            continue;
+        }
+        let b_is_target = instructions.iter().any(|probe| probe.jump_target() == Some(b.offset));
+        if b_is_target {
+            continue;
+        }
+        entries[a.offset] = Some(QuickFused::BinaryStore {
+            op: a.oparg as u8,
+            store: b.oparg as u32,
+            next_offset: b.offset + b.size,
+        });
+    }
+    // **W9-P1**：`LOAD_FAST_BORROW a; LOAD_FAST_BORROW b; BINARY_OP add/sub [; STORE_FAST c]`
+    // 的本地 int 快路——直接读本地槽，不压栈、不增删引用；非精确 int/溢出回落原指令。
+    for index in 0..instructions.len().saturating_sub(2) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        let c = &instructions[index + 2];
+        let a_load = Some(a.opcode) == load_fast || Some(a.opcode) == load_fast_borrow;
+        let b_load = Some(b.opcode) == load_fast || Some(b.opcode) == load_fast_borrow;
+        if !a_load || !b_load || Some(c.opcode) != binary || entries[a.offset].is_some() {
+            continue;
+        }
+        let Some((name, _)) = crate::opcode::get_nb_ops().get(c.oparg as usize) else { continue; };
+        if *name != "NB_ADD" && *name != "NB_SUBTRACT" && *name != "NB_INPLACE_ADD" && *name != "NB_INPLACE_SUBTRACT" {
+            continue;
+        }
+        let next = instructions.get(index + 3);
+        let store = next.filter(|next| Some(next.opcode) == store_fast).map(|next| next.oparg as u32);
+        let next_offset = match (store, next) {
+            (Some(_), Some(next)) => next.offset + next.size,
+            _ => c.offset + c.size,
+        };
+        let b_is_target = instructions
+            .iter()
+            .any(|probe| probe.jump_target() == Some(b.offset) || probe.jump_target() == Some(c.offset));
+        if b_is_target {
+            continue;
+        }
+        entries[a.offset] = Some(QuickFused::LocalBinary {
+            a: a.oparg as u32,
+            b: b.oparg as u32,
+            op: c.oparg as u8,
+            store,
+            next_offset,
+        });
+    }
     // **W8-4**：`LOAD_FAST_BORROW local; LOAD_SMALL_INT c; STORE_ATTR 名` 直写。
     for index in 0..instructions.len().saturating_sub(2) {
         let a = &instructions[index];
@@ -433,8 +534,9 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     }
     let has_any = entries.iter().any(Option::is_some) || blocks.iter().any(Option::is_some);
     let attr_slots = (0..words).map(|_| core::cell::Cell::new(None)).collect();
+    let attr_slots_alt = (0..words).map(|_| core::cell::Cell::new(None)).collect();
     let global_slots = (0..code.name_count()).map(|_| core::cell::Cell::new(None)).collect();
-    code.install_quick_plan(QuickPlan { decoded, entries, has_blocks: blocks.iter().any(Option::is_some), blocks, attr_slots, global_slots, has_any, hits: core::cell::Cell::new(0) });
+    code.install_quick_plan(QuickPlan { decoded, entries, blocks, attr_slots, attr_slots_alt, global_slots, has_any, hits: core::cell::Cell::new(0) });
 }
 
 /// **W4b-2c**：普通 `LOAD_ATTR` 的 CodeObject 级形状缓存**命中检查**（只读，不建缓存）。
@@ -513,9 +615,9 @@ pub(crate) fn attr_write_hit(
 }
 
 /// **W5-3**：普通 `LOAD_NAME` 的命名空间位置缓存命中（仅精确 dict）。
-pub(crate) fn name_read_hit(
+pub(crate) fn name_read_hit<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     plan: &QuickPlan,
     offset: usize,
     name: &str,
@@ -534,9 +636,9 @@ pub(crate) fn name_read_hit(
 }
 
 /// **W5-3**：普通 `STORE_NAME` 的已有键位置写；成功表示 value 已交出/归还。
-pub(crate) fn name_write_hit(
+pub(crate) fn name_write_hit<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     plan: &QuickPlan,
     offset: usize,
     name: &str,
@@ -566,9 +668,9 @@ pub(crate) fn name_write_hit(
 }
 
 /// 记一条 `LOAD_NAME`（kind=3）/`STORE_NAME`（kind=4）位置缓存。
-pub(crate) fn remember_name(
+pub(crate) fn remember_name<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     plan: &QuickPlan,
     offset: usize,
     kind: u8,
@@ -596,7 +698,7 @@ pub(crate) fn remember_name(
 }
 
 /// 尝试执行当前偏移的融合项；返回 `true` 表示已消费本组并推进 decoder。
-fn fast_attr_read(
+pub(crate) fn fast_attr_read(
     instance: &Instance,
     _code: &CodeObject,
     plan: &crate::code::QuickPlan,
@@ -623,6 +725,20 @@ fn fast_attr_read(
             }
         }
     }
+    if let Some(ic) = plan.attr_slots_alt.get(attr_offset).and_then(|slot| slot.get()) {
+        if ic.kind == 1
+            && ic.type_address == type_address
+            && ic.type_version == version
+            && ic.mapping_address == mapping.as_ptr() as usize
+            && ic.keys_version == dict.version()
+        {
+            if let Some((key, value)) = dict.entry(ic.position) {
+                if key.as_ptr() as usize == ic.key_address {
+                    return Some(value);
+                }
+            }
+        }
+    }
     if instance.is_type_object(object) {
         return None;
     }
@@ -635,25 +751,36 @@ fn fast_attr_read(
         return None;
     }
     let value = instance.dict_get(mapping, name)?;
+    // **W10 多态保护**：已有 IC 指向另一实例/类型时不要覆盖，否则 a/b 交替会抖动；
+    // 也不要做无用的位置查找。
     if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
         let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
+        let inline = crate::code::AttrInline {
+            kind: 1,
+            type_address,
+            type_version: version,
+            mapping_address: mapping.as_ptr() as usize,
+            keys_version: dict.version(),
+            position,
+            key_address,
+            value_address: 0,
+        };
+        let can = |slot: &core::cell::Cell<Option<crate::code::AttrInline>>| {
+            slot.get().is_none_or(|ic| {
+                ic.type_address == type_address && ic.mapping_address == mapping.as_ptr() as usize
+            })
+        };
         if let Some(slot) = plan.attr_slots.get(attr_offset) {
-            slot.set(Some(crate::code::AttrInline {
-                kind: 1,
-                type_address,
-                type_version: version,
-                mapping_address: mapping.as_ptr() as usize,
-                keys_version: dict.version(),
-                position,
-                key_address,
-                value_address: 0,
-            }));
+            if can(slot) { slot.set(Some(inline)); }
+            else if let Some(alt) = plan.attr_slots_alt.get(attr_offset) {
+                if can(alt) { alt.set(Some(inline)); }
+            }
         }
     }
     Some(value)
 }
 
-fn fast_attr_write(
+pub(crate) fn fast_attr_write(
     instance: &Instance,
     _code: &CodeObject,
     plan: &crate::code::QuickPlan,
@@ -692,6 +819,28 @@ fn fast_attr_write(
             }
         }
     }
+    if let Some(ic) = plan.attr_slots_alt.get(attr_offset).and_then(|slot| slot.get()) {
+        if ic.kind == 2
+            && ic.type_address == type_address
+            && ic.type_version == version
+            && ic.mapping_address == mapping.as_ptr() as usize
+            && ic.keys_version == dict.version()
+        {
+            if let Some((key, current)) = dict.entry(ic.position) {
+                if key.as_ptr() as usize == ic.key_address {
+                    if current == value {
+                        unsafe { instance.release_object(value.as_ptr()) };
+                        return true;
+                    }
+                    let replaced = dict.set_value_at(ic.position, value);
+                    if let Some(old) = replaced {
+                        unsafe { instance.release_object(old.as_ptr()) };
+                    }
+                    return true;
+                }
+            }
+        }
+    }
     if instance
         .type_lookup_owner(ty, "__setattr__")
         .is_some_and(|(owner, _)| !instance.hot_type(HotId::Object).is_some_and(|object| object == owner))
@@ -704,9 +853,24 @@ fn fast_attr_write(
         if let Some(old) = replaced {
             unsafe { instance.release_object(old.as_ptr()) };
         }
-        if let Some(slot) = plan.attr_slots.get(attr_offset) {
+        let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
+        store_attr_ic(plan, attr_offset, crate::code::AttrInline {
+            kind: 2,
+            type_address,
+            type_version: version,
+            mapping_address: mapping.as_ptr() as usize,
+            keys_version: dict.version(),
+            position,
+            key_address,
+            value_address: value.as_ptr() as usize,
+        });
+        true
+    } else {
+        instance.dict_set(mapping, name, value);
+        let position = instance.dict_position_by_name_public(mapping, name);
+        if let Some(position) = position {
             let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
-            slot.set(Some(crate::code::AttrInline {
+            store_attr_ic(plan, attr_offset, crate::code::AttrInline {
                 kind: 2,
                 type_address,
                 type_version: version,
@@ -715,36 +879,40 @@ fn fast_attr_write(
                 position,
                 key_address,
                 value_address: value.as_ptr() as usize,
-            }));
-        }
-        true
-    } else {
-        instance.dict_set(mapping, name, value);
-        let position = instance.dict_position_by_name_public(mapping, name);
-        if let Some(position) = position {
-            if let Some(slot) = plan.attr_slots.get(attr_offset) {
-                let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
-                slot.set(Some(crate::code::AttrInline {
-                    kind: 2,
-                    type_address,
-                    type_version: version,
-                    mapping_address: mapping.as_ptr() as usize,
-                    keys_version: dict.version(),
-                    position,
-                    key_address,
-                    value_address: value.as_ptr() as usize,
-                }));
-            }
+            });
         }
         true
     }
 }
 
+fn store_attr_ic(
+    plan: &QuickPlan,
+    attr_offset: usize,
+    inline: crate::code::AttrInline,
+) {
+    let can = |slot: &core::cell::Cell<Option<crate::code::AttrInline>>| {
+        slot.get().is_none_or(|ic| {
+            ic.type_address == inline.type_address && ic.mapping_address == inline.mapping_address
+        })
+    };
+    if let Some(slot) = plan.attr_slots.get(attr_offset) {
+        if can(slot) {
+            slot.set(Some(inline));
+            return;
+        }
+    }
+    if let Some(alt) = plan.attr_slots_alt.get(attr_offset) {
+        if can(alt) {
+            alt.set(Some(inline));
+        }
+    }
+}
+
 /// **W4b-3**：`FOR_ITER` 入口块融合：推进一轮＋写循环变量＋单轮 AddConst body，
 /// 成功则 decoder 回到 `FOR_ITER`，每轮仍只付一次分派/中断/配额检查。
-pub(crate) fn try_block(
+pub(crate) fn try_block<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     code: &CodeObject,
     plan: &QuickPlan,
     offset: usize,
@@ -942,9 +1110,9 @@ pub(crate) fn try_block(
 /// 每次分配前用 [`Instance::reserve_allocations`] 预约 GC 计数；预约失败就在**推进前**
 /// 退出，让普通块路径在原来的分配点触发回收。循环期间没有 GC/用户代码 ⇒ 属性/全局
 /// 不变量不会被终结器改写。
-fn try_native_block(
+fn try_native_block<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     plan: &QuickPlan,
     block: &crate::code::QuickBlock,
     offset: usize,
@@ -1080,9 +1248,9 @@ fn try_native_block(
 }
 
 /// 绑定延迟的循环变量：`reserved` 表示该 item 的 GC 计数已在迭代中预约。
-fn bind_loop_last(
+fn bind_loop_last<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     slot: u32,
     last: Option<(i64, bool)>,
 ) -> Result<(), ExecError> {
@@ -1103,9 +1271,9 @@ fn is_small_int(value: i64) -> bool {
 }
 
 /// 把 `value`（**新引用**）写进局部槽；旧值归调用方之外的所有权由本函数释放。
-fn bind_local_owned(
+fn bind_local_owned<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     slot: u32,
     value: NonNull<Header>,
 ) -> Result<(), ExecError> {
@@ -1126,18 +1294,18 @@ fn bind_local_owned(
 }
 
 /// 同 [`bind_local_owned`]，但用于循环变量（NEW 引用）。
-fn bind_local(
+fn bind_local<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     slot: u32,
     value: NonNull<Header>,
 ) -> Result<(), ExecError> {
     bind_local_owned(instance, frame, slot, value)
 }
 
-pub(crate) fn try_execute(
+pub(crate) fn try_execute<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     code: &CodeObject,
     plan: &crate::code::QuickPlan,
     offset: usize,
@@ -1158,6 +1326,107 @@ pub(crate) fn try_execute(
     };
     let fused = plan.entries.get(offset).copied().flatten();
     match fused {
+        Some(QuickFused::CompareConstJump { local, value, op, jump_if_true, target, next_offset }) => {
+            let Some(pointer) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(left) = is_exact_int(instance, pointer) else { return Ok(false); };
+            let Some(cmp) = crate::opcode::get_cmp_op().get((op >> 5) as usize).copied() else {
+                return Ok(false);
+            };
+            let truth = match cmp {
+                "==" => left == value,
+                "!=" => left != value,
+                "<" => left < value,
+                "<=" => left <= value,
+                ">" => left > value,
+                _ => left >= value,
+            };
+            decoder.set_position(if truth == jump_if_true { target } else { next_offset });
+            plan.hits.set(plan.hits.get() + 1);
+            return Ok(true);
+        }
+        Some(QuickFused::BinaryStore { op, store, next_offset }) => {
+            let len = frame.stack_len();
+            if len < 2 {
+                return Ok(false);
+            }
+            let (Some(left), Some(right)) = (frame.stack_get(len - 2), frame.stack_get(len - 1)) else {
+                return Ok(false);
+            };
+            let (Some(left_value), Some(right_value)) =
+                (is_exact_int(instance, left), is_exact_int(instance, right))
+            else {
+                return Ok(false);
+            };
+            let name = crate::opcode::get_nb_ops().get(op as usize).map(|(name, _)| *name);
+            let value = match name {
+                Some("NB_ADD" | "NB_INPLACE_ADD") => left_value.checked_add(right_value),
+                Some("NB_SUBTRACT" | "NB_INPLACE_SUBTRACT") => left_value.checked_sub(right_value),
+                _ => None,
+            };
+            let Some(value) = value else { return Ok(false); };
+            let right = frame.pop_fast();
+            let left = frame.pop_fast();
+            unsafe {
+                instance.release_object(right.as_ptr());
+                instance.release_object(left.as_ptr());
+            }
+            let result = instance.new_int(value);
+            match frame.set_local(store as usize, Some(result)) {
+                Ok(previous) => {
+                    if let Some(previous) = previous {
+                        unsafe { instance.release_object(previous.as_ptr()) };
+                    }
+                }
+                Err(error) => {
+                    unsafe { instance.release_object(result.as_ptr()) };
+                    return Err(ExecError::Frame(error));
+                }
+            }
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(next_offset);
+            return Ok(true);
+        }
+        Some(QuickFused::LocalBinary { a, b, op, store, next_offset }) => {
+            let (Some(left), Some(right)) = (frame.local_plain(a as usize), frame.local_plain(b as usize)) else {
+                return Ok(false);
+            };
+            let left_pointer = left;
+            let (Some(left), Some(right)) = (is_exact_int(instance, left), is_exact_int(instance, right)) else {
+                return Ok(false);
+            };
+            let name = crate::opcode::get_nb_ops().get(op as usize).map(|(name, _)| *name);
+            let value = match name {
+                Some("NB_ADD" | "NB_INPLACE_ADD") => left.checked_add(right),
+                Some("NB_SUBTRACT" | "NB_INPLACE_SUBTRACT") => left.checked_sub(right),
+                _ => None,
+            };
+            let Some(value) = value else { return Ok(false); };
+            // 写回同一个本地槽且独占 ⇒ 原地改，省一次 alloc/release。
+            if store == Some(a) && instance.mutate_int_in_place(left_pointer, left, value) {
+                plan.hits.set(plan.hits.get() + 1);
+                decoder.set_position(next_offset);
+                return Ok(true);
+            }
+            let result = instance.new_int(value);
+            if let Some(slot) = store {
+                match frame.set_local(slot as usize, Some(result)) {
+                    Ok(previous) => {
+                        if let Some(previous) = previous {
+                            unsafe { instance.release_object(previous.as_ptr()) };
+                        }
+                    }
+                    Err(error) => {
+                        unsafe { instance.release_object(result.as_ptr()) };
+                        return Err(ExecError::Frame(error));
+                    }
+                }
+            } else {
+                crate::executor::runtime::push(instance, frame, result)?;
+            }
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(next_offset);
+            return Ok(true);
+        }
         Some(QuickFused::LoadAttrLocal { local, attr_index, attr_offset, next_offset }) => {
             let Some(object) = frame.local_plain(local as usize) else { return Ok(false); };
             let Some(name) = code.name_at(attr_index as usize) else { return Ok(false); };
@@ -1267,9 +1536,9 @@ pub(crate) fn try_execute(
     }
 }
 
-fn store_loop_item(
+fn store_loop_item<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     store_slot: u32,
 ) -> Result<(), ExecError> {
     let item = frame.pop_fast();
@@ -1287,9 +1556,9 @@ fn store_loop_item(
     }
 }
 
-fn finish_quick(
+fn finish_quick<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     plan: &crate::code::QuickPlan,
     local: u32,
     result: Added,
@@ -1322,9 +1591,59 @@ fn finish_quick(
 
 
 
-fn global_value(
+/// **W10**：无帧的全局读取（简单访问器专用）；返回借用，调用方决定是否 incref。
+pub(crate) fn fast_global_read(
     instance: &Instance,
-    frame: &Frame,
+    code: &CodeObject,
+    globals: NonNull<Header>,
+    plan: &QuickPlan,
+    index: usize,
+) -> Option<NonNull<Header>> {
+    let name = code.name_at(index)?;
+    if !instance.hot_type_is(HotId::Dict, instance.type_of(globals)) {
+        return None;
+    }
+    let globals_dict = unsafe { &*globals.as_ptr().cast::<crate::DictObject>() };
+    if let Some(ic) = plan.global_slots.get(index).and_then(|slot| slot.get()) {
+        if ic.globals_address == globals.as_ptr() as usize
+            && ic.globals_version == globals_dict.version()
+        {
+            let mapping = if ic.mapping_address == globals.as_ptr() as usize {
+                Some(globals)
+            } else {
+                instance
+                    .builtins()
+                    .filter(|builtins| builtins.as_ptr() as usize == ic.mapping_address)
+            };
+            if let Some(mapping) = mapping {
+                let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                if dict.version() == ic.keys_version {
+                    if let Some((key, value)) = dict.entry(ic.position) {
+                        if key.as_ptr() as usize == ic.key_address {
+                            return Some(value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(value) = instance.dict_get(globals, name) {
+        cache_global(instance, plan, index, globals, globals_dict, globals, name);
+        return Some(value);
+    }
+    let builtins = instance.builtins()?;
+    if !instance.hot_type_is(HotId::Dict, instance.type_of(builtins)) {
+        return None;
+    }
+    instance.dict_get(builtins, name).map(|value| {
+        cache_global(instance, plan, index, globals, globals_dict, builtins, name);
+        value
+    })
+}
+
+fn global_value<F: FrameAccess>(
+    instance: &Instance,
+    frame: &F,
     code: &CodeObject,
     plan: &QuickPlan,
     index: usize,
@@ -1405,9 +1724,9 @@ fn cache_global(
 }
 
 /// **W4b-2c**：普通 `LOAD_GLOBAL` 的全局位置缓存入口（未命中返回 `None`）。
-pub(crate) fn global_load(
+pub(crate) fn global_load<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     code: &CodeObject,
     plan: &QuickPlan,
     index: usize,

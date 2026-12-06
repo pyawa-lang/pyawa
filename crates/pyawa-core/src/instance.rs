@@ -420,6 +420,8 @@ pub struct Instance {
     frame_pool: RefCell<Vec<NonNull<Header>>>,
     /// **释放路径诊断位快照**（round 251 性能，A2-6）：见 `diag::release_diag_bits`。
     diag_bits: Cell<u32>,
+    /// **性能**：没有引用计数诊断时的缓存位（只由 bootstrap 固定，watch/zombie 另查）。
+    ref_fast: Cell<bool>,
     /// **正在 `release_one` 里的深度**（round 256 内存安全修）：终结器／弱引用回调在
     /// `release_one` 中途可能重入调用 `gc.collect()` ✗ —— 此时目标对象计数已是 0、但仍挂在
     /// GC 链上 ⇒ 回收器会把它再清一遍 ⇒ 双重释放 ✗（实测 `test_weakref.ReferencesTestCase

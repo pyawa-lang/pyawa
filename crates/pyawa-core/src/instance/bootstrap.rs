@@ -74,6 +74,7 @@ impl Instance {
             int_pool: RefCell::new(Vec::new()),
             frame_pool: RefCell::new(Vec::new()),
             diag_bits: Cell::new(crate::diag::release_diag_bits()),
+            ref_fast: Cell::new(crate::instance::refcount::ref_diag_free()),
             releasing: Cell::new(0),
             gc_deferred: Cell::new(false),
             type_dunders: RefCell::new(crate::fast_hash::FastMap::default()),

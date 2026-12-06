@@ -40,6 +40,10 @@ round 328（W8 可行性：增量到不了 6× CPython）—— 卷 04 第 15843
 round 329（W8 轻量帧原型实测更慢，已回退）—— 卷 04 第 15843 行
 round 330（W8-3/4 属性读写超指令）—— 卷 04 第 15865 行
 round 331（非 JIT 增量天花板：超指令合计 3–6%）—— 卷 04 第 15868 行
+round 332（W9-P1/P2 本地二元/BINARY+STORE 超指令）—— 卷 04 第 15880 行
+round 333（W9-P3 本地 int 条件跳转超指令）—— 卷 04 第 15892 行
+round 334（W9-P0 值栈 ValueStack seam）—— 卷 04 第 15904 行
+round 335（W9-P4 叶子帧跳过 f_back/FRAME_STACK：无收益）—— 卷 04 第 15908 行
 round 321（性能 W2：bench_vs_cpython＋int/compare 快路）—— 卷 04 第 15699 行
 round 320（A-4 P5c：print(file=)/dict.update 挂起）—— 卷 04 第 15687 行
 round 318（A-4 P4b：format/f-string 用户回调挂起）—— 卷 04 第 15618 行

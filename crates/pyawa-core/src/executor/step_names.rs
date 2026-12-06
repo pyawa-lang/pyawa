@@ -4,8 +4,9 @@
 
 use crate::HotId;
 use super::*;
+use super::frame_access::FrameAccess;
 
-pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, code: &CodeObject, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+pub(super) fn step_names<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, code: &CodeObject, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
                 "LOAD_COMMON_CONSTANT" => {
                     // `BC-57`＋`SPEC-bytecode.md`：oparg 索引**固定表**（实测 `dis._common_constants`：
@@ -50,7 +51,7 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                             })
                         }
                     };
-                    push(instance, frame.get(), value)?;
+                    push(instance, frame, value)?;
                     release(instance, value);
                 }
                 // **cell 族**（`BC-45`）：cell 是独立对象（`CellObject`），帧的 cell 槽存"哪个 cell"。
@@ -63,17 +64,17 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                             opcode: opcode_number,
                             what: "co_names 下标越界",
                         })?;
-                    let namespace = frame.get().namespace().ok_or(ExecError::Unsupported {
+                    let namespace = frame.namespace().ok_or(ExecError::Unsupported {
                         opcode: opcode_number,
                         what: "LOAD_NAME 需要命名空间帧（模块／类体）",
                     })?;
-                    let offset = frame.get().instruction_pointer();
+                    let offset = frame.instruction_pointer();
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
                     if let Some(plan) = plan {
                         if let Some(value) = crate::executor::quickening::name_read_hit(
-                            instance, frame.get(), plan, offset, name,
+                            instance, frame, plan, offset, name,
                         ) {
-                            push(instance, frame.get(), value)?;
+                            push(instance, frame, value)?;
                             return Ok(Step::Continue);
                         }
                     }
@@ -81,17 +82,17 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                         Some(value) => {
                             if let Some(plan) = plan {
                                 crate::executor::quickening::remember_name(
-                                    instance, frame.get(), plan, offset, 3, name,
+                                    instance, frame, plan, offset, 3, name,
                                 );
                             }
-                            push(instance, frame.get(), value)?;
+                            push(instance, frame, value)?;
                         }
                         None => {
                             // 第二层：全局（类体帧的全局在 `PUSH_EXC_INFO` 之外的另一格上）
-                            let globals = frame.get().globals();
+                            let globals = frame.globals();
                             let found = globals.and_then(|mapping| lookup_in_mapping(instance, mapping, &name));
                             match found.or_else(|| instance.builtins().and_then(|builtins| lookup_in_mapping(instance, builtins, &name))) {
-                                Some(value) => push(instance, frame.get(), value)?,
+                                Some(value) => push(instance, frame, value)?,
                                 None => {
                                     // 实测消息：`name 'Base' is not defined`（参照实现还会附"Did you mean"
                                     // 建议，那属于建议机制，已在差异清单 `DIV-6` 里登记）
@@ -120,28 +121,28 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
                     if let Some(plan) = plan {
                         if let Some(value) = crate::executor::quickening::global_load(
-                            instance, frame.get(), code, plan, oparg >> 1,
+                            instance, frame, code, plan, oparg >> 1,
                         ) {
-                            push(instance, frame.get(), value)?;
+                            push(instance, frame, value)?;
                             if oparg & 1 != 0 {
-                                push(instance, frame.get(), instance.singletons().null())?;
+                                push(instance, frame, instance.singletons().null())?;
                             }
                             return Ok(Step::Continue);
                         }
                     }
                     // **W3a**：全局字典位置缓存（结构版本＋键位置；值替换仍读当前项）。
-                    let offset = frame.get().instruction_pointer();
-                    let cached = frame.get().attr_cache_entry(offset);
+                    let offset = frame.instruction_pointer();
+                    let cached = frame.attr_cache_entry(offset);
                     if cached.kind == 3 {
-                        if let Some(mapping) = frame.get().effective_globals() {
+                        if let Some(mapping) = frame.effective_globals() {
                             if mapping.as_ptr() as usize == cached.mapping_address {
                                 let dict = unsafe { &*mapping.as_ptr().cast::<DictObject>() };
                                 if dict.version() == cached.mapping_version {
                                     if let Some((key, value)) = dict.entry(cached.position) {
                                         if instance.text_of(key) == Some(name) {
-                                            push(instance, frame.get(), value)?;
+                                            push(instance, frame, value)?;
                                             if oparg & 1 != 0 {
-                                                push(instance, frame.get(), instance.singletons().null())?;
+                                                push(instance, frame, instance.singletons().null())?;
                                             }
                                             return Ok(Step::Continue);
                                         }
@@ -152,12 +153,12 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                     }
                     // 顺序：**全局 → 内建**（`LOAD_GLOBAL` 不看局部）
                     let mut found = None;
-                    if let Some(mapping) = frame.get().effective_globals() {
+                    if let Some(mapping) = frame.effective_globals() {
                         found = lookup_in_mapping(instance, mapping, &name);
                         if found.is_some() {
                             if let Some(position) = instance.dict_position_by_name_public(mapping, &name) {
                                 let dict = unsafe { &*mapping.as_ptr().cast::<DictObject>() };
-                                frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
+                                frame.set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
                                     kind: 3,
                                     mapping_address: mapping.as_ptr() as usize,
                                     mapping_version: dict.version(),
@@ -203,10 +204,10 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                     }
                     match found {
                         Some(value) => {
-                            push(instance, frame.get(), value)?;
+                            push(instance, frame, value)?;
                             if oparg & 1 != 0 {
                                 let null = instance.singletons().null();
-                                push(instance, frame.get(), null)?;
+                                push(instance, frame, null)?;
                             }
                         }
                         None => {
@@ -223,11 +224,11 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                             opcode: opcode_number,
                             what: "co_names 下标越界",
                         })?;
-                    let mapping = frame.get().effective_globals().ok_or(ExecError::Unsupported {
+                    let mapping = frame.effective_globals().ok_or(ExecError::Unsupported {
                         opcode: opcode_number,
                         what: "STORE_GLOBAL 需要全局映射（函数记着定义处的全局）",
                     })?;
-                    let value = frame.get().pop()?;
+                    let value = frame.pop()?;
                     // **哈希索引写**（round 250 性能，A2-5）：先按名字摘旧项（哈希找），再 `insert_hashed`
                     // 增量维护索引（先前 `find_live_position` 线性扫＋`insert_raw` 让索引整体作废 ✗）。
                     if let Some((old_key, old_value)) = instance.dict_remove_by_name(mapping, name) {
@@ -246,7 +247,7 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                             opcode: opcode_number,
                             what: "co_names 下标越界",
                         })?;
-                    let mapping = frame.get().effective_globals().ok_or(ExecError::Unsupported {
+                    let mapping = frame.effective_globals().ok_or(ExecError::Unsupported {
                         opcode: opcode_number,
                         what: "DELETE_GLOBAL 需要全局映射",
                     })?;
@@ -274,7 +275,7 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                             opcode: opcode_number,
                             what: "co_names 下标越界",
                         })?;
-                    let namespace = frame.get().namespace().ok_or_else(|| ExecError::Unsupported {
+                    let namespace = frame.namespace().ok_or_else(|| ExecError::Unsupported {
                         opcode: opcode_number,
                         // **把"要存的名字"报出来**（第 339 轮）：先前只有一句"需要命名空间帧" ✗ ⇒
                         // 上限榜上那一族（76 个模块 ✓）完全看不出**是哪个构造**把它带进来的 ✓。
@@ -283,7 +284,7 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                         // ⇒ 必须指出**位点**才能定位（`co_positions()` 的
                         // `(行起, 行止, 列起, 列止)` ✓）。
                         what: Box::leak({
-                            let frame_ref = frame.get();
+                            let frame_ref = frame;
                             // `code` 就是本 arm 开头那一份（`co_names` 也是从它取的 ✓）。
                             let position = code
                                 .positions()
@@ -297,12 +298,12 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                             .into_boxed_str()
                         }),
                     })?;
-                    let value = frame.get().pop()?;
-                    let offset = frame.get().instruction_pointer();
+                    let value = frame.pop()?;
+                    let offset = frame.instruction_pointer();
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
                     if let Some(plan) = plan {
                         if crate::executor::quickening::name_write_hit(
-                            instance, frame.get(), plan, offset, name, value,
+                            instance, frame, plan, offset, name, value,
                         ) {
                             return Ok(Step::Continue);
                         }
@@ -344,7 +345,7 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                             .insert_hashed(key, value, hash);
                         if let Some(plan) = plan {
                             crate::executor::quickening::remember_name(
-                                instance, frame.get(), plan, offset, 4, name,
+                                instance, frame, plan, offset, 4, name,
                             );
                         }
                     }
@@ -356,7 +357,7 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                             opcode: opcode_number,
                             what: "co_names 下标越界",
                         })?;
-                    let namespace = frame.get().namespace().ok_or(ExecError::Unsupported {
+                    let namespace = frame.namespace().ok_or(ExecError::Unsupported {
                         opcode: opcode_number,
                         what: "DELETE_NAME 需要命名空间帧（模块／类体）",
                     })?;

@@ -4,31 +4,32 @@
 
 use crate::HotId;
 use super::*;
+use super::frame_access::FrameAccess;
 
-pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, decoder: &mut Decoder, instruction: &Instruction, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+pub(super) fn step_iterators<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, decoder: &mut Decoder, instruction: &Instruction, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
                 "GET_ITER" => {
                     // 实测：GET_ITER 净 0（弹被迭代对象、压迭代器）；语义全在 `iter_value` 里
                     // （`itertools.islice` 一类走同一处实现 ⇒ 消息与行为不会分叉）
                     // **A-4 P3**：用户脚本 `__iter__` ⇒ 走挂起内核（操作数留在值栈上、memo 重放）。
-                    if let Ok(iterable) = frame.get().peek() {
+                    if let Ok(iterable) = frame.peek() {
                         if user_iter_is_script(instance, iterable) {
-                            let ip = frame.get().instruction_pointer();
-                            if !frame.get().suspension_matches(opcode_number, ip) {
-                                frame.get().begin_suspension(opcode_number, ip, 1);
+                            let ip = frame.instruction_pointer();
+                            if !frame.suspension_matches(opcode_number, ip) {
+                                frame.begin_suspension(opcode_number, ip, 1);
                             }
-                            frame.get().rewind_suspension_cursor();
-                            frame.get().arm_suspension(true);
+                            frame.rewind_suspension_cursor();
+                            frame.arm_suspension(true);
                             let outcome = iter_value(instance, iterable);
-                            frame.get().arm_suspension(false);
+                            frame.arm_suspension(false);
                             match outcome {
                                 Ok(iterator) => {
-                                    frame.get().finish_suspension(instance);
-                                    let iterable = frame.get().pop()?;
+                                    frame.finish_suspension(instance);
+                                    let iterable = frame.pop()?;
                                     if iterator != iterable {
                                         release(instance, iterable);
                                     }
-                                    push(instance, frame.get(), iterator)?;
+                                    push(instance, frame, iterator)?;
                                     release(instance, iterator);
                                     if iterator == iterable {
                                         // `iter(迭代器) is 它自己`：`iter_value` 新增的那份由上面的
@@ -41,21 +42,21 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     return Err(ExecError::SuspendScriptCall { frame: child });
                                 }
                                 Err(error) => {
-                                    frame.get().finish_suspension(instance);
+                                    frame.finish_suspension(instance);
                                     return Err(error);
                                 }
                             }
                             return Ok(Step::Continue);
                         }
                     }
-                    let iterable = frame.get().pop()?;
+                    let iterable = frame.pop()?;
                     match iter_value(instance, iterable) {
                         Ok(iterator) => {
                             // 迭代器可能**就是**入参（`iter(迭代器) is 它自己`）⇒ 别释放
                             if iterator != iterable {
                                 release(instance, iterable);
                             }
-                            push(instance, frame.get(), iterator)?;
+                            push(instance, frame, iterator)?;
                             release(instance, iterator);
                             if iterator == iterable {
                                 // 同上：identity 迭代器的旧 pop 引用必须归还。
@@ -69,7 +70,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     }
                 }
                 "FOR_ITER" => {
-                    let iterator = frame.get().peek()?;
+                    let iterator = frame.peek()?;
                     // SAFETY: iterator 在帧值栈上，存活。
                     let ty = unsafe { iterator.as_ref() }.ty();
                     // **W3c**：`for _ in range(...)` 直取（跳过通用迭代器分派/类型检查）。
@@ -77,9 +78,9 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                         || instance.hot_type_is(HotId::LongRangeIterator, ty)
                     {
                         match crate::executor::iter_advance::advance_islice(instance, iterator, 0, 0)? {
-                            Some(item) => frame.get().push(item)?,
+                            Some(item) => frame.push(item)?,
                             None => {
-                                push(instance, frame.get(), instance.singletons().null())?;
+                                push(instance, frame, instance.singletons().null())?;
                                 let target = instruction.jump_target().ok_or(ExecError::Unsupported {
                                     opcode: opcode_number,
                                     what: "BC-55：这条指令没有跳转目标",
@@ -103,7 +104,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                             },
                         )?;
                         if generator.finished() {
-                            push(instance, frame.get(), instance.singletons().null())?;
+                            push(instance, frame, instance.singletons().null())?;
                             decoder.set_position(target);
                             return Ok(Step::Continue);
                         }
@@ -137,18 +138,18 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
 // **A-4 P3**：用户脚本 `__next__` ⇒ 走挂起内核。子帧的 `StopIteration`
                     // 由驱动捕获进续点（`capture_stop_iteration`），重放时翻成"耗尽"跳转。
                     if user_next_is_script(instance, iterator) {
-                        let ip = frame.get().instruction_pointer();
-                        if !frame.get().suspension_matches(opcode_number, ip) {
-                            frame.get().begin_suspension(opcode_number, ip, 0);
+                        let ip = frame.instruction_pointer();
+                        if !frame.suspension_matches(opcode_number, ip) {
+                            frame.begin_suspension(opcode_number, ip, 0);
                         }
-                        frame.get().rewind_suspension_cursor();
-                        frame.get().set_capture_stop_iteration(true);
-                        let exhausted = frame.get().take_suspension_exception();
+                        frame.rewind_suspension_cursor();
+                        frame.set_capture_stop_iteration(true);
+                        let exhausted = frame.take_suspension_exception();
                         if let Some(exception) = exhausted {
-                            frame.get().finish_suspension(instance);
+                            frame.finish_suspension(instance);
                             // SAFETY: 这份由本 handler 取走并归还（已被吞掉的 StopIteration）。
                             unsafe { instance.release_object(exception.as_ptr()) };
-                            push(instance, frame.get(), instance.singletons().null())?;
+                            push(instance, frame, instance.singletons().null())?;
                             let target = instruction.jump_target().ok_or(
                                 ExecError::Unsupported {
                                     opcode: opcode_number,
@@ -158,7 +159,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                             decoder.set_position(target);
                             return Ok(Step::Continue);
                         }
-                        frame.get().arm_suspension(true);
+                        frame.arm_suspension(true);
                         let outcome = (|| -> Result<Option<NonNull<Header>>, ExecError> {
                             let method = crate::executor::attribute::attribute_optional(
                                 instance, iterator, "__next__",
@@ -187,15 +188,15 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                 Err(other) => Err(other),
                             }
                         })();
-                        frame.get().arm_suspension(false);
+                        frame.arm_suspension(false);
                         match outcome {
                             Ok(Some(item)) => {
-                                frame.get().finish_suspension(instance);
-                                frame.get().push(item)?;
+                                frame.finish_suspension(instance);
+                                frame.push(item)?;
                             }
                             Ok(None) => {
-                                frame.get().finish_suspension(instance);
-                                push(instance, frame.get(), instance.singletons().null())?;
+                                frame.finish_suspension(instance);
+                                push(instance, frame, instance.singletons().null())?;
                                 let target = instruction.jump_target().ok_or(
                                     ExecError::Unsupported {
                                         opcode: opcode_number,
@@ -208,7 +209,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                 return Err(ExecError::SuspendScriptCall { frame: child });
                             }
                             Err(error) => {
-                                frame.get().finish_suspension(instance);
+                                frame.finish_suspension(instance);
                                 return Err(error);
                             }
                         }
@@ -227,20 +228,20 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                         match crate::executor::iter_advance::advance_filterlike_for_iter(
                             instance, iterator, opcode_number,
                         )? {
-                            Some(item) => frame.get().push(item)?,
+                            Some(item) => frame.push(item)?,
                             None => {
-                                push(instance, frame.get(), instance.singletons().null())?;
+                                push(instance, frame, instance.singletons().null())?;
                                 decoder.set_position(target);
                             }
                         }
                         return Ok(Step::Continue);
                     }
                     match advance_iterator(instance, iterator, opcode_number)? {
-                        Some(item) => frame.get().push(item)?,
+                        Some(item) => frame.push(item)?,
                         None => {
                             // 实测：**耗尽时 FOR_ITER 仍然 +1**（接着 END_FOR／POP_ITER 各 −1 收尾）
                             // ⇒ 这里压一个占位（内部 NULL 哨兵），随后被那两条指令弹掉。
-                            push(instance, frame.get(), instance.singletons().null())?;
+                            push(instance, frame, instance.singletons().null())?;
                             let target = instruction.jump_target().ok_or(ExecError::Unsupported {
                                 opcode: opcode_number,
                                 what: "BC-55：这条指令没有跳转目标",
@@ -251,15 +252,15 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                 }
                 "END_FOR" | "POP_ITER" => {
                     // 实测两条都是 −1：前者收耗尽时压的那个占位，后者收迭代器本身
-                    release(instance, frame.get().pop()?);
+                    release(instance, frame.pop()?);
                 }
                 "GET_YIELD_FROM_ITER" => {
                     // 实测净 0：TOS 是生成器（或协程）就留着，否则换成 `iter(TOS)`
-                    let iterable = frame.get().pop()?;
+                    let iterable = frame.pop()?;
                     // SAFETY: iterable 是刚出栈的存活对象。
                     let ty = unsafe { iterable.as_ref() }.ty();
                     if ty == instance.hot_type(HotId::Generator).expect("generator 已登记") || is_iterator_type(instance, ty) {
-                        frame.get().push(iterable)?;
+                        frame.push(iterable)?;
                     } else {
                         // **回退走 `iter_value`**（与 `GET_ITER` **同一处实现** ✓）：`iterator_type_for`
                         // 只认内建容器 ✓ ⇒ 先前 `yield from <有 __iter__ 的自定义对象>` 报
@@ -271,7 +272,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                 if iterator != iterable {
                                     release(instance, iterable);
                                 }
-                                frame.get().push(iterator)?;
+                                frame.push(iterator)?;
                             }
                             Err(error) => {
                                 release(instance, iterable);
@@ -283,19 +284,19 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                 "GET_AITER" => {
                     // 实测净 0：异步生成器原样就是 async iterator；其余走 `__aiter__`；
                     // 都没有 ⇒ 实测 `TypeError: 'async for' requires an object with __aiter__ method, got int`
-                    let value = frame.get().pop()?;
+                    let value = frame.pop()?;
                     // SAFETY: value 是帧值栈上的存活对象。
                     let ty = unsafe { value.as_ref() }.ty();
                     // **本层的 `async def` 编成生成器**（已登记的近似）⇒ `async for` 也得认它 ✓
                     // （第 306 轮）：否则 `async for` 一到运行期就报
                     // `'async for' requires an object with __aiter__ method, got generator` ✗。
                     if ty == instance.hot_type(HotId::Generator).expect("generator 已登记") {
-                        push(instance, frame.get(), value)?;
+                        push(instance, frame, value)?;
                         release(instance, value);
                         return Ok(Step::Continue);
                     }
                     if ty == instance.hot_type(HotId::AsyncGenerator).expect("async_generator 已登记") {
-                        push(instance, frame.get(), value)?;
+                        push(instance, frame, value)?;
                         release(instance, value);
                     } else {
                         // SAFETY: value 是存活对象。
@@ -315,7 +316,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     Vec::new(),
                                     opcode_number,
                                 )?;
-                                push(instance, frame.get(), iterator)?;
+                                push(instance, frame, iterator)?;
                                 release(instance, iterator);
                             }
                             // **宿主 getattr 槽交出的已绑定方法**（`AB-73`/`AB-75`）：直接调用。
@@ -323,7 +324,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                 let iterator =
                                     call_callable(instance, bound, None, Vec::new(), Vec::new(), opcode_number)?;
                                 release(instance, bound);
-                                push(instance, frame.get(), iterator)?;
+                                push(instance, frame, iterator)?;
                                 release(instance, iterator);
                             }
                             Ok(Attribute::Value(method)) => {
@@ -340,7 +341,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                 // SAFETY: 刚新增的那份引用。
                                 unsafe { instance.release_object(value.as_ptr()) };
                                 release(instance, value);
-                                push(instance, frame.get(), iterator?)?;
+                                push(instance, frame, iterator?)?;
                             }
                             _ => {
                                 release(instance, value);
@@ -358,7 +359,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                 "GET_ANEXT" => {
                     // 实测净 +1：在 async iterator **之上**压一个 awaitable。
                     // 异步生成器就压它自己（本层"await 它 ＝ 推进一次"）；其余走 `__anext__`。
-                    let iterator = frame.get().peek()?;
+                    let iterator = frame.peek()?;
                     // SAFETY: iterator 在帧值栈上，存活。
                     let ty = unsafe { iterator.as_ref() }.ty();
                     // **本层的 `async def` 编成生成器**（已登记的近似）⇒ 异步迭代时把它自己当 awaitable
@@ -367,7 +368,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     if ty == instance.hot_type(HotId::Generator).expect("generator 已登记") {
                         // SAFETY: iterator 由帧值栈持有，这里新增一份交给新压上的那一格。
                         unsafe { instance.incref_object(iterator.as_ptr()) };
-                        push(instance, frame.get(), iterator)?;
+                        push(instance, frame, iterator)?;
                         return Ok(Step::Continue);
                     }
                     match attribute_lookup(instance, iterator, "__anext__") {
@@ -385,7 +386,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                 Vec::new(),
                                 opcode_number,
                             )?;
-                            push(instance, frame.get(), awaitable)?;
+                            push(instance, frame, awaitable)?;
                             release(instance, awaitable);
                         }
                         // `getattr` 槽交出的**绑定方法**（异步生成器的 `__anext__` 走这条）
@@ -393,7 +394,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                             let awaitable =
                                 call_callable(instance, bound, None, Vec::new(), Vec::new(), opcode_number)?;
                             release(instance, bound);
-                            push(instance, frame.get(), awaitable)?;
+                            push(instance, frame, awaitable)?;
                             release(instance, awaitable);
                         }
                         _ => {
@@ -410,14 +411,14 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                 "END_ASYNC_FOR" => {
                     if crate::diag::flag_site!("PYAWA_AF_DEBUG") {
                         let mut names: Vec<String> = Vec::new();
-                        for value in frame.get().stack_snapshot() {
+                        for value in frame.stack_snapshot() {
                             // SAFETY: 值栈里的项都存活。
                             let ty = unsafe { value.as_ref() }.ty();
                             names.push(instance.type_name(ty).to_owned());
                         }
                         eprintln!(
                             "[end-async-for] depth={} off={} target={:?} stack={names:?}",
-                            frame.get().depth(),
+                            frame.depth(),
                             instruction.offset,
                             instruction.jump_target()
                         );
@@ -425,7 +426,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // 实测净 −2。栈是 `[async iterator, 异常]`（异常在 TOS）：
                     // `StopAsyncIteration` ⇒ 丢掉异常与迭代器、跳到循环之后；
                     // 其余 ⇒ 原样重抛（把异常交回派发器）。
-                    let exception = frame.get().pop()?;
+                    let exception = frame.pop()?;
                     // SAFETY: exception 是存活对象。
                     let ty = unsafe { exception.as_ref() }.ty();
                     let stop_async_iteration = instance.hot_type(HotId::StopAsyncIteration)
@@ -433,12 +434,12 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     if instance.is_subtype(ty, stop_async_iteration) {
                         release(instance, exception);
                         // 迭代器那一格也丢掉
-                        release(instance, frame.get().pop()?);
+                        release(instance, frame.pop()?);
                         if let Some(target) = instruction.jump_target() {
                             decoder.set_position(target);
                         }
                     } else {
-                        release(instance, frame.get().pop()?);
+                        release(instance, frame.pop()?);
                         return Err(ExecError::Raised {
                             exception: crate::raise_guard::RaiseRef::from_owned(instance, exception),
                         });
@@ -447,7 +448,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                 "CLEANUP_THROW" => {
                     // 实测净 −1。参照实现用它收拾"`throw`／`close` 穿过当前帧"时的异常：
                     // `StopIteration` ⇒ 换成它的**值**往下走；其余 ⇒ 原样留下（继续往派发器去）。
-                    let exception = frame.get().pop()?;
+                    let exception = frame.pop()?;
                     // SAFETY: exception 是存活对象。
                     let ty = unsafe { exception.as_ref() }.ty();
                     let stop_iteration = instance.hot_type(HotId::StopIteration)
@@ -461,16 +462,16 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                 // SAFETY: 值由异常对象持有，新增一份交给值栈。
                                 unsafe { instance.incref_object(value.as_ptr()) };
                                 release(instance, exception);
-                                push(instance, frame.get(), value)?;
+                                push(instance, frame, value)?;
                                 release(instance, value);
                             }
                             None => {
                                 release(instance, exception);
-                                push(instance, frame.get(), instance.singletons().none())?;
+                                push(instance, frame, instance.singletons().none())?;
                             }
                         }
                     } else {
-                        push(instance, frame.get(), exception)?;
+                        push(instance, frame, exception)?;
                         release(instance, exception);
                     }
                 }
@@ -478,7 +479,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // 实测：净 0（弹一个、压一个）。协程（以及 `CO_ITERABLE_COROUTINE` 标记的
                     // 生成器）**原样**就是 awaitable；其余对象走 `__await__`；
                     // 都没有 ⇒ 实测 `TypeError: 'int' object can't be awaited`。
-                    let value = frame.get().pop()?;
+                    let value = frame.pop()?;
                     // SAFETY: value 是帧值栈上的存活对象。
                     let ty = unsafe { value.as_ref() }.ty();
                     let is_coroutine = ty == instance.hot_type(HotId::Coroutine).expect("coroutine 已登记");
@@ -510,7 +511,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // `CO_ITERABLE_COROUTINE` 标记的生成器 ✓ —— 本层生成的生成器没有那个标记 ✓，
                     // 这里按近似一并认下 ✓。
                     if is_coroutine || is_asend || iterable_coroutine || is_generator {
-                        push(instance, frame.get(), value)?;
+                        push(instance, frame, value)?;
                         release(instance, value);
                     } else {
                         // **S1.1（`AB-88`）**：宿主 awaitable —— 先问宿主 `await_fn`，拿到 token
@@ -526,7 +527,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     ));
                                 };
                                 instance.begin_host_await(current, value, token);
-                                push(instance, frame.get(), value)?;
+                                push(instance, frame, value)?;
                                 release(instance, value);
                                 return Ok(Step::Continue);
                             }
@@ -547,7 +548,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                 release(instance, value);
                                 let iterator =
                                     call_callable(instance, function, None, arguments, Vec::new(), opcode_number)?;
-                                push(instance, frame.get(), iterator)?;
+                                push(instance, frame, iterator)?;
                                 release(instance, iterator);
                             }
                             _ => {
@@ -565,8 +566,8 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // 实测：`SEND delta` 净 0 —— 栈是 `[接收者, 送进去的值]`，
                     // 让出就压"让出的值"并**往下走**（下一条通常是 `YIELD_VALUE` 把它再让出去），
                     // 跑完就压"接收者的返回值"并**跳转 delta**（跳到 `END_SEND`）。
-                    let sent = frame.get().pop()?;
-                    let receiver = frame.get().peek()?;
+                    let sent = frame.pop()?;
+                    let receiver = frame.peek()?;
                     let target = instruction.jump_target().ok_or(ExecError::Unsupported {
                         opcode: opcode_number,
                         what: "BC-55：SEND 没有跳转目标",
@@ -590,11 +591,11 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                 let token_value = instance
                                     .new_int_from_decimal(&token_text)
                                     .expect("u64 token 的十进制串一定可解析");
-                                frame.get().push(token_value)?;
+                                frame.push(token_value)?;
                                 return Ok(Step::Continue);
                             }
                             instance.finish_host_await(current);
-                            frame.get().push(sent)?;
+                            frame.push(sent)?;
                             decoder.set_position(target);
                             return Ok(Step::Continue);
                         }
@@ -658,7 +659,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     Err(other) => return Err(other),
                                 }
                             }
-                            push(instance, frame.get(), instance.singletons().none())?;
+                            push(instance, frame, instance.singletons().none())?;
                             decoder.set_position(target);
                             return Ok(Step::Continue);
                         }
@@ -670,11 +671,11 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                             })?;
                             match resume_generator_with_raise(instance, inner, exception)? {
                                 GeneratorOutcome::Yielded(value) => {
-                                    frame.get().push(value)?;
+                                    frame.push(value)?;
                                     decoder.set_position(target);
                                 }
                                 GeneratorOutcome::Returned(value) => {
-                                    frame.get().push(value)?;
+                                    frame.push(value)?;
                                     decoder.set_position(target);
                                 }
                             }
@@ -708,7 +709,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     if instance.host_await_state(inner_frame_now).is_some() {
                                         // 宿主 await 的 token：作为真正让出冒泡给最外层驱动者
                                         // （不能跳到 END_SEND 把它当成 asend 的结果）。
-                                        frame.get().push(value)?;
+                                        frame.push(value)?;
                                         break;
                                     }
                                     if generator_suspended_inside_await(inner) {
@@ -722,12 +723,12 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     // **一步完成**：`await asend` 的语义就是"推进一次并把值交出来"
                                     // （实测 `asend.send(None)` ⇒ `StopIteration(值)`），所以这里走
                                     // "耗尽"那一支——压值并跳到 `END_SEND`，**不**让出去。
-                                    frame.get().push(value)?;
+                                    frame.push(value)?;
                                     decoder.set_position(target);
                                     break;
                                 }
                                 GeneratorOutcome::Returned(value) => {
-                                    frame.get().push(value)?;
+                                    frame.push(value)?;
                                     decoder.set_position(target);
                                     break;
                                 }
@@ -742,11 +743,11 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                         if sent_is_none {
                             release(instance, sent);
                             match advance_iterator(instance, receiver, opcode_number)? {
-                                Some(item) => frame.get().push(item)?,
+                                Some(item) => frame.push(item)?,
                                 None => {
                                     // 耗尽：压"迭代器的返回值"——普通迭代器没有返回值，压 `None`
                                     // （`yield from` 的 `END_SEND` 会把接收者收掉、留下这一格）
-                                    push(instance, frame.get(), instance.singletons().none())?;
+                                    push(instance, frame, instance.singletons().none())?;
                                     decoder.set_position(target);
                                 }
                             }
@@ -780,7 +781,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                         match outcome {
                             Ok(value) => {
                                 // 子迭代器 send 返回的让出值 ⇒ push 后继续（下一条 `YIELD_VALUE`）。
-                                frame.get().push(value)?;
+                                frame.push(value)?;
                             }
                             Err(ExecError::Raised { exception }) => {
                                 // SAFETY: exception 是存活对象。
@@ -803,7 +804,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                         None => instance.singletons().none(),
                                     };
                                     exception.discard();
-                                    frame.get().push(value)?;
+                                    frame.push(value)?;
                                     decoder.set_position(target);
                                 } else {
                                     return Err(ExecError::Raised { exception });
@@ -818,7 +819,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     if generator.finished() {
                         // 已经跑完：送进去的值没用上，直接走"耗尽"那一路
                         release(instance, sent);
-                        push(instance, frame.get(), instance.singletons().none())?;
+                        push(instance, frame, instance.singletons().none())?;
                         decoder.set_position(target);
                         return Ok(Step::Continue);
                     }
@@ -851,7 +852,7 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                         generator.set_running(true);
                         // **A-2b**：记下本次 `yield from` 的 `SEND` 前向目标（父帧若挂起于
                         // yield from，throw／close 链路由在"内层返回"时要用它跳到 `END_SEND`）。
-                        frame.get().set_yield_from_return_target(target);
+                        frame.set_yield_from_return_target(target);
                         // SAFETY: receiver 在父帧值栈上，存活；新增一份交给委托帧。
                         unsafe { instance.incref_object(receiver.as_ptr()) };
                         return Err(ExecError::DeferredGeneratorSend {
@@ -864,10 +865,10 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     match resume_generator(instance, receiver, Some(sent))? {
                         GeneratorOutcome::Yielded(value) => {
                             // 让出的值是**新引用**，裸 `Frame::push` 正好接手
-                            frame.get().push(value)?;
+                            frame.push(value)?;
                         }
                         GeneratorOutcome::Returned(value) => {
-                            frame.get().push(value)?;
+                            frame.push(value)?;
                             decoder.set_position(target);
                         }
                     }
@@ -876,9 +877,9 @@ pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // 净 −1，但**去掉的是 TOS1**：`SEND` 耗尽时栈是 `[接收者, 结果]`，
                     // `END_SEND` 丢掉接收者、把结果留在栈顶（第一版我按"弹 TOS"写，
                     // 结果把结果丢了自己留下接收者——驱动器拿到的是生成器）。
-                    let result = frame.get().pop()?;
-                    release(instance, frame.get().pop()?);
-                    frame.get().push(result)?;
+                    let result = frame.pop()?;
+                    release(instance, frame.pop()?);
+                    frame.push(result)?;
                 }
         _ => unreachable!("step_iterators 只接收本族的 opcode"),
     }

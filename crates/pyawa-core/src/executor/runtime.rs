@@ -8,6 +8,7 @@ use crate::HotId;
 use crate::executor::{advance_iterator, ascii_escape, float_digits, integer_digits, localsplus_name, new_exception, pad_number, pad_text, release};
 use crate::executor::ExecError;
 use crate::frame::Frame;
+use crate::executor::frame_access::FrameAccess;
 use crate::header::Header;
 use crate::instance::Instance;
 use core::ptr::NonNull;
@@ -22,7 +23,7 @@ pub(crate) fn opcode_of(name: &str) -> u8 {
 }
 
 /// 把一份**新引用**交给帧的值栈（`BC-43`）。
-pub(crate) fn push(instance: &Instance, frame: &Frame, raw: NonNull<Header>) -> Result<(), ExecError> {
+pub(crate) fn push<F: FrameAccess>(instance: &Instance, frame: &F, raw: NonNull<Header>) -> Result<(), ExecError> {
     // 直接 retain＋入栈；栈满时归还这份引用（旧写法 `own(..).into_raw()` 在 push 失败时会漏）。
     // SAFETY: 调用方保证 raw 存活，这里新增一份交给帧。
     unsafe { instance.incref_object(raw.as_ptr()) };
@@ -794,6 +795,7 @@ pub fn uncaught_system_exit(
 /// **未绑定局部槽** ✓（第 277 轮诊断升级）：参照在同样情形给
 /// `UnboundLocalError: cannot access local variable '<名>' where it is not associated with a value` ✓
 /// ⇒ 照它报，并带上**变量名**（先前只报"槽 N 未绑定（未接线）" ✗ ⇒ 无从下手 ✓）。
+#[allow(dead_code)]
 pub(crate) fn unbound_local_error(
     instance: &Instance,
     frame: &Frame,

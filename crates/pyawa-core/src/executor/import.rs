@@ -11,6 +11,7 @@ use crate::executor::ExecError;
 use crate::frame::Frame;
 use crate::header::Header;
 use crate::instance::Instance;
+use crate::executor::frame_access::FrameAccess;
 use core::ptr::NonNull;
 use crate::builtin_objects::TupleObject;
 use crate::executor::attribute::attribute_lookup;
@@ -695,9 +696,9 @@ fn module_not_found(instance: &Instance, name: &str) -> ExecError {
 /// 参照口径：`__package__` 优先 ✓；空则看 `__path__` 在不在（在 ⇒ 当前就是包 ⇒ 用 `__name__` ✓），
 /// 否则取 `__name__` 去掉最后一段 ✓；再按 `level` 往上走（`level == 1` ⇒ 当前包本身 ✓）。
 /// `level` 越过顶层 ⇒ 照参照报 `ImportError: attempted relative import beyond top-level package` ✓。
-pub(crate) fn resolve_relative_import(
+pub(crate) fn resolve_relative_import<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     raw: &str,
     level: usize,
     opcode: u8,

@@ -27,6 +27,7 @@ pub(crate) use crate::code::CodeObject;
 pub(crate) use crate::bigint::IntValue;
 pub(crate) use crate::decode::{parse_exception_table, DecodeError, Decoder, Instruction};
 pub(crate) use crate::frame::{Frame, FrameError};
+pub(crate) use crate::executor::frame_access::FrameAccess;
 pub use crate::executor::subscript::*;
 pub use crate::executor::call::*;
 pub use crate::executor::arithmetic::*;
@@ -196,9 +197,9 @@ fn value_from_raw<'a>(instance: &'a Instance, raw: NonNull<Header>) -> Value<'a>
 }
 
 /// 把一批**新引用**交出去造一个容器对象并压栈。
-fn push_container<T: crate::header::PyObject>(
+fn push_container<F: FrameAccess, T: crate::header::PyObject>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     object: T,
 ) -> Result<(), ExecError> {
     let owned = instance.alloc(object);
@@ -2272,9 +2273,9 @@ impl Drop for CurrentGlobalsGuard<'_> {
 
 /// 读 **cell 槽第 `slot` 格**那个 cell 的值（**新引用**交给调用方）——`LOAD_DEREF` 与本轮新增的
 /// `LOAD_FROM_DICT_OR_DEREF` 的兜底路**共用这一处真相**（第 267 轮的诊断在此保留 ✓）。
-fn load_deref_value(
+fn load_deref_value<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     code: &CodeObject,
     slot: usize,
 ) -> Result<NonNull<Header>, ExecError> {
@@ -2376,7 +2377,7 @@ fn trace_line_event<'a>(
 
 /// 指令**分派组**（round 249 性能，A2-4；`BC-50`：仍**按名字**分派 —— 表用名字建）。
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OpGroup {
+pub(crate) enum OpGroup {
     Calls,
     Misc,
     Checks,
@@ -2573,7 +2574,7 @@ const DISPATCH_GROUPS: &[(OpGroup, &[&str])] = &[
 /// 表在**首次执行**时由 `DISPATCH_GROUPS` × `opcode::opcode(名字)` 建（名字是唯一真相 ⇒
 /// 仍满足 `BC-50` 的"一律按名字分派、不依赖具体编号"✓）。热路径只剩：一次 `OnceLock` 读＋
 /// 一次数组下标 ⇒ 不再 `opcode::opname()` ＋ 对 ~200 个字符串做 match ✗。
-fn instruction_term(opcode_number: u8) -> Option<(OpGroup, &'static str)> {
+pub(crate) fn instruction_term(opcode_number: u8) -> Option<(OpGroup, &'static str)> {
     static TERMS: std::sync::OnceLock<[Option<(OpGroup, &'static str)>; 256]> =
         std::sync::OnceLock::new();
     let terms = TERMS.get_or_init(|| {
@@ -2779,7 +2780,6 @@ fn run_frame<'a>(
     // **W4b-1**：计划建好后不可变；无融合的 code 完全跳过 `try_execute`。
     let quick_plan = code.quick_plan_ptr();
     let quick_active = quick_plan.filter(|plan| unsafe { &**plan }.has_any);
-    let quick_blocks = quick_plan.filter(|plan| unsafe { &**plan }.has_blocks);
     // **W5-1**：计划里同时带一份按码元偏移预解码的指令表；`co_code`/`dis` 不变。
     // SAFETY: 计划装好后不再变更（`decoded` 只读）。
     let decoded_plan = quick_plan.map(|plan| unsafe { &(*plan).decoded });
@@ -2835,7 +2835,10 @@ fn run_frame<'a>(
         if let Some(plan) = quick_active {
             // SAFETY: 计划装好后不再变更（条目只读，hit 为 Cell）。
             let plan = unsafe { &*plan };
-            if quick_blocks.is_some()
+            if plan
+                .blocks
+                .get(instruction.offset)
+                .is_some_and(|block| block.is_some())
                 && crate::executor::quickening::try_block(
                     instance,
                     frame.get(),
@@ -2847,14 +2850,19 @@ fn run_frame<'a>(
             {
                 continue;
             }
-            if crate::executor::quickening::try_execute(
-                instance,
-                frame.get(),
-                code,
-                plan,
-                instruction.offset,
-                &mut slot.decoder,
-            )? {
+            if plan
+                .entries
+                .get(instruction.offset)
+                .is_some_and(|entry| entry.is_some())
+                && crate::executor::quickening::try_execute(
+                    instance,
+                    frame.get(),
+                    code,
+                    plan,
+                    instruction.offset,
+                    &mut slot.decoder,
+                )?
+            {
                 continue;
             }
         }
@@ -2877,21 +2885,21 @@ fn run_frame<'a>(
         // 闭包返回 `Option<Value>`：`Some` 表示这条指令结束了整个执行（`RETURN_VALUE`）。
         let outcome = (|| -> Result<Step<'a>, ExecError> {
         match group {
-            OpGroup::Calls => return step_calls::step_calls(instance, frame, oparg, opcode_number, name),
-            OpGroup::Misc => return step_misc::step_misc(instance, frame, oparg, name),
-            OpGroup::Checks => return step_checks::step_checks(instance, frame, oparg, opcode_number, name),
-            OpGroup::Names => return step_names::step_names(instance, frame, code, oparg, opcode_number, name),
-            OpGroup::Locals => return step_locals::step_locals(instance, frame, code, oparg, opcode_number, name, slot_trace),
-            OpGroup::Operators => return step_operators::step_operators(instance, frame, oparg, opcode_number, name),
-            OpGroup::Jumps => return step_jumps::step_jumps(instance, frame, &mut slot.decoder, &instruction, opcode_number, name),
-            OpGroup::Containers => return step_containers::step_containers(instance, frame, code, oparg, opcode_number, name),
-            OpGroup::Iterators => return step_iterators::step_iterators(instance, frame, &mut slot.decoder, &instruction, opcode_number, name),
-            OpGroup::Match => return step_match::step_match(instance, frame, oparg, opcode_number, name),
-            OpGroup::Format => return step_format::step_format(instance, frame, oparg, opcode_number, name),
-            OpGroup::Exceptions => return step_exceptions::step_exceptions(instance, frame, oparg, opcode_number, name),
-            OpGroup::Imports => return step_imports::step_imports(instance, frame, code, oparg, opcode_number, name),
-            OpGroup::Attributes => return step_attributes::step_attributes(instance, frame, code, oparg, opcode_number, name),
-            OpGroup::Generators => return step_generators::step_generators(instance, frame, code, &instruction, name),
+            OpGroup::Calls => return step_calls::step_calls(instance, frame.get(), oparg, opcode_number, name),
+            OpGroup::Misc => return step_misc::step_misc(instance, frame.get(), oparg, name),
+            OpGroup::Checks => return step_checks::step_checks(instance, frame.get(), oparg, opcode_number, name),
+            OpGroup::Names => return step_names::step_names(instance, frame.get(), code, oparg, opcode_number, name),
+            OpGroup::Locals => return step_locals::step_locals(instance, frame.get(), code, oparg, opcode_number, name, slot_trace),
+            OpGroup::Operators => return step_operators::step_operators(instance, frame.get(), oparg, opcode_number, name),
+            OpGroup::Jumps => return step_jumps::step_jumps(instance, frame.get(), &mut slot.decoder, &instruction, opcode_number, name),
+            OpGroup::Containers => return step_containers::step_containers(instance, frame.get(), code, oparg, opcode_number, name),
+            OpGroup::Iterators => return step_iterators::step_iterators(instance, frame.get(), &mut slot.decoder, &instruction, opcode_number, name),
+            OpGroup::Match => return step_match::step_match(instance, frame.get(), oparg, opcode_number, name),
+            OpGroup::Format => return step_format::step_format(instance, frame.get(), oparg, opcode_number, name),
+            OpGroup::Exceptions => return step_exceptions::step_exceptions(instance, frame.get(), oparg, opcode_number, name),
+            OpGroup::Imports => return step_imports::step_imports(instance, frame.get(), code, oparg, opcode_number, name),
+            OpGroup::Attributes => return step_attributes::step_attributes(instance, frame.get(), code, oparg, opcode_number, name),
+            OpGroup::Generators => return step_generators::step_generators(instance, frame.get(), code, &instruction, name),
         }
         })();
 
@@ -3923,6 +3931,9 @@ pub mod step_jumps;
 pub mod step_containers;
 pub mod step_iterators;
 pub mod step_calls;
+pub mod frame_access;
+pub mod light_frame;
+pub mod engine;
 pub mod step_match;
 pub mod step_format;
 pub mod step_exceptions;

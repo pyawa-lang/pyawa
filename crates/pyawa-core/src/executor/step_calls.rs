@@ -4,8 +4,9 @@
 
 use crate::HotId;
 use super::*;
+use super::frame_access::FrameAccess;
 
-pub(super) fn step_calls<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+pub(super) fn step_calls<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
         "DICT_MERGE" | "DICT_UPDATE" => step_calls_dict_merge(instance, frame, opcode_number, name),
         "CALL_FUNCTION_EX" => step_calls_call_function_ex(instance, frame, opcode_number, name),
@@ -173,7 +174,7 @@ fn callee_display(instance: &Instance, callable: NonNull<Header>) -> Option<Stri
 }
 
 /// `DICT_MERGE | DICT_UPDATE` 的分派臂（从 `step_calls` 原样搬来）。
-fn step_calls_dict_merge<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+fn step_calls_dict_merge<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
             "DICT_MERGE" | "DICT_UPDATE" => {
                 // 实测净 −1：把 TOS 那个映射并进 TOS1，然后弹掉 TOS。
@@ -184,7 +185,7 @@ fn step_calls_dict_merge<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, o
                 let is_merge = name == "DICT_MERGE";
                 // 取被调对象的显示名（在弹栈**之前**取，源映射仍在 TOS ✓）。
                 let callee = {
-                    let snapshot = frame.get().stack_snapshot();
+                    let snapshot = frame.stack_snapshot();
                     if snapshot.len() >= 5 {
                         let callable = snapshot[snapshot.len() - 5];
                         callee_display(instance, callable)
@@ -192,8 +193,8 @@ fn step_calls_dict_merge<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, o
                         None
                     }
                 };
-                let source = frame.get().pop()?;
-                let destination = frame.get().peek()?;
+                let source = frame.pop()?;
+                let destination = frame.peek()?;
                 // SAFETY: destination 在帧值栈上，存活。
                 if unsafe { destination.as_ref() }.ty() != instance.hot_type(HotId::Dict).expect("dict 已登记") {
                     // SAFETY: source 是新引用。
@@ -272,7 +273,7 @@ fn step_calls_dict_merge<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, o
     Ok(Step::Continue)
 }
 
-fn step_calls_call_function_ex<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+fn step_calls_call_function_ex<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
             "CALL_FUNCTION_EX" => {
                 // 实测净 −3；栈自下而上是 `[可调用, self|NULL, 实参 tuple, 关键字 dict|NULL]`
@@ -280,17 +281,17 @@ fn step_calls_call_function_ex<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                 // **被调对象的显示名**（round 50）：`argument after * must be an iterable` 的参照
                 // 报文要带它（`__main__.f() argument after * must be an iterable, not int` ✓）。
                 let callee = {
-                    let snapshot = frame.get().stack_snapshot();
+                    let snapshot = frame.stack_snapshot();
                     if snapshot.len() >= 4 {
                         callee_display(instance, snapshot[snapshot.len() - 4])
                     } else {
                         None
                     }
                 };
-                let keyword_source = frame.get().pop()?;
-                let argument_source = frame.get().pop()?;
-                let self_or_null = frame.get().pop()?;
-                let callable = frame.get().pop()?;
+                let keyword_source = frame.pop()?;
+                let argument_source = frame.pop()?;
+                let self_or_null = frame.pop()?;
+                let callable = frame.pop()?;
                 // SAFETY: 都在帧值栈上（刚出栈），存活。
                 let null = instance.singletons().null();
                 let bound_self = if self_or_null == null {
@@ -399,7 +400,7 @@ fn step_calls_call_function_ex<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                 release(instance, keyword_source);
 
                 let result =
-                    call_from_bytecode(instance, frame.get(), callable, bound_self, args, kwargs, opcode_number);
+                    call_from_bytecode(instance, frame, callable, bound_self, args, kwargs, opcode_number);
                 // **`bound_self` 是借用**（`call_callable` 契约）：本函数持有它那一份 ⇒ 调用完要还 ✓
                 // （`P3-41` round 43：先前漏还 ⇒ `f(*args)`／装饰器形态每次漏一份 receiver ✓）。
                 if let Some(self_object) = bound_self {
@@ -411,7 +412,7 @@ fn step_calls_call_function_ex<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                 //  里类对象 rc 永远回不到 1 ⇒ 类型/实例环不收 ⇒ `test_dict`/`test_list` 的
                 //  `test_free_after_iterating` 恒红 ✓。返回错误时也在这里归还 ⇒ 不再泄漏 ✓）。
                 release(instance, callable);
-                frame.get().push(result?)?;
+                frame.push(result?)?;
             }
         _ => unreachable!("step_calls_call_function_ex 只接收 CALL_FUNCTION_EX"),
     }
@@ -419,7 +420,7 @@ fn step_calls_call_function_ex<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
 }
 
 /// `CALL_INTRINSIC_1` 的分派臂（从 `step_calls` 原样搬来）。
-fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+fn step_calls_call_intrinsic_1<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
             "CALL_INTRINSIC_1" => {
                 // 实测净 0（就地把 TOS 换掉）；oparg 是**内建表的编号**，按名字分派（`BC-50`）。
@@ -430,19 +431,19 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                 match intrinsic {
                     "INTRINSIC_UNARY_POSITIVE" => {
                         // `+x`：本层只接整数／布尔（真协议 `__pos__` 随后补）——原地不动即可
-                        let value = frame.get().peek()?;
+                        let value = frame.peek()?;
                         // SAFETY: value 在帧值栈上，存活。
                         let ty = unsafe { value.as_ref() }.ty();
                         // **`+bool` ⇒ `int`** ✓（round 47；参照 `+True` ⇒ `1`、`type` 是 `int` ✓）。
                         // 先前"原地不动" ✗ ⇒ `+False` 仍是 `False` ✓（`test_bool.test_math` 钉住 ✓）。
                         if ty == instance.singletons().bool_type() {
-                            let value = frame.get().pop()?;
+                            let value = frame.pop()?;
                             let truth = instance
                                 .bool_value(value)
                                 .expect("类型刚确认是 bool");
                             release(instance, value);
                             let result = instance.new_int(i64::from(truth));
-                            push(instance, frame.get(), result)?;
+                            push(instance, frame, result)?;
                             release(instance, result);
                             return Ok(Step::Continue);
                         }
@@ -456,11 +457,11 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                             // `TypeError: bad operand type for unary +: 'C'` ✓；先前这里一律报
                             // "只接线了整数／布尔／浮点"（`Unsupported` ✗）—— 连错误面都对不上 ✗。
                             // 交给 `unary_public` 的同一条 dunder 路 ✓（第 219 轮已经铺好 ✓）。
-                            let operand = frame.get().pop()?;
+                            let operand = frame.pop()?;
                             let outcome = unary_public(instance, operand, "+", opcode_number);
                             release(instance, operand);
                             let result = outcome?;
-                            push(instance, frame.get(), result)?;
+                            push(instance, frame, result)?;
                             release(instance, result);
                         }
                     }
@@ -473,8 +474,8 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                         // ⇒ `asyncio/__init__.py` 的 `base_events.__all__ + … + subprocess.__all__`
                         // 变成 **tuple + list** ✗ ⇒ `import asyncio` 一进门就 `TypeError` ✗。
                         // **不动栈**：参照里随后的 `POP_TOP` 才把模块弹掉 ✓（`IMPORT_STAR` 净 0 ✓）
-                        let module = frame.get().peek()?;
-                        let namespace = frame.get().namespace().ok_or(ExecError::Unsupported {
+                        let module = frame.peek()?;
+                        let namespace = frame.namespace().ok_or(ExecError::Unsupported {
                             opcode: opcode_number,
                             what: "`import *` 需要命名空间帧（模块／类体）",
                         })?;
@@ -591,7 +592,7 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                     }
                     "INTRINSIC_LIST_TO_TUPLE" => {
                         // `(*[1, 2],)`：把 TOS 的列表换成元组（元素各持一份引用）
-                        let value = frame.get().pop()?;
+                        let value = frame.pop()?;
                         // SAFETY: value 是刚出栈的存活对象。
                         let ty = unsafe { value.as_ref() }.ty();
                         if ty != instance.hot_type(HotId::List).expect("list 已登记") {
@@ -612,7 +613,7 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                         }
                         release(instance, value);
                         let tuple = instance.new_tuple(moved);
-                        frame.get().push(tuple)?;
+                        frame.push(tuple)?;
                     }
                     // **PEP 695 的三件** ✓（task-24 轮 1 ✓；轮 2 的编译器外壳就发它们 ✓）：
                     // - `INTRINSIC_TYPEVAR`（7）：栈顶是**名字串** ✓ ⇒ 换成 `_typing.TypeVar` 实例 ✓；
@@ -621,7 +622,7 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                     //   `__mro_entries__` 已接线 ✓ ⇒ 类会多一个 `typing.Generic` 基 ✓）；
                     // - `INTRINSIC_TYPEALIAS`（11）：**只注册编号** ✓（轮 2 落语义 ✓，如实报未接线 ✓）。
                     "INTRINSIC_TYPEVAR" => {
-                        let name = frame.get().pop()?;
+                        let name = frame.pop()?;
                         let Some(typevar_type) = instance.hot_type(HotId::TypeVar) else {
                             release(instance, name);
                             return Err(ExecError::Unsupported {
@@ -632,23 +633,23 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                         let outcome = crate::builtin::typing::typevar_new(typevar_type, &[name], instance);
                         release(instance, name);
                         let value = outcome?;
-                        push(instance, frame.get(), value)?;
+                        push(instance, frame, value)?;
                         release(instance, value);
                     }
                     "INTRINSIC_SUBSCRIPT_GENERIC" => {
-                        let params = frame.get().pop()?;
+                        let params = frame.pop()?;
                         let generic = instance.hot_type(HotId::Generic)
                             .unwrap_or_else(|| instance.new_attribute_type("Generic"));
                         let base = instance.new_generic_alias(generic.cast(), params);
                         release(instance, params);
-                        push(instance, frame.get(), base)?;
+                        push(instance, frame, base)?;
                         release(instance, base);
                     }
                     "INTRINSIC_TYPEALIAS" => {
                         // **`type X = …`**（task-24 收口 ③ ✓）：TOS 是三元组
                         // `(名字, 类型参数元组|None, 值 thunk)` ✓（参照 `dis` 实测 ✓）⇒ 造一个
                         // `TypeAliasType` 实例 ✓（`__value__` 惰性 ✓）。
-                        let tuple = frame.get().pop()?;
+                        let tuple = frame.pop()?;
                         // SAFETY: tuple 是帧值栈上的存活对象。
                         let is_tuple = unsafe { tuple.as_ref() }.ty() == instance.hot_type(HotId::Tuple).expect("tuple 已登记");
                         if !is_tuple {
@@ -681,13 +682,13 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                             crate::builtin::typing::typealias_from_parts(instance, name, params, thunk);
                         release(instance, tuple);
                         let alias = outcome?;
-                        push(instance, frame.get(), alias)?;
+                        push(instance, frame, alias)?;
                         release(instance, alias);
                     }
                     "INTRINSIC_STOPITERATION_ERROR" => {
                         // 生成器里漏出来的 `StopIteration` 要转成 `RuntimeError`
                         // （实测原话：`generator raised StopIteration`）——用于生成器异常表那条收尾路径。
-                        let value = frame.get().peek()?;
+                        let value = frame.peek()?;
                         // SAFETY: value 在帧值栈上，存活。
                         let ty = unsafe { value.as_ref() }.ty();
                         let stop_iteration = instance.hot_type(HotId::StopIteration)
@@ -695,7 +696,7 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                         // **异步生成器**（round 245）：词是 `async generator raised StopIteration` ✗
                         //（`Lib/test/test_asyncgen.py` 的 exception_06 按参照原话断言 ✓）。
                         let is_async_generator = {
-                            let flags = match frame.get().code() {
+                            let flags = match frame.code() {
                                 // SAFETY: code 由帧持有，存活。
                                 Some(code) => unsafe { code.cast::<crate::CodeObject>().as_ref() }.flags(),
                                 None => 0,
@@ -703,7 +704,7 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                             flags & 0x200 != 0
                         };
                         if instance.is_subtype(ty, stop_iteration) {
-                            let original = frame.get().pop()?;
+                            let original = frame.pop()?;
                             let message = if is_async_generator {
                                 "async generator raised StopIteration"
                             } else {
@@ -733,7 +734,7 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                                 true,
                             );
                             release(instance, original);
-                            frame.get().push(exception)?;
+                            frame.push(exception)?;
                         }
                         // 不是 `StopIteration` 就原样留着（净 0）
                     }
@@ -757,7 +758,7 @@ fn step_calls_call_intrinsic_1<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
 }
 
 /// `CALL_INTRINSIC_2` 的分派臂（从 `step_calls` 原样搬来）。
-fn step_calls_call_intrinsic_2<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+fn step_calls_call_intrinsic_2<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
             "CALL_INTRINSIC_2" => {
                 // **PEP 695 的第四件** ✓（task-24 轮 1 ✓）：`INTRINSIC_SET_FUNCTION_TYPE_PARAMS`
@@ -769,21 +770,21 @@ fn step_calls_call_intrinsic_2<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                     .unwrap_or("INTRINSIC_2_INVALID");
                 match intrinsic {
                     "INTRINSIC_SET_FUNCTION_TYPE_PARAMS" => {
-                        let params = frame.get().pop()?;
-                        let function = frame.get().pop()?;
+                        let params = frame.pop()?;
+                        let function = frame.pop()?;
                         // 挂不上就**原样放过** ✓（轮 2 的外壳走的是函数对象 ✓）。
                         crate::executor::runtime::discard_exec_result(
                             instance,
                             instance.set_attribute_value(function, "__type_params__", params),
                         );
                         release(instance, params);
-                        push(instance, frame.get(), function)?;
+                        push(instance, frame, function)?;
                         release(instance, function);
                     }
                     // **PEP 695 的 bound**（task-24 收口 ①）：栈 `(名字, thunk)` ⇒ 造 TypeVar 并挂惰性 bound ✓。
                     "INTRINSIC_TYPEVAR_WITH_BOUND" => {
-                        let thunk = frame.get().pop()?;
-                        let name = frame.get().pop()?;
+                        let thunk = frame.pop()?;
+                        let name = frame.pop()?;
                         let Some(typevar_type) = instance.hot_type(HotId::TypeVar) else {
                             release(instance, thunk);
                             release(instance, name);
@@ -798,20 +799,20 @@ fn step_calls_call_intrinsic_2<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                         release(instance, thunk);
                         release(instance, name);
                         let value = outcome?;
-                        push(instance, frame.get(), value)?;
+                        push(instance, frame, value)?;
                         release(instance, value);
                     }
                     // **PEP 695 的 default**（同上）：栈 `(类型参数, thunk)` ⇒ 挂惰性 default，
                     // 并把那个类型参数原样交回 ✓（参照紧跟 `COPY 1` ✓）。
                     "INTRINSIC_SET_TYPEPARAM_DEFAULT" => {
-                        let thunk = frame.get().pop()?;
-                        let typevar = frame.get().pop()?;
+                        let thunk = frame.pop()?;
+                        let typevar = frame.pop()?;
                         let outcome =
                             crate::builtin::typing::typevar_set_default(instance, typevar, thunk);
                         release(instance, thunk);
                         let value = outcome?;
                         release(instance, typevar);
-                        push(instance, frame.get(), value)?;
+                        push(instance, frame, value)?;
                         release(instance, value);
                     }
                     other => {
@@ -828,7 +829,7 @@ fn step_calls_call_intrinsic_2<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
 }
 
 /// `LOAD_BUILD_CLASS` 的分派臂（从 `step_calls` 原样搬来）。
-fn step_calls_load_build_class<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+fn step_calls_load_build_class<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
             "LOAD_BUILD_CLASS" => {
                 // 实测：`LOAD_BUILD_CLASS; PUSH_NULL; LOAD_CONST <类体>; MAKE_FUNCTION; …`
@@ -838,7 +839,7 @@ fn step_calls_load_build_class<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                         what: "本实例没有 __build_class__（引导期未建？）",
                     });
                 };
-                push(instance, frame.get(), build_class)?;
+                push(instance, frame, build_class)?;
             }
         _ => unreachable!("step_calls_load_build_class 只接收 LOAD_BUILD_CLASS"),
     }
@@ -846,7 +847,7 @@ fn step_calls_load_build_class<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
 }
 
 /// `LOAD_SPECIAL` 的分派臂（从 `step_calls` 原样搬来）。
-fn step_calls_load_special<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+fn step_calls_load_special<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
             "LOAD_SPECIAL" => {
                 // **`with` 协议的第一步**（3.14 的发射骨架实测）：
@@ -862,22 +863,22 @@ fn step_calls_load_special<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
                         opcode: opcode_number,
                         what: "LOAD_SPECIAL 的下标不在特殊方法表里",
                     })?;
-                let object = frame.get().pop()?;
+                let object = frame.pop()?;
                 match attribute_lookup(instance, object, name) {
                     Ok(Attribute::Method { function, this }) => {
                         // 两者都是**借用**：压栈会各自 incref
-                        push(instance, frame.get(), function)?;
-                        push(instance, frame.get(), this)?;
+                        push(instance, frame, function)?;
+                        push(instance, frame, this)?;
                         release(instance, object);
                     }
                     Ok(Attribute::Value(value)) => {
-                        push(instance, frame.get(), value)?;
-                        push(instance, frame.get(), object)?;
+                        push(instance, frame, value)?;
+                        push(instance, frame, object)?;
                         release(instance, object);
                     }
                     Ok(Attribute::Owned(value)) => {
-                        push(instance, frame.get(), value)?;
-                        push(instance, frame.get(), object)?;
+                        push(instance, frame, value)?;
+                        push(instance, frame, object)?;
                         release(instance, object);
                         release(instance, value);
                     }
@@ -893,11 +894,11 @@ fn step_calls_load_special<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
 }
 
 /// `PUSH_NULL` 的分派臂（从 `step_calls` 原样搬来）。
-fn step_calls_push_null<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, name: &str) -> Result<Step<'a>, ExecError> {
+fn step_calls_push_null<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
             "PUSH_NULL" => {
                 // CALL 的"没有 self"槽位（参照实现在栈上放 NULL 指针，这里放内部哨兵）
-                push(instance, frame.get(), instance.singletons().null())?;
+                push(instance, frame, instance.singletons().null())?;
             }
         _ => unreachable!("step_calls_push_null 只接收 PUSH_NULL"),
     }
@@ -905,11 +906,11 @@ fn step_calls_push_null<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, na
 }
 
 /// `MAKE_FUNCTION` 的分派臂（从 `step_calls` 原样搬来）。
-fn step_calls_make_function<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+fn step_calls_make_function<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
             "MAKE_FUNCTION" => {
                 // 实测：MAKE_FUNCTION **只**吃 code 对象；默认值随后由 SET_FUNCTION_ATTRIBUTE 挂
-                let code_header = frame.get().pop()?;
+                let code_header = frame.pop()?;
                 // SAFETY: code_header 是本实例的存活对象（由常量表持有）。
                 let code_type_ok = unsafe { code_header.as_ref() }.ty();
                 let code_object_type = instance.hot_type(HotId::CodeObject)
@@ -924,7 +925,7 @@ fn step_calls_make_function<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>
                 }
                 // **`__globals__`**：函数"记住"定义处的全局映射（`BC-57` 的 `LOAD_GLOBAL` 要它）。
                 // 模块体没有单独的一层 ⇒ 取命名空间（`effective_globals`）。
-                let captured = frame.get().effective_globals();
+                let captured = frame.effective_globals();
                 if let Some(mapping) = captured {
                     // SAFETY: 映射由帧持有，函数要自己那份。
                     unsafe { instance.incref_object(mapping.as_ptr()) };
@@ -938,7 +939,7 @@ fn step_calls_make_function<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>
                     RefCell::new(Vec::new()),
                     RefCell::new(None),
             core::cell::RefCell::new(None)));
-                frame.get().push(object.into_raw().cast::<Header>())?;
+                frame.push(object.into_raw().cast::<Header>())?;
             }
         _ => unreachable!("step_calls_make_function 只接收 MAKE_FUNCTION"),
     }
@@ -946,12 +947,12 @@ fn step_calls_make_function<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>
 }
 
 /// `SET_FUNCTION_ATTRIBUTE` 的分派臂（从 `step_calls` 原样搬来）。
-fn step_calls_set_function_attribute<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+fn step_calls_set_function_attribute<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
             "SET_FUNCTION_ATTRIBUTE" => {
                 // 实测：栈是 [属性值, 函数]，**函数在 TOS**；挂完把函数留在栈上
-                let function = frame.get().pop()?;
-                let attribute = frame.get().pop()?;
+                let function = frame.pop()?;
+                let attribute = frame.pop()?;
                 // SAFETY: function 是帧值栈上的存活对象。
                 if unsafe { function.as_ref() }.ty() != instance.hot_type(HotId::Function).expect("function 已登记") {
                     release(instance, attribute);
@@ -1017,7 +1018,7 @@ fn step_calls_set_function_attribute<'a>(instance: &'a Instance, frame: &Owned<'
                         });
                     }
                 }
-                frame.get().push(function)?;
+                frame.push(function)?;
             }
         _ => unreachable!("step_calls_set_function_attribute 只接收 SET_FUNCTION_ATTRIBUTE"),
     }
@@ -1025,12 +1026,12 @@ fn step_calls_set_function_attribute<'a>(instance: &'a Instance, frame: &Owned<'
 }
 
 /// `CALL | CALL_KW` 的分派臂（从 `step_calls` 原样搬来）。
-fn step_calls_call<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+fn step_calls_call<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
             "CALL" | "CALL_KW" => {
                 // 实测：`[可调用, NULL|self, 位置实参…]`；`CALL_KW` 另把**关键字名元组**放在 TOS
                 let names = if name == "CALL_KW" {
-                    Some(frame.get().pop()?)
+                    Some(frame.pop()?)
                 } else {
                     None
                 };
@@ -1052,19 +1053,19 @@ fn step_calls_call<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: 
 
                 let mut keywords = Vec::with_capacity(keyword_count);
                 for _ in 0..keyword_count {
-                    keywords.push(frame.get().pop()?);
+                    keywords.push(frame.pop()?);
                 }
                 keywords.reverse();
 
                 let positional_count = oparg.saturating_sub(keyword_count);
                 let mut args = Vec::with_capacity(positional_count);
                 for _ in 0..positional_count {
-                    args.push(frame.get().pop()?);
+                    args.push(frame.pop()?);
                 }
                 args.reverse();
 
-                let self_or_null = frame.get().pop()?;
-                let callable = frame.get().pop()?;
+                let self_or_null = frame.pop()?;
+                let callable = frame.pop()?;
 
                 let bound_self = if self_or_null == instance.singletons().null() {
                     release(instance, self_or_null);
@@ -1123,7 +1124,7 @@ fn step_calls_call<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: 
                 }
                 let result = call_from_bytecode(
                     instance,
-                    frame.get(),
+                    frame,
                     callable,
                     bound_self,
                     args,
@@ -1140,7 +1141,7 @@ fn step_calls_call<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: 
                 // **返回值是"新引用"** ✓：`Frame::push` 是"接管"语义 ⇒ 直接交，不能再经
                 // `push(instance, …)`（那会 `own()` 再 retain 一次 ⇒ **每调用漏一份返回值引用** ✗；
                 // `P3-41` round 43 实测：`f(a)` 返回 `a` 时 `a` 的 refcount 每次 +1 ✓）。
-                frame.get().push(result?)?;
+                frame.push(result?)?;
             }
         _ => unreachable!("step_calls_call 只接收 CALL | CALL_KW"),
     }

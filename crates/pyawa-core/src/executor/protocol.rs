@@ -11,7 +11,6 @@ use crate::builtin_objects::AttributeObject;
 use crate::code::CodeObject;
 use crate::builtin_objects::DictObject;
 use crate::executor::ExecError;
-use crate::frame::Frame;
 use crate::header::Header;
 use crate::instance::Instance;
 use crate::builtin_objects::ListObject;
@@ -35,6 +34,7 @@ use crate::executor::set_operation;
 use crate::executor::subscript_get;
 use crate::executor::unsupported_operand;
 use crate::executor::values_equal_public;
+use crate::executor::frame_access::FrameAccess;
 
 
 /// 把一个整数压栈（**任意精度**，`TS-45`）：单例表覆盖到的走单例（`OM-23`），
@@ -43,7 +43,7 @@ use crate::executor::values_equal_public;
 /// 早先这里要求"必须是单例"，于是 `x = 200 + 100`（结果 300 不在单例表里）与
 /// `x = 9223372036854775807`（字面量）都会报 `IntOutOfRange`——那是 `P1-11` 之前的
 /// i64／单例假设残留，2026-10-02 由新加的 `big_int_add` 对拍语料**抓出来**的。
-pub(crate) fn push_int(instance: &Instance, frame: &Frame, value: i64) -> Result<(), ExecError> {
+pub(crate) fn push_int<F: FrameAccess>(instance: &Instance, frame: &F, value: i64) -> Result<(), ExecError> {
     let raw = instance.new_int(value);
     push(instance, frame, raw)
 }
@@ -556,6 +556,9 @@ fn instance_attribute_delete_inner(
     let (key, value) = instance.dict_remove_by_name(mapping, name).ok_or_else(missing)?;
     release(instance, key);
     release(instance, value);
+    if instance.is_type_object(object) {
+        instance.bump_type_version();
+    }
     Ok(())
 }
 
@@ -2239,9 +2242,9 @@ pub(crate) fn escape_non_ascii(text: &str) -> String {
 ///   二元组 `(外类型, 内标签)` ⇒ 只看**外类型**（`TS-13` 默认浅层；`TS-31` 的深层档位随后补，
 ///   `TS-30` 的不变性因此只体现在外类型上）
 /// * 失败抛 `TypeBoundaryError`，消息含 `TS-11` 的四要素：方向、期望、实际、位置（文件名＋行号）
-pub(crate) fn boundary_check(
+pub(crate) fn boundary_check<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     oparg: u8,
     opcode: u8,
 ) -> Result<(), ExecError> {
@@ -2319,9 +2322,9 @@ pub(crate) fn boundary_check(
 ///   `STORE_FAST`／`STORE_NAME` 还要用它
 /// * 失败抛 `TypeAssignmentError`（`TS-47`：`TypeError` 的子类；与 `TS-12` 的
 ///   `TypeBoundaryError` **同族、分工不同**），消息含 expected、got 与位置（文件名＋行号）
-pub(crate) fn assignment_check(
+pub(crate) fn assignment_check<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     oparg: usize,
     opcode: u8,
 ) -> Result<(), ExecError> {

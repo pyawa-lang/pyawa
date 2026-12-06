@@ -4,13 +4,14 @@
 
 use crate::HotId;
 use super::*;
+use super::frame_access::FrameAccess;
 
-pub(super) fn step_imports<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, code: &CodeObject, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+pub(super) fn step_imports<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, code: &CodeObject, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
                 "IMPORT_NAME" => {
                     // 栈：`[level, fromlist]`（编译器先压两项 ✓）；`level > 0` 是**相对导入**（第 278 轮 ✓）。
-                    let fromlist = frame.get().pop()?;
-                    let level = frame.get().pop()?;
+                    let fromlist = frame.pop()?;
+                    let level = frame.pop()?;
                     let level_value = instance.int_value(level);
                     release(instance, level);
                     // `fromlist` **留到装载之后再放** ✓（第 279 轮：`from . import 子模块` 那一步要用它 ✓）
@@ -26,7 +27,7 @@ pub(super) fn step_imports<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
                     let full = if level_value.unwrap_or(0) > 0 {
                         resolve_relative_import(
                             instance,
-                            frame.get(),
+                            frame,
                             &raw,
                             level_value.unwrap_or(0) as usize,
                             opcode_number,
@@ -120,7 +121,7 @@ pub(super) fn step_imports<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
                     // 交出一份**新引用**（`dict_get` 是借出 ✓）
                     // SAFETY: module 由模块表持有，活到实例销毁。
                     unsafe { instance.incref_object(module.as_ptr()) };
-                    frame.get().push(module)?;
+                    frame.push(module)?;
                 }
                 "IMPORT_FROM" => {
                     let name = code
@@ -130,16 +131,16 @@ pub(super) fn step_imports<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
                             what: "co_names 下标越界",
                         })?
                         .to_owned();
-                    let module = frame.get().pop()?;
+                    let module = frame.pop()?;
                     let found = attribute_lookup(instance, module, &name);
                     match found {
                         Ok(Attribute::Owned(value)) => {
-                            frame.get().push(module)?;
-                            frame.get().push(value)?;
+                            frame.push(module)?;
+                            frame.push(value)?;
                         }
                         Ok(Attribute::Value(value)) => {
-                            frame.get().push(module)?;
-                            push(instance, frame.get(), value)?;
+                            frame.push(module)?;
+                            push(instance, frame, value)?;
                         }
                         Ok(Attribute::Method { function, this }) => {
                             // 模块属性理论上不会是方法 ✗，但**不吞错**：照 `LOAD_ATTR` 的取方法形态绑 ✓
@@ -154,8 +155,8 @@ pub(super) fn step_imports<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
                                 function,
                                 this,
                             ));
-                            frame.get().push(module)?;
-                            frame.get().push(bound.into_raw().cast::<Header>())?;
+                            frame.push(module)?;
+                            frame.push(bound.into_raw().cast::<Header>())?;
                         }
                         Err(error) => {
                             // **`from M import 缺名` 要报 `ImportError`** ✓（第 288 轮）：照参照实测
@@ -178,8 +179,8 @@ pub(super) fn step_imports<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
                                 // 但还没挂成 `pkg` 的属性 ⇒ 只查属性会误报 `cannot import name` ✗；
                                 // 参照在 `import_from` 里属性失败后查这条回退 ✓）。
                                 if let Some(value) = module_getattr_missing(instance, module, &name) {
-                                    frame.get().push(module)?;
-                                    frame.get().push(value)?;
+                                    frame.push(module)?;
+                                    frame.push(value)?;
                                     return Ok(Step::Continue);
                                 }
                                 if let Some(modules) = instance.modules() {
@@ -187,8 +188,8 @@ pub(super) fn step_imports<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
                                         let full = format!("{module_name}.{name}");
                                         if let Some(value) = instance.dict_get(modules, &full) {
                                             // 值来自模块表（**借用**）⇒ `push` 会自己留一份 ✓
-                                            frame.get().push(module)?;
-                                            push(instance, frame.get(), value)?;
+                                            frame.push(module)?;
+                                            push(instance, frame, value)?;
                                             return Ok(Step::Continue);
                                         }
                                     }
@@ -215,8 +216,8 @@ pub(super) fn step_imports<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
                                             ) {
                                                 Ok(loaded) => {
                                                     // `loaded` 是模块表持着的**借用** ⇒ `push` 会留一份 ✓。
-                                                    frame.get().push(module)?;
-                                                    push(instance, frame.get(), loaded)?;
+                                                    frame.push(module)?;
+                                                    push(instance, frame, loaded)?;
                                                     return Ok(Step::Continue);
                                                 }
                                                 Err(error) => {
