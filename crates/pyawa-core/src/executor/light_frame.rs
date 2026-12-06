@@ -1,0 +1,142 @@
+#![allow(dead_code)]
+//! **W10**：不含 PyObject 的轻量执行帧（FrameAccess 的第二个实现）。
+//!
+//! 目前只实现 Step 需要的核心访问；挂起/生成器钩子是 `unimplemented!()`，
+//! 因为 `execute_engine` 只在明确不挂起的 opcode 子集上使用它。
+
+use crate::executor::frame_access::FrameAccess;
+use crate::frame::{AttrCacheEntry, FrameError, ValueStack};
+use crate::instance::Instance;
+use crate::{Frame, Header};
+use core::cell::{Cell, RefCell};
+use core::ptr::NonNull;
+
+pub(crate) struct LightFrame {
+    code: NonNull<Header>,
+    locals: RefCell<Vec<Option<NonNull<Header>>>>,
+    stack: RefCell<ValueStack>,
+    stacksize: usize,
+    cells: RefCell<Vec<Option<NonNull<Header>>>>,
+    attr_cache: RefCell<Vec<AttrCacheEntry>>,
+    namespace: Option<NonNull<Header>>,
+    globals: Option<NonNull<Header>>,
+    ip: Cell<usize>,
+}
+
+impl LightFrame {
+    pub(crate) fn new(
+        code: NonNull<Header>,
+        locals: Vec<Option<NonNull<Header>>>,
+        stacksize: usize,
+        cell_count: usize,
+        namespace: Option<NonNull<Header>>,
+        globals: Option<NonNull<Header>>,
+    ) -> Self {
+        Self {
+            code,
+            locals: RefCell::new(locals),
+            stack: RefCell::new(ValueStack::default()),
+            stacksize,
+            cells: RefCell::new(vec![None; cell_count]),
+            attr_cache: RefCell::new(Vec::new()),
+            namespace,
+            globals,
+            ip: Cell::new(0),
+        }
+    }
+}
+
+fn empty_cache() -> AttrCacheEntry {
+    AttrCacheEntry {
+        kind: 0,
+        type_address: 0,
+        type_version: 0,
+        mapping_address: 0,
+        mapping_version: 0,
+        position: 0,
+    }
+}
+
+impl FrameAccess for LightFrame {
+    fn pop(&self) -> Result<NonNull<Header>, FrameError> {
+        self.stack.borrow_mut().pop().ok_or(FrameError::StackUnderflow)
+    }
+    fn pop_fast(&self) -> NonNull<Header> {
+        self.stack.borrow_mut().pop().expect("有效字节码不会下溢")
+    }
+    fn peek(&self) -> Result<NonNull<Header>, FrameError> {
+        self.stack.borrow().last().copied().ok_or(FrameError::StackUnderflow)
+    }
+    fn peek_fast(&self) -> NonNull<Header> {
+        *self.stack.borrow().last().expect("有效字节码不会空读")
+    }
+    fn peek_from_top(&self, index: usize) -> Result<NonNull<Header>, FrameError> {
+        let stack = self.stack.borrow();
+        if index == 0 || index > stack.len() {
+            return Err(FrameError::StackUnderflow);
+        }
+        Ok(stack[stack.len() - index])
+    }
+    fn push(&self, value: NonNull<Header>) -> Result<(), FrameError> {
+        let mut stack = self.stack.borrow_mut();
+        if stack.len() >= self.stacksize {
+            return Err(FrameError::StackOverflow { capacity: self.stacksize });
+        }
+        stack.push(value);
+        Ok(())
+    }
+    fn stack_get(&self, index: usize) -> Option<NonNull<Header>> {
+        self.stack.borrow().get(index).copied()
+    }
+    fn stack_len(&self) -> usize { self.stack.borrow().len() }
+    fn stack_snapshot(&self) -> Vec<NonNull<Header>> { self.stack.borrow().snapshot() }
+    fn instruction_pointer(&self) -> usize { self.ip.get() }
+    fn depth(&self) -> usize { 0 }
+    fn code(&self) -> Option<NonNull<Header>> { Some(self.code) }
+    fn local(&self, slot: usize) -> Result<Option<NonNull<Header>>, FrameError> {
+        self.locals
+            .borrow()
+            .get(slot)
+            .copied()
+            .ok_or(FrameError::SlotOutOfRange { slot, count: self.locals.borrow().len(), site: "LightFrame::local" })
+    }
+    fn local_plain(&self, slot: usize) -> Option<NonNull<Header>> {
+        self.locals.borrow().get(slot).copied().flatten()
+    }
+    fn set_local(&self, slot: usize, value: Option<NonNull<Header>>) -> Result<Option<NonNull<Header>>, FrameError> {
+        let mut locals = self.locals.borrow_mut();
+        let target = locals.get_mut(slot).ok_or(FrameError::SlotOutOfRange { slot, count: self.locals.borrow().len(), site: "LightFrame::set_local" })?;
+        Ok(core::mem::replace(target, value))
+    }
+    fn has_cells(&self) -> bool { !self.cells.borrow().is_empty() }
+    fn cell(&self, slot: usize) -> Result<Option<NonNull<Header>>, FrameError> {
+        self.cells.borrow().get(slot).copied().ok_or(FrameError::SlotOutOfRange { slot, count: self.cells.borrow().len(), site: "LightFrame::cell" })
+    }
+    fn set_cell(&self, slot: usize, value: Option<NonNull<Header>>) -> Result<Option<NonNull<Header>>, FrameError> {
+        let mut cells = self.cells.borrow_mut();
+        let target = cells.get_mut(slot).ok_or(FrameError::SlotOutOfRange { slot, count: self.cells.borrow().len(), site: "LightFrame::set_cell" })?;
+        Ok(core::mem::replace(target, value))
+    }
+    fn namespace(&self) -> Option<NonNull<Header>> { self.namespace }
+    fn effective_globals(&self) -> Option<NonNull<Header>> {
+        self.globals.or(self.namespace)
+    }
+    fn globals(&self) -> Option<NonNull<Header>> { self.globals }
+    fn attr_cache_entry(&self, offset: usize) -> AttrCacheEntry {
+        self.attr_cache.borrow().get(offset).copied().unwrap_or_else(empty_cache)
+    }
+    fn set_attr_cache_entry(&self, offset: usize, entry: AttrCacheEntry) {
+        let mut cache = self.attr_cache.borrow_mut();
+        if cache.len() <= offset {
+            cache.resize(offset + 1, empty_cache());
+        }
+        cache[offset] = entry;
+    }
+    fn suspension_matches(&self, _opcode: u8, _ip: usize) -> bool { false }
+    fn begin_suspension(&self, _opcode: u8, _ip: usize, _depth: u8) {
+        unimplemented!("LightFrame 不执行挂起 opcode")
+    }
+    fn rewind_suspension_cursor(&self) {}
+    fn arm_suspension(&self, _armed: bool) {}
+    fn finish_suspension(&self, _instance: &Instance) {}
+}

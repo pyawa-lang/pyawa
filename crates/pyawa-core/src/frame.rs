@@ -251,6 +251,9 @@ impl ValueStack {
     fn into_vec(self) -> Vec<NonNull<Header>> {
         self.items
     }
+    pub(crate) fn snapshot(&self) -> Vec<NonNull<Header>> {
+        self.items.clone()
+    }
 }
 
 impl core::ops::Deref for ValueStack {

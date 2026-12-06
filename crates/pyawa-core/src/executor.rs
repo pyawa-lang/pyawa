@@ -3925,6 +3925,7 @@ pub mod step_containers;
 pub mod step_iterators;
 pub mod step_calls;
 pub mod frame_access;
+pub mod light_frame;
 pub mod step_match;
 pub mod step_format;
 pub mod step_exceptions;
