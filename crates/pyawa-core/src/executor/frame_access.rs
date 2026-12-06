@@ -28,6 +28,8 @@ pub(crate) trait FrameAccess {
     fn stack_get(&self, index: usize) -> Option<NonNull<Header>>;
     fn stack_len(&self) -> usize;
     fn stack_snapshot(&self) -> Vec<NonNull<Header>>;
+    fn code(&self) -> Option<NonNull<Header>>;
+    fn depth(&self) -> usize;
     fn instruction_pointer(&self) -> usize;
     fn suspension_matches(&self, opcode: u8, ip: usize) -> bool;
     fn begin_suspension(&self, opcode: u8, ip: usize, depth: u8);
@@ -69,6 +71,8 @@ impl FrameAccess for Frame {
     }
     fn stack_len(&self) -> usize { self.stack.borrow().len() }
     fn stack_snapshot(&self) -> Vec<NonNull<Header>> { Frame::stack_snapshot(self) }
+    fn code(&self) -> Option<NonNull<Header>> { Frame::code(self) }
+    fn depth(&self) -> usize { Frame::depth(self) }
     fn instruction_pointer(&self) -> usize { Frame::instruction_pointer(self) }
     fn suspension_matches(&self, opcode: u8, ip: usize) -> bool {
         Frame::suspension_matches(self, opcode, ip)

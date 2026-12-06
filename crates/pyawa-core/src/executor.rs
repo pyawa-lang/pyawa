@@ -197,9 +197,9 @@ fn value_from_raw<'a>(instance: &'a Instance, raw: NonNull<Header>) -> Value<'a>
 }
 
 /// 把一批**新引用**交出去造一个容器对象并压栈。
-fn push_container<T: crate::header::PyObject>(
+fn push_container<F: FrameAccess, T: crate::header::PyObject>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     object: T,
 ) -> Result<(), ExecError> {
     let owned = instance.alloc(object);
@@ -2879,13 +2879,13 @@ fn run_frame<'a>(
         let outcome = (|| -> Result<Step<'a>, ExecError> {
         match group {
             OpGroup::Calls => return step_calls::step_calls(instance, frame, oparg, opcode_number, name),
-            OpGroup::Misc => return step_misc::step_misc(instance, frame, oparg, name),
-            OpGroup::Checks => return step_checks::step_checks(instance, frame, oparg, opcode_number, name),
+            OpGroup::Misc => return step_misc::step_misc(instance, frame.get(), oparg, name),
+            OpGroup::Checks => return step_checks::step_checks(instance, frame.get(), oparg, opcode_number, name),
             OpGroup::Names => return step_names::step_names(instance, frame.get(), code, oparg, opcode_number, name),
             OpGroup::Locals => return step_locals::step_locals(instance, frame.get(), code, oparg, opcode_number, name, slot_trace),
             OpGroup::Operators => return step_operators::step_operators(instance, frame.get(), oparg, opcode_number, name),
-            OpGroup::Jumps => return step_jumps::step_jumps(instance, frame, &mut slot.decoder, &instruction, opcode_number, name),
-            OpGroup::Containers => return step_containers::step_containers(instance, frame, code, oparg, opcode_number, name),
+            OpGroup::Jumps => return step_jumps::step_jumps(instance, frame.get(), &mut slot.decoder, &instruction, opcode_number, name),
+            OpGroup::Containers => return step_containers::step_containers(instance, frame.get(), code, oparg, opcode_number, name),
             OpGroup::Iterators => return step_iterators::step_iterators(instance, frame, &mut slot.decoder, &instruction, opcode_number, name),
             OpGroup::Match => return step_match::step_match(instance, frame, oparg, opcode_number, name),
             OpGroup::Format => return step_format::step_format(instance, frame, oparg, opcode_number, name),

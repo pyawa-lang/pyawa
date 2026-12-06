@@ -3,16 +3,17 @@
 //! 从 `execute` 的分派臂**原样搬来**；由 `executor.rs` 的分派按 opcode 组调用。
 
 use super::*;
+use super::frame_access::FrameAccess;
 
-pub(super) fn step_misc<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: usize, name: &str) -> Result<Step<'a>, ExecError> {
+pub(super) fn step_misc<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, oparg: usize, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
                 "RESUME" | "NOP" => {}
                 // `BC-23`：边界检查的两条**专有**指令（`TS-10`…`TS-13`）
                 "POP_TOP" => {
                     if crate::diag::flag_site!("PYAWA_POP_DEBUG") {
-                        eprintln!("[pop_top] 弹前深={} site={}", frame.get().depth(), instance.current_site());
+                        eprintln!("[pop_top] 弹前深={} site={}", frame.depth(), instance.current_site());
                     }
-                    release(instance, frame.get().pop()?)
+                    release(instance, frame.pop()?)
                 }
                 "NOT_TAKEN" => {
                     // §10 三分类②：参照实现**会发**这条（跟在 `POP_JUMP_*` 之后），
@@ -20,7 +21,7 @@ pub(super) fn step_misc<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, op
                 }
                 "LOAD_SMALL_INT" => {
                     // 3.14 的新指令：直接把 oparg 当小整数压栈（不走常量表）。实测效果 +1。
-                    push_int(instance, frame.get(), oparg as i64)?;
+                    push_int(instance, frame, oparg as i64)?;
                 }
                 "CACHE" => {}
         _ => unreachable!("step_misc 只接收本族的 opcode"),
