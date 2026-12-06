@@ -1102,7 +1102,29 @@ fn classify_simple_leaf(code: &CodeObject) -> Option<SimpleLeaf> {
         });
     }
 
-    // self.a = v1; self.b = v2; return None
+    // self.a = v1; self.b = v2; return None（编译器把两次 load 融成一条）
+    let load_pair = get("LOAD_FAST_BORROW_LOAD_FAST_BORROW");
+    if ops.len() == 7
+        && ops[1].0 == load_pair
+        && (ops[1].1 & 15) == 0
+        && ops[2].0 == store_attr
+        && ops[3].0 == load_pair
+        && (ops[3].1 & 15) == 0
+        && ops[4].0 == store_attr
+        && ops[5].0 == load_const
+        && ops[6].0 == ret
+    {
+        return Some(SimpleLeaf::SelfAttrSet2 {
+            first_name: ops[2].1,
+            first_offset: ops[2].2,
+            first_value: SimpleValue::Local(ops[1].1 >> 4),
+            second_name: ops[4].1,
+            second_offset: ops[4].2,
+            second_value: SimpleValue::Local(ops[3].1 >> 4),
+        });
+    }
+
+    // self.a = v1; self.b = v2; return None（非融合形态）
     let is_value_load = |op: u8| {
         op == load_small || op == load_const || op == load_fast || op == load_borrow || op == load_check
     };

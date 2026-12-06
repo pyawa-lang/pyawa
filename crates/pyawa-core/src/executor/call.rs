@@ -485,13 +485,28 @@ fn call_initializer(
     class: NonNull<crate::TypeObject>,
     created: NonNull<Header>,
     initializer: NonNull<Header>,
-    init_args: Vec<NonNull<Header>>,
+    mut init_args: Vec<NonNull<Header>>,
     kwargs: Vec<(NonNull<Header>, NonNull<Header>)>,
     opcode: u8,
 ) -> Result<(), ExecError> {
     // **只有 Python 级 `__init__`（脚本函数）**才做"必须返回 None"校验与挂起完成：
     // 本层原生 `__init__` 实现是"返回 self"的 Rust 约定（`io`／`csv`／`socket` 等），
     // 参照的 C 槽返回的是状态码而非对象 ⇒ 不能拿同一句 TypeError 误伤它们（P2 边界）。
+    // **W10**：简单 `__init__` 直接执行（不建帧、不置完成模式）。外层类调用本来就返回
+    // `created`，因此这里只需应用属性写入并返回 `None`。
+    if kwargs.is_empty() {
+        if let Some(function_type) = instance.hot_type(HotId::Function) {
+            let mut direct_args = init_args;
+            let simple = try_simple_leaf_call(instance, initializer, function_type, None, &mut direct_args);
+            if let Some(Ok(value)) = simple
+            {
+                // SAFETY: helper 返回的是新引用。
+                unsafe { instance.release_object(value.as_ptr()) };
+                return Ok(());
+            }
+            init_args = direct_args;
+        }
+    }
     let script_initializer = instance.type_name(instance.type_of(initializer)) == "function";
     let _completion = if script_initializer && outer_call_authorized(instance, class.cast::<Header>())
     {
@@ -645,7 +660,9 @@ fn try_simple_leaf_call(
             ) {
                 // SAFETY: 这份尚未交给实例字典。
                 unsafe { instance.release_object(first.as_ptr()) };
-                return None;
+                if let Err(error) = instance.set_attribute_value(this, first_name, first) {
+                    return Some(Err(error));
+                }
             }
             // SAFETY: 同上。
             unsafe { instance.incref_object(second.as_ptr()) };
@@ -654,7 +671,9 @@ fn try_simple_leaf_call(
             ) {
                 // SAFETY: 这份尚未交给实例字典。
                 unsafe { instance.release_object(second.as_ptr()) };
-                return None;
+                if let Err(error) = instance.set_attribute_value(this, second_name, second) {
+                    return Some(Err(error));
+                }
             }
             let none = instance.singletons().none();
             // SAFETY: 单例由实例持有；返回值要自己一份。
