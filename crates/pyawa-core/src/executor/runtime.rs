@@ -795,6 +795,7 @@ pub fn uncaught_system_exit(
 /// **未绑定局部槽** ✓（第 277 轮诊断升级）：参照在同样情形给
 /// `UnboundLocalError: cannot access local variable '<名>' where it is not associated with a value` ✓
 /// ⇒ 照它报，并带上**变量名**（先前只报"槽 N 未绑定（未接线）" ✗ ⇒ 无从下手 ✓）。
+#[allow(dead_code)]
 pub(crate) fn unbound_local_error(
     instance: &Instance,
     frame: &Frame,
