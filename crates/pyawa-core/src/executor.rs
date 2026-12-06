@@ -2881,7 +2881,7 @@ fn run_frame<'a>(
             OpGroup::Calls => return step_calls::step_calls(instance, frame, oparg, opcode_number, name),
             OpGroup::Misc => return step_misc::step_misc(instance, frame, oparg, name),
             OpGroup::Checks => return step_checks::step_checks(instance, frame, oparg, opcode_number, name),
-            OpGroup::Names => return step_names::step_names(instance, frame, code, oparg, opcode_number, name),
+            OpGroup::Names => return step_names::step_names(instance, frame.get(), code, oparg, opcode_number, name),
             OpGroup::Locals => return step_locals::step_locals(instance, frame.get(), code, oparg, opcode_number, name, slot_trace),
             OpGroup::Operators => return step_operators::step_operators(instance, frame.get(), oparg, opcode_number, name),
             OpGroup::Jumps => return step_jumps::step_jumps(instance, frame, &mut slot.decoder, &instruction, opcode_number, name),

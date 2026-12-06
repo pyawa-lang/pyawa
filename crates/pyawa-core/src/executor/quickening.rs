@@ -4,6 +4,7 @@
 
 use crate::code::{BlockBody, BlockIterator, CodeObject, QuickBlock, QuickFused, QuickPlan};
 use crate::instance::Instance;
+use crate::executor::frame_access::FrameAccess;
 use crate::{ExecError, Frame, Header, HotId};
 use core::ptr::NonNull;
 
@@ -613,9 +614,9 @@ pub(crate) fn attr_write_hit(
 }
 
 /// **W5-3**：普通 `LOAD_NAME` 的命名空间位置缓存命中（仅精确 dict）。
-pub(crate) fn name_read_hit(
+pub(crate) fn name_read_hit<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     plan: &QuickPlan,
     offset: usize,
     name: &str,
@@ -634,9 +635,9 @@ pub(crate) fn name_read_hit(
 }
 
 /// **W5-3**：普通 `STORE_NAME` 的已有键位置写；成功表示 value 已交出/归还。
-pub(crate) fn name_write_hit(
+pub(crate) fn name_write_hit<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     plan: &QuickPlan,
     offset: usize,
     name: &str,
@@ -666,9 +667,9 @@ pub(crate) fn name_write_hit(
 }
 
 /// 记一条 `LOAD_NAME`（kind=3）/`STORE_NAME`（kind=4）位置缓存。
-pub(crate) fn remember_name(
+pub(crate) fn remember_name<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     plan: &QuickPlan,
     offset: usize,
     kind: u8,
@@ -1523,9 +1524,9 @@ fn finish_quick(
 
 
 
-fn global_value(
+fn global_value<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     code: &CodeObject,
     plan: &QuickPlan,
     index: usize,
@@ -1606,9 +1607,9 @@ fn cache_global(
 }
 
 /// **W4b-2c**：普通 `LOAD_GLOBAL` 的全局位置缓存入口（未命中返回 `None`）。
-pub(crate) fn global_load(
+pub(crate) fn global_load<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     code: &CodeObject,
     plan: &QuickPlan,
     index: usize,
