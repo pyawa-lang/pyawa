@@ -93,6 +93,8 @@ impl FrameAccess for LightFrame {
     fn instruction_pointer(&self) -> usize { self.ip.get() }
     fn depth(&self) -> usize { 0 }
     fn code(&self) -> Option<NonNull<Header>> { Some(self.code) }
+    fn frame_header(&self) -> Option<NonNull<Header>> { None }
+    fn set_instruction_pointer(&self, offset: usize) { self.ip.set(offset); }
     fn local(&self, slot: usize) -> Result<Option<NonNull<Header>>, FrameError> {
         self.locals
             .borrow()
@@ -142,5 +144,18 @@ impl FrameAccess for LightFrame {
     fn set_capture_stop_iteration(&self, _capture: bool) { unimplemented!() }
     fn set_yield_from_return_target(&self, _target: usize) { unimplemented!() }
     fn take_suspension_exception(&self) -> Option<NonNull<Header>> { unimplemented!() }
-    fn set_deferred_target(&self, _target: Option<NonNull<Header>>) {} 
+    fn set_deferred_target(&self, _target: Option<NonNull<Header>>) {}
+    fn swap_from_top(&self, index: usize) -> Result<(), FrameError> {
+        let mut stack = self.stack.borrow_mut();
+        let len = stack.len();
+        if index == 0 || index > len { return Err(FrameError::StackUnderflow); }
+        let a = len - 1;
+        let b = len - index;
+        stack.swap(a, b);
+        Ok(())
+    }
+    fn clear_call_completion(&self, _instance: &Instance) {}
+    fn set_call_completion(&self, _mode: crate::frame::CallCompletion) { unimplemented!() }
+    fn set_suspended_yield_from(&self, _suspended: bool) { unimplemented!() }
+    fn suspend(&self) -> Result<(), FrameError> { unimplemented!() } 
 }

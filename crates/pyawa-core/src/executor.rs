@@ -2887,12 +2887,12 @@ fn run_frame<'a>(
             OpGroup::Jumps => return step_jumps::step_jumps(instance, frame.get(), &mut slot.decoder, &instruction, opcode_number, name),
             OpGroup::Containers => return step_containers::step_containers(instance, frame.get(), code, oparg, opcode_number, name),
             OpGroup::Iterators => return step_iterators::step_iterators(instance, frame.get(), &mut slot.decoder, &instruction, opcode_number, name),
-            OpGroup::Match => return step_match::step_match(instance, frame, oparg, opcode_number, name),
-            OpGroup::Format => return step_format::step_format(instance, frame, oparg, opcode_number, name),
-            OpGroup::Exceptions => return step_exceptions::step_exceptions(instance, frame, oparg, opcode_number, name),
-            OpGroup::Imports => return step_imports::step_imports(instance, frame, code, oparg, opcode_number, name),
+            OpGroup::Match => return step_match::step_match(instance, frame.get(), oparg, opcode_number, name),
+            OpGroup::Format => return step_format::step_format(instance, frame.get(), oparg, opcode_number, name),
+            OpGroup::Exceptions => return step_exceptions::step_exceptions(instance, frame.get(), oparg, opcode_number, name),
+            OpGroup::Imports => return step_imports::step_imports(instance, frame.get(), code, oparg, opcode_number, name),
             OpGroup::Attributes => return step_attributes::step_attributes(instance, frame.get(), code, oparg, opcode_number, name),
-            OpGroup::Generators => return step_generators::step_generators(instance, frame, code, &instruction, name),
+            OpGroup::Generators => return step_generators::step_generators(instance, frame.get(), code, &instruction, name),
         }
         })();
 

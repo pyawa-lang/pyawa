@@ -24,12 +24,19 @@ pub(crate) trait FrameAccess {
     fn effective_globals(&self) -> Option<NonNull<Header>>;
     fn globals(&self) -> Option<NonNull<Header>>;
     fn set_deferred_target(&self, target: Option<NonNull<Header>>);
+    fn swap_from_top(&self, index: usize) -> Result<(), FrameError>;
+    fn clear_call_completion(&self, instance: &crate::instance::Instance);
+    fn set_call_completion(&self, mode: crate::frame::CallCompletion);
+    fn set_suspended_yield_from(&self, suspended: bool);
+    fn suspend(&self) -> Result<(), FrameError>;
     fn attr_cache_entry(&self, offset: usize) -> crate::frame::AttrCacheEntry;
     fn set_attr_cache_entry(&self, offset: usize, entry: crate::frame::AttrCacheEntry);
     fn stack_get(&self, index: usize) -> Option<NonNull<Header>>;
     fn stack_len(&self) -> usize;
     fn stack_snapshot(&self) -> Vec<NonNull<Header>>;
     fn code(&self) -> Option<NonNull<Header>>;
+    fn frame_header(&self) -> Option<NonNull<Header>>;
+    fn set_instruction_pointer(&self, offset: usize);
     fn depth(&self) -> usize;
     fn instruction_pointer(&self) -> usize;
     fn suspension_matches(&self, opcode: u8, ip: usize) -> bool;
@@ -65,6 +72,11 @@ impl FrameAccess for Frame {
     fn effective_globals(&self) -> Option<NonNull<Header>> { Frame::effective_globals(self) }
     fn globals(&self) -> Option<NonNull<Header>> { Frame::globals(self) }
     fn set_deferred_target(&self, target: Option<NonNull<Header>>) { Frame::set_deferred_target(self, target) }
+    fn swap_from_top(&self, index: usize) -> Result<(), FrameError> { Frame::swap_from_top(self, index) }
+    fn clear_call_completion(&self, instance: &crate::instance::Instance) { Frame::clear_call_completion(self, instance) }
+    fn set_call_completion(&self, mode: crate::frame::CallCompletion) { Frame::set_call_completion(self, mode) }
+    fn set_suspended_yield_from(&self, suspended: bool) { Frame::set_suspended_yield_from(self, suspended) }
+    fn suspend(&self) -> Result<(), FrameError> { Frame::suspend(self) }
     fn attr_cache_entry(&self, offset: usize) -> crate::frame::AttrCacheEntry {
         Frame::attr_cache_entry(self, offset)
     }
@@ -77,6 +89,8 @@ impl FrameAccess for Frame {
     fn stack_len(&self) -> usize { self.stack.borrow().len() }
     fn stack_snapshot(&self) -> Vec<NonNull<Header>> { Frame::stack_snapshot(self) }
     fn code(&self) -> Option<NonNull<Header>> { Frame::code(self) }
+    fn frame_header(&self) -> Option<NonNull<Header>> { Some(NonNull::from(self).cast::<Header>()) }
+    fn set_instruction_pointer(&self, offset: usize) { Frame::set_instruction_pointer(self, offset) }
     fn depth(&self) -> usize { Frame::depth(self) }
     fn instruction_pointer(&self) -> usize { Frame::instruction_pointer(self) }
     fn suspension_matches(&self, opcode: u8, ip: usize) -> bool {
