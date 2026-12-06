@@ -245,7 +245,7 @@ pub struct ValueStack {
 }
 
 impl ValueStack {
-    fn from_vec(items: Vec<NonNull<Header>>) -> Self {
+    pub(crate) fn from_vec(items: Vec<NonNull<Header>>) -> Self {
         Self { items }
     }
     pub(crate) fn into_vec(self) -> Vec<NonNull<Header>> {

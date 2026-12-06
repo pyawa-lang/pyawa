@@ -28,34 +28,37 @@ pub(crate) fn try_engine_call(
             _ => return None,
         }
     }
-    let mut locals: Vec<Option<NonNull<Header>>> = vec![None; code.nlocals()];
+    let mut locals = code.take_frame_locals(code.nlocals());
     for (slot, value) in args.iter().enumerate() {
         // SAFETY: 参数由调用方持有，存活；轻量帧要自己一份。
         unsafe { instance.incref_object(value.as_ptr()) };
         locals[slot] = Some(*value);
     }
+    let stack = code.take_frame_stack(code.stacksize());
+    let cells = code.take_frame_cells(code.ncellvars() + code.nfreevars());
     // SAFETY: 函数持有 code 引用。
     let code_header = NonNull::from(code).cast::<Header>();
     let frame = LightFrame::new(
         code_header,
         locals,
+        stack,
+        cells,
         code.stacksize(),
-        code.ncellvars() + code.nfreevars(),
         None,
         Some(globals),
     );
     let mut decoder = Decoder::new(code.code());
     loop {
         let Ok(Some(instruction)) = decoder.next_instruction() else {
-            frame.clear(instance);
+            return_buffers(instance, code, &frame);
             return None;
         };
         let Some((group, name)) = instruction_term(instruction.opcode) else {
-            frame.clear(instance);
+            return_buffers(instance, code, &frame);
             return None;
         };
         if !engine_group_allowed(group) {
-            frame.clear(instance);
+            return_buffers(instance, code, &frame);
             return None;
         }
         let oparg = instruction.oparg as usize;
@@ -74,19 +77,24 @@ pub(crate) fn try_engine_call(
             Ok(Step::Continue) => {}
             Ok(Step::Return(value)) => {
                 let value = value_into_raw(instance, value);
-                frame.clear(instance);
+                return_buffers(instance, code, &frame);
                 return Some(Ok(value));
             }
             Ok(Step::Yield(_)) => {
-                frame.clear(instance);
+                return_buffers(instance, code, &frame);
                 return None;
             }
             Err(error) => {
-                frame.clear(instance);
+                return_buffers(instance, code, &frame);
                 return Some(Err(error));
             }
         }
     }
+}
+
+fn return_buffers(instance: &Instance, code: &CodeObject, frame: &LightFrame) {
+    let (locals, stack, cells) = frame.finish(instance);
+    code.return_frame_buffers(locals, stack, cells);
 }
 
 fn engine_group_allowed(group: OpGroup) -> bool {

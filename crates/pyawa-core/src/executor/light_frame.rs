@@ -24,34 +24,54 @@ pub(crate) struct LightFrame {
 }
 
 impl LightFrame {
-    /// 释放帧持有的 locals/stack 引用（成功/失败退出时都调）。
-    pub(crate) fn clear(&self, instance: &Instance) {
-        for slot in self.locals.borrow_mut().iter_mut() {
+    /// 释放帧持有的 locals/stack/cells 引用，并归还三个缓冲。
+    pub(crate) fn finish(
+        &self,
+        instance: &Instance,
+    ) -> (
+        Vec<Option<NonNull<Header>>>,
+        Vec<NonNull<Header>>,
+        Vec<Option<NonNull<Header>>>,
+    ) {
+        let mut locals = self.locals.borrow_mut();
+        for slot in locals.iter_mut() {
             if let Some(value) = slot.take() {
                 // SAFETY: 局部槽持有该引用。
                 unsafe { instance.release_object(value.as_ptr()) };
             }
         }
-        for value in core::mem::take(&mut *self.stack.borrow_mut()).into_vec() {
+        let mut cells = self.cells.borrow_mut();
+        for cell in cells.iter_mut() {
+            if let Some(value) = cell.take() {
+                // SAFETY: cell 槽持有该引用。
+                unsafe { instance.release_object(value.as_ptr()) };
+            }
+        }
+        let stack = core::mem::take(&mut *self.stack.borrow_mut()).into_vec();
+        for value in &stack {
             // SAFETY: 栈持有该引用。
             unsafe { instance.release_object(value.as_ptr()) };
         }
+        let locals = core::mem::take(&mut *locals);
+        let cells = core::mem::take(&mut *cells);
+        (locals, stack, cells)
     }
 
     pub(crate) fn new(
         code: NonNull<Header>,
         locals: Vec<Option<NonNull<Header>>>,
+        stack: Vec<NonNull<Header>>,
+        cells: Vec<Option<NonNull<Header>>>,
         stacksize: usize,
-        cell_count: usize,
         namespace: Option<NonNull<Header>>,
         globals: Option<NonNull<Header>>,
     ) -> Self {
         Self {
             code,
             locals: RefCell::new(locals),
-            stack: RefCell::new(ValueStack::default()),
+            stack: RefCell::new(ValueStack::from_vec(stack)),
             stacksize,
-            cells: RefCell::new(vec![None; cell_count]),
+            cells: RefCell::new(cells),
             attr_cache: RefCell::new(Vec::new()),
             namespace,
             globals,
