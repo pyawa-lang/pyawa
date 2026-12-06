@@ -538,9 +538,10 @@ pub(crate) fn call_from_bytecode<F: crate::executor::frame_access::FrameAccess>(
     result
 }
 
-/// **W10**：`return obj.attr` / `return GLOBAL` / `obj.attr = value` 的调用点内联。
+/// **W10**：简单访问器／方法调用的调用点内联。
 ///
-/// 返回 `Some` 表示已同步完成（并已释放实参）；`None` 表示未命中，实参原样留给调用方。
+/// 支持普通函数（`bound_self = None`）与绑定方法（首参是 `self`）；返回 `Some` 表示已同步
+/// 完成并释放了实参（**不释放借用的 `bound_self`**），`None` 表示未命中、实参原样交给调用方。
 fn try_simple_leaf_call(
     instance: &Instance,
     callable: NonNull<Header>,
@@ -548,7 +549,7 @@ fn try_simple_leaf_call(
     bound_self: Option<NonNull<Header>>,
     args: &mut Vec<NonNull<Header>>,
 ) -> Option<Result<NonNull<Header>, ExecError>> {
-    if bound_self.is_some() || ty != instance.hot_type(HotId::Function).expect("function 已登记") {
+    if ty != instance.hot_type(HotId::Function).expect("function 已登记") {
         return None;
     }
     // SAFETY: 类型刚确认，callable 存活。
@@ -556,10 +557,11 @@ fn try_simple_leaf_call(
     let code_header = function_object.code();
     // SAFETY: 函数持有 code 引用。
     let code = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
+    let bound_count = usize::from(bound_self.is_some());
     if code.has_varargs()
         || code.has_varkeywords()
         || code.kwonlyargcount() != 0
-        || args.len() != code.argcount()
+        || args.len() + bound_count != code.argcount()
         || !function_object.closure_slice().is_empty()
         || code.flags() & (0x20 | 0x80 | 0x200) != 0
     {
@@ -576,9 +578,17 @@ fn try_simple_leaf_call(
     let kind = code.simple_leaf()?;
     crate::executor::quickening::ensure(instance, code);
     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan })?;
+    let arg_at = |index: usize| -> Option<NonNull<Header>> {
+        if index == 0 {
+            if let Some(this) = bound_self {
+                return Some(this);
+            }
+        }
+        args.get(index - bound_count).copied()
+    };
     let value = match kind {
         crate::code::SimpleLeaf::AttrGet { local, name_index, attr_offset } => {
-            let object = *args.get(local)?;
+            let object = arg_at(local)?;
             let name = code.name_at(name_index)?;
             let value = crate::executor::quickening::fast_attr_read(
                 instance, code, plan, object, name, attr_offset,
@@ -596,10 +606,65 @@ fn try_simple_leaf_call(
             unsafe { instance.incref_object(value.as_ptr()) };
             value
         }
+        crate::code::SimpleLeaf::SelfAttrAdd { first_name, first_offset, second_name, second_offset } => {
+            let this = bound_self.or_else(|| arg_at(0))?;
+            let first_name = code.name_at(first_name)?;
+            let second_name = code.name_at(second_name)?;
+            let first = crate::executor::quickening::fast_attr_read(
+                instance, code, plan, this, first_name, first_offset,
+            )?;
+            let second = crate::executor::quickening::fast_attr_read(
+                instance, code, plan, this, second_name, second_offset,
+            )?;
+            let first = instance.int_of(first)?.to_i64()?;
+            let second = instance.int_of(second)?.to_i64()?;
+            let sum = first.checked_add(second)?;
+            instance.new_int(sum)
+        }
+        crate::code::SimpleLeaf::SelfAttrSet2 {
+            first_name, first_offset, first_value,
+            second_name, second_offset, second_value,
+        } => {
+            let this = bound_self.or_else(|| arg_at(0))?;
+            let first = match first_value {
+                crate::code::SimpleValue::Local(slot) => arg_at(slot)?,
+                crate::code::SimpleValue::Const(index) => code.constant(index)?,
+                crate::code::SimpleValue::Small(number) => instance.singletons().small_int(number)?,
+            };
+            let second = match second_value {
+                crate::code::SimpleValue::Local(slot) => arg_at(slot)?,
+                crate::code::SimpleValue::Const(index) => code.constant(index)?,
+                crate::code::SimpleValue::Small(number) => instance.singletons().small_int(number)?,
+            };
+            let first_name = code.name_at(first_name)?;
+            let second_name = code.name_at(second_name)?;
+            // SAFETY: 值由参数/常量/单例持有；写路径接手一份新引用。
+            unsafe { instance.incref_object(first.as_ptr()) };
+            if !crate::executor::quickening::fast_attr_write(
+                instance, code, plan, this, first_name, first, first_offset,
+            ) {
+                // SAFETY: 这份尚未交给实例字典。
+                unsafe { instance.release_object(first.as_ptr()) };
+                return None;
+            }
+            // SAFETY: 同上。
+            unsafe { instance.incref_object(second.as_ptr()) };
+            if !crate::executor::quickening::fast_attr_write(
+                instance, code, plan, this, second_name, second, second_offset,
+            ) {
+                // SAFETY: 这份尚未交给实例字典。
+                unsafe { instance.release_object(second.as_ptr()) };
+                return None;
+            }
+            let none = instance.singletons().none();
+            // SAFETY: 单例由实例持有；返回值要自己一份。
+            unsafe { instance.incref_object(none.as_ptr()) };
+            none
+        }
         crate::code::SimpleLeaf::AttrSet { object_local, value, name_index, attr_offset, .. } => {
-            let object = *args.get(object_local)?;
+            let object = arg_at(object_local)?;
             let value_raw = match value {
-                crate::code::SimpleValue::Local(slot) => *args.get(slot)?,
+                crate::code::SimpleValue::Local(slot) => arg_at(slot)?,
                 crate::code::SimpleValue::Const(index) => code.constant(index)?,
                 crate::code::SimpleValue::Small(number) => instance.singletons().small_int(number)?,
             };
@@ -916,14 +981,14 @@ pub(crate) fn call_callable(
         let list_like = instance.hot_type(HotId::List)
             .is_some_and(|list_type| instance.is_subtype(class, list_type));
         let user_constructor = instance
-            .type_lookup_owner(class, "__init__")
+            .class_constructor_lookup(class, true)
             .map(|(owner, _)| {
                 Some(owner) != instance.hot_type(HotId::Object)
                     && Some(owner) != instance.hot_type(HotId::List)
             })
             .unwrap_or(false)
             || instance
-                .type_lookup_owner(class, "__new__")
+                .class_constructor_lookup(class, false)
                 .map(|(owner, _)| {
                     Some(owner) != instance.hot_type(HotId::Object)
                         && Some(owner) != instance.hot_type(HotId::List)
@@ -970,7 +1035,7 @@ pub(crate) fn call_callable(
         // 取值/分派都要**剥开**它 ✓（参照的 `cls.__new__` 属性访问也是剥开的 ✓；直接调用
         // `staticmethod` 对象则报 `'staticmethod' object is not callable` ✓ —— 别把包装体当可调用 ✗）。
         let override_new = instance
-            .type_lookup(class, "__new__")
+            .class_constructor_lookup(class, false).map(|(_, function)| function)
             .map(|found| {
                 if instance.type_name(instance.type_of(found)) == "staticmethod" {
                     // SAFETY: 类型身份刚确认 ⇒ `StaticMethodObject` 载荷；内层函数由它持有，存活。
@@ -1085,7 +1150,7 @@ pub(crate) fn call_callable(
                 }
             }
             let initializer = if is_instance {
-                instance.type_lookup(class, "__init__")
+                instance.class_constructor_lookup(class, true).map(|(_, function)| function)
             } else {
                 None
             };
@@ -1164,9 +1229,9 @@ pub(crate) fn call_callable(
         // （为了"在类型对象上取 dunder" ✓）⇒ 若不排除，`class C: pass` 的 `C(1)` 就会走"调
         // `__init__`"这条路 ⇒ **不再**报 `C() takes no arguments` ✗（`type_call` 那道测试当场变红 ✓）。
         let default_init = instance.hot_type(HotId::Object)
-            .and_then(|object| instance.type_lookup(object, "__init__"));
+            .and_then(|object| instance.class_constructor_lookup(object, true).map(|(_, function)| function));
         let initializer = instance
-            .type_lookup(class, "__init__")
+            .class_constructor_lookup(class, true).map(|(_, function)| function)
             .filter(|found| Some(*found) != default_init);
         if let Some(initializer) = initializer {
             let mut call_args: Vec<NonNull<Header>> = Vec::with_capacity(args.len() + 1);

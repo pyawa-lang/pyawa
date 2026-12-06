@@ -72,7 +72,7 @@ impl Instance {
             .adopt(StrObject::new(self.singletons().str_type(), name.to_owned()))
             .cast::<Header>();
         let position = dict.find_live_position(|existing| str_matches(self, existing, name));
-        match position {
+        let result = match position {
             Some(slot) => {
                 // 键已在表里：新键那份引用交回去
                 // SAFETY: key 是刚 adopt 的对象，只有这一份引用。
@@ -83,7 +83,10 @@ impl Instance {
                 dict.insert_raw(key, value);
                 None
             }
-        }
+        };
+        // **W10**：类型字典变更 ⇒ 构造缓存/类型版本失效。
+        self.bump_type_version();
+        result
     }
 
     /// 装一个内建名字空间（**新引用**，由实例接手；返回被顶下来的旧值）。
@@ -236,6 +239,34 @@ impl Instance {
             self.bump_type_version();
         }
         result
+    }
+
+    /// **W10**：类构造用的 `__init__`/`__new__` 查找缓存（类型版本校验）。
+    pub(crate) fn class_constructor_lookup(
+        &self,
+        class: NonNull<crate::type_object::TypeObject>,
+        is_init: bool,
+    ) -> Option<(NonNull<crate::type_object::TypeObject>, NonNull<Header>)> {
+        let version = self.type_version();
+        // SAFETY: class 由注册表/调用方持有。
+        let type_object = unsafe { class.as_ref() };
+        let cached = if is_init { type_object.init_cache.get() } else { type_object.new_cache.get() };
+        if let Some((cached_version, owner, value)) = cached {
+            if cached_version == version {
+                return Some((owner, value));
+            }
+        }
+        let name = if is_init { "__init__" } else { "__new__" };
+        let found = self.type_lookup_owner(class, name);
+        if let Some((owner, value)) = found {
+            let entry = Some((version, owner, value));
+            if is_init {
+                type_object.init_cache.set(entry);
+            } else {
+                type_object.new_cache.set(entry);
+            }
+        }
+        found
     }
 
     /// **W3a**：当前类型版本（属性形状缓存失效判据）。

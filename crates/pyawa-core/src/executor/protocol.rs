@@ -556,6 +556,9 @@ fn instance_attribute_delete_inner(
     let (key, value) = instance.dict_remove_by_name(mapping, name).ok_or_else(missing)?;
     release(instance, key);
     release(instance, value);
+    if instance.is_type_object(object) {
+        instance.bump_type_version();
+    }
     Ok(())
 }
 

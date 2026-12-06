@@ -277,6 +277,9 @@ py_object! {
             /// **类型 ID**（round 249 性能，A2-4）：本实例内单调递增（`0` 也是合法 id；元类型＝0）。
             /// 由 `Instance::alloc_type_raw` 构造后赋值一次；用于 MRO 位图与热路径按 id 查表 ✓。
             type_id: Cell<u32>,
+            /// **W10**：类构造热路径缓存（`__init__`/`__new__` 的 owner＋值；类型版本校验）。
+            init_cache: Cell<Option<(u64, NonNull<TypeObject>, NonNull<Header>)>>,
+            new_cache: Cell<Option<(u64, NonNull<TypeObject>, NonNull<Header>)>>,
             /// **MRO 成员 id 位图**（round 249 性能，A2-4）：`register_bases` 时建一次；
             /// `is_subtype` 变成"下标＋位与"O(1) ✓（先前每判一次都要 `mro()` **clone** 一个 Vec ✗）。
             /// 空 ⇒ 还没建（调用方回退线性扫 ✓）。

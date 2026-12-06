@@ -134,6 +134,22 @@ pub(crate) enum SimpleLeaf {
     AttrGet { local: usize, name_index: usize, attr_offset: usize },
     /// `return GLOBAL`（零参数）。
     GlobalGet { name_index: usize },
+    /// `return self.a + self.b`（绑定方法）。
+    SelfAttrAdd {
+        first_name: usize,
+        first_offset: usize,
+        second_name: usize,
+        second_offset: usize,
+    },
+    /// `self.a = v1; self.b = v2; return None`（两字段 `__init__`）。
+    SelfAttrSet2 {
+        first_name: usize,
+        first_offset: usize,
+        first_value: SimpleValue,
+        second_name: usize,
+        second_offset: usize,
+        second_value: SimpleValue,
+    },
     /// `obj.attr = <常量/参数>`（一个或两个参数）。
     AttrSet {
         object_local: usize,
@@ -1063,6 +1079,65 @@ fn classify_simple_leaf(code: &CodeObject) -> Option<SimpleLeaf> {
             name_index: ops[1].1 >> 1,
         });
     }
+    // return self.a + self.b
+    let binary_op = get("BINARY_OP");
+    if ops.len() == 7
+        && matches!(ops[1].0, op if op == load_fast || op == load_borrow || op == load_check)
+        && ops[1].1 == 0
+        && ops[2].0 == load_attr
+        && ops[2].1 & 1 == 0
+        && matches!(ops[3].0, op if op == load_fast || op == load_borrow || op == load_check)
+        && ops[3].1 == 0
+        && ops[4].0 == load_attr
+        && ops[4].1 & 1 == 0
+        && ops[5].0 == binary_op
+        && ops[5].1 == 0
+        && ops[6].0 == ret
+    {
+        return Some(SimpleLeaf::SelfAttrAdd {
+            first_name: ops[2].1 >> 1,
+            first_offset: ops[2].2,
+            second_name: ops[4].1 >> 1,
+            second_offset: ops[4].2,
+        });
+    }
+
+    // self.a = v1; self.b = v2; return None
+    let is_value_load = |op: u8| {
+        op == load_small || op == load_const || op == load_fast || op == load_borrow || op == load_check
+    };
+    let value_of = |op: u8, arg: usize| -> Option<SimpleValue> {
+        if op == load_small { Some(SimpleValue::Small(arg as i64)) }
+        else if op == load_const { Some(SimpleValue::Const(arg)) }
+        else if op == load_fast || op == load_borrow || op == load_check { Some(SimpleValue::Local(arg)) }
+        else { None }
+    };
+    if ops.len() == 9
+        && is_value_load(ops[1].0)
+        && ops[2].0 == load_borrow
+        && ops[2].1 == 0
+        && ops[3].0 == store_attr
+        && is_value_load(ops[4].0)
+        && ops[5].0 == load_borrow
+        && ops[5].1 == 0
+        && ops[6].0 == store_attr
+        && ops[7].0 == load_const
+        && ops[8].0 == ret
+    {
+        if let (Some(first_value), Some(second_value)) =
+            (value_of(ops[1].0, ops[1].1), value_of(ops[4].0, ops[4].1))
+        {
+            return Some(SimpleLeaf::SelfAttrSet2 {
+                first_name: ops[3].1,
+                first_offset: ops[3].2,
+                first_value,
+                second_name: ops[6].1,
+                second_offset: ops[6].2,
+                second_value,
+            });
+        }
+    }
+
     // obj.attr = value; return None（编译器把 value 先压栈，再压 object）
     if ops.len() >= 6 && ops.len() <= 7 {
         let is_fast = |op: u8| op == load_fast || op == load_borrow || op == load_check;
