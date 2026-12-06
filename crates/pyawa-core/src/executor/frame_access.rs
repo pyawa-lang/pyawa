@@ -25,6 +25,8 @@ pub(crate) trait FrameAccess {
     fn attr_cache_entry(&self, offset: usize) -> crate::frame::AttrCacheEntry;
     fn set_attr_cache_entry(&self, offset: usize, entry: crate::frame::AttrCacheEntry);
     fn stack_get(&self, index: usize) -> Option<NonNull<Header>>;
+    fn stack_len(&self) -> usize;
+    fn stack_snapshot(&self) -> Vec<NonNull<Header>>;
     fn instruction_pointer(&self) -> usize;
     fn suspension_matches(&self, opcode: u8, ip: usize) -> bool;
     fn begin_suspension(&self, opcode: u8, ip: usize, depth: u8);
@@ -63,6 +65,8 @@ impl FrameAccess for Frame {
     fn stack_get(&self, index: usize) -> Option<NonNull<Header>> {
         self.stack.borrow().get(index).copied()
     }
+    fn stack_len(&self) -> usize { self.stack.borrow().len() }
+    fn stack_snapshot(&self) -> Vec<NonNull<Header>> { Frame::stack_snapshot(self) }
     fn instruction_pointer(&self) -> usize { Frame::instruction_pointer(self) }
     fn suspension_matches(&self, opcode: u8, ip: usize) -> bool {
         Frame::suspension_matches(self, opcode, ip)

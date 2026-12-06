@@ -2891,7 +2891,7 @@ fn run_frame<'a>(
             OpGroup::Format => return step_format::step_format(instance, frame, oparg, opcode_number, name),
             OpGroup::Exceptions => return step_exceptions::step_exceptions(instance, frame, oparg, opcode_number, name),
             OpGroup::Imports => return step_imports::step_imports(instance, frame, code, oparg, opcode_number, name),
-            OpGroup::Attributes => return step_attributes::step_attributes(instance, frame, code, oparg, opcode_number, name),
+            OpGroup::Attributes => return step_attributes::step_attributes(instance, frame.get(), code, oparg, opcode_number, name),
             OpGroup::Generators => return step_generators::step_generators(instance, frame, code, &instruction, name),
         }
         })();

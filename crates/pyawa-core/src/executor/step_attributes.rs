@@ -4,8 +4,9 @@
 
 use crate::HotId;
 use super::*;
+use super::frame_access::FrameAccess;
 
-pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, code: &CodeObject, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+pub(super) fn step_attributes<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, code: &CodeObject, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
                 "LOAD_ATTR" => {
                     // 实测：名字下标 ＝ `oparg >> 1`，**低位 ＝ 取方法**（`dis` 的 argrepr 显示 `+ NULL|self`）
@@ -16,9 +17,9 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             what: "co_names 下标越界",
                         })?;
                     let method_flag = oparg & 1 != 0;
-                    let object = frame.get().pop()?;
+                    let object = frame.pop()?;
                     // **W3a**：实例属性形状缓存（默认 __getattribute__、无 __getattr__、类型上无此名）。
-                    let offset = frame.get().instruction_pointer();
+                    let offset = frame.instruction_pointer();
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
                     // **W6-6**：方法调用 IC（kind=5）：缓存类型 MRO 上直接函数条目的指针。
                     if method_flag {
@@ -29,8 +30,8 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                     && ic.type_version == instance.type_version()
                                 {
                                     if let Some(function) = NonNull::new(ic.value_address as *mut Header) {
-                                        push(instance, frame.get(), function)?;
-                                        push(instance, frame.get(), object)?;
+                                        push(instance, frame, function)?;
+                                        push(instance, frame, object)?;
                                         release(instance, object);
                                         return Ok(Step::Continue);
                                     }
@@ -42,9 +43,9 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         if let Some(value) = crate::executor::quickening::attr_read_hit(
                             instance, plan, offset, object, name,
                         ) {
-                            let pushed = push(instance, frame.get(), value).and_then(|()| {
+                            let pushed = push(instance, frame, value).and_then(|()| {
                                 if method_flag {
-                                    push(instance, frame.get(), instance.singletons().null())
+                                    push(instance, frame, instance.singletons().null())
                                 } else {
                                     Ok(())
                                 }
@@ -56,7 +57,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     }
                     let object_type = instance.type_of(object);
                     let type_address = object_type.as_ptr() as usize;
-                    let cached = frame.get().attr_cache_entry(offset);
+                    let cached = frame.attr_cache_entry(offset);
                     let version = instance.type_version();
                     if cached.kind == 1
                         && cached.type_address == type_address
@@ -82,9 +83,9 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                                     }));
                                                 }
                                             }
-                                            let pushed = push(instance, frame.get(), value).and_then(|()| {
+                                            let pushed = push(instance, frame, value).and_then(|()| {
                                                 if method_flag {
-                                                    push(instance, frame.get(), instance.singletons().null())
+                                                    push(instance, frame, instance.singletons().null())
                                                 } else {
                                                     Ok(())
                                                 }
@@ -113,7 +114,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                 if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
                                     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
                                     let keys_version = dict.version();
-                                    frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
+                                    frame.set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
                                         kind: 1,
                                         type_address,
                                         type_version: version,
@@ -139,9 +140,9 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                         }
                                     }
                                 }
-                                let pushed = push(instance, frame.get(), value).and_then(|()| {
+                                let pushed = push(instance, frame, value).and_then(|()| {
                                     if method_flag {
-                                        push(instance, frame.get(), instance.singletons().null())
+                                        push(instance, frame, instance.singletons().null())
                                     } else {
                                         Ok(())
                                     }
@@ -158,16 +159,16 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     match found {
                         Ok(Attribute::Owned(value)) => {
                             // 槽位交出的就是新引用 ⇒ 直接压栈，不再 incref
-                            frame.get().push(value)?;
+                            frame.push(value)?;
                             if method_flag {
-                                push(instance, frame.get(), instance.singletons().null())?;
+                                push(instance, frame, instance.singletons().null())?;
                             }
                         }
                         Ok(Attribute::Value(value)) => {
-                            push(instance, frame.get(), value)?;
+                            push(instance, frame, value)?;
                             if method_flag {
                                 // 取方法形态对非方法值也要补一个 NULL 槽，好让 CALL 统一处理
-                                push(instance, frame.get(), instance.singletons().null())?;
+                                push(instance, frame, instance.singletons().null())?;
                             }
                         }
                         Ok(Attribute::Method { function, this }) => {
@@ -205,8 +206,8 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                     }
                                 }
                                 // 编译器的取方法位：栈上给"函数 ＋ self"，CALL 直接按 [可调用, self] 处理
-                                push(instance, frame.get(), function)?;
-                                push(instance, frame.get(), this)?;
+                                push(instance, frame, function)?;
+                                push(instance, frame, this)?;
                             } else {
                                 // `obj.method`（**不调用**）：产出一个**绑定方法对象**
                                 // SAFETY: function／this 都还活着（由类型字典与调用方持有）。
@@ -219,7 +220,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                     function,
                                     this,
                                 ));
-                                frame.get().push(bound.into_raw().cast::<Header>())?;
+                                frame.push(bound.into_raw().cast::<Header>())?;
                             }
                         }
                         Err(error) => {
@@ -240,14 +241,10 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             what: "co_names 下标越界",
                         })?;
                     // 弹之前先记深度 ✓（用来看"哪条语句留了东西"✗）。
-                    let depth_before = frame.get().stack.borrow().len();
+                    let depth_before = frame.stack_len();
                     // **弹之前的整栈转储** ✓（第 302 轮；独立成块、不动上面那两行 ✓）：看"要弹的两项" ✓。
                     if crate::diag::flag_site!("PYAWA_STORE_ATTR_DEBUG") {
-                        let items: Vec<String> = frame
-                            .get()
-                            .stack
-                            .borrow()
-                            .iter()
+                        let items: Vec<String> = frame.stack_snapshot().iter()
                             .map(|item| {
                                 // SAFETY: 栈上每项都由本帧持有，存活。
                                 unsafe { (&*item.as_ptr()).ty().as_ref() }.name().to_owned()
@@ -255,10 +252,10 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             .collect();
                         eprintln!("[store_attr_stack] depth={} items=[{}]", depth_before, items.join(","));
                     }
-                    let object = frame.get().pop_fast();
-                    let value = frame.get().pop_fast();
+                    let object = frame.pop_fast();
+                    let value = frame.pop_fast();
                     // **W3a**：默认 `__setattr__` 且类型上无此名 ⇒ 直写实例 dict。
-                    let offset = frame.get().instruction_pointer();
+                    let offset = frame.instruction_pointer();
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
                     if let Some(plan) = plan {
                         if crate::executor::quickening::attr_write_hit(
@@ -272,7 +269,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     let type_address = object_type.as_ptr() as usize;
                     let version = instance.type_version();
                     let value_address = value.as_ptr() as usize;
-                    let cached = frame.get().attr_cache_entry(offset);
+                    let cached = frame.attr_cache_entry(offset);
                     let can_fast = (cached.kind == 2
                         && cached.type_address == type_address
                         && cached.type_version == version)
@@ -324,7 +321,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
                                 let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
                                 let keys_version = dict.version();
-                                frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
+                                frame.set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
                                     kind: 2,
                                     type_address,
                                     type_version: version,
@@ -361,11 +358,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         let oname = unsafe { (&*object.as_ptr()).ty().as_ref() }.name().to_owned();
                         let vname = unsafe { (&*value.as_ptr()).ty().as_ref() }.name().to_owned();
                         // 顺带把**整个值栈**摊开 ✓（第 300 轮：看"栈上到底堆着什么"✗）。
-                        let dump: Vec<String> = frame
-                            .get()
-                            .stack
-                            .borrow()
-                            .iter()
+                        let dump: Vec<String> = frame.stack_snapshot().iter()
                             .map(|item| {
                                 // SAFETY: 栈上每项都由本帧持有，存活。
                                 unsafe { (&*item.as_ptr()).ty().as_ref() }.name().to_owned()
@@ -392,7 +385,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             opcode: opcode_number,
                             what: "co_names 下标越界",
                         })?;
-                    let object = frame.get().pop()?;
+                    let object = frame.pop()?;
                     let outcome = instance_attribute_delete(instance, object, &name);
                     release(instance, object);
                     outcome?;
