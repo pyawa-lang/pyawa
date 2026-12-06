@@ -16,6 +16,10 @@ pub(crate) trait FrameAccess {
     fn push(&self, value: NonNull<Header>) -> Result<(), FrameError>;
     fn local(&self, slot: usize) -> Result<Option<NonNull<Header>>, FrameError>;
     fn local_plain(&self, slot: usize) -> Option<NonNull<Header>>;
+    fn slot_kind(&self, slot: usize) -> crate::code::SlotKind;
+    fn replace_local_same(&self, slot: usize, value: NonNull<Header>) -> Result<(), FrameError>;
+    fn trace_active(&self) -> bool;
+    fn has_suspension(&self) -> bool;
     fn set_local(&self, slot: usize, value: Option<NonNull<Header>>) -> Result<Option<NonNull<Header>>, FrameError>;
     fn has_cells(&self) -> bool;
     fn cell(&self, slot: usize) -> Result<Option<NonNull<Header>>, FrameError>;
@@ -60,6 +64,12 @@ impl FrameAccess for Frame {
     fn push(&self, value: NonNull<Header>) -> Result<(), FrameError> { Frame::push(self, value) }
     fn local(&self, slot: usize) -> Result<Option<NonNull<Header>>, FrameError> { Frame::local(self, slot) }
     fn local_plain(&self, slot: usize) -> Option<NonNull<Header>> { Frame::local_plain(self, slot) }
+    fn slot_kind(&self, slot: usize) -> crate::code::SlotKind { Frame::slot_kind(self, slot) }
+    fn replace_local_same(&self, slot: usize, value: NonNull<Header>) -> Result<(), FrameError> {
+        Frame::replace_local_same(self, slot, value)
+    }
+    fn trace_active(&self) -> bool { Frame::trace_active(self) }
+    fn has_suspension(&self) -> bool { Frame::has_suspension(self) }
     fn set_local(&self, slot: usize, value: Option<NonNull<Header>>) -> Result<Option<NonNull<Header>>, FrameError> {
         Frame::set_local(self, slot, value)
     }

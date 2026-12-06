@@ -47,6 +47,8 @@ pub(crate) fn try_engine_call(
         None,
         Some(globals),
     );
+    crate::executor::quickening::ensure(instance, code);
+    let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
     let mut decoder = Decoder::new(code.code());
     loop {
         let Ok(Some(instruction)) = decoder.next_instruction() else {
@@ -60,6 +62,24 @@ pub(crate) fn try_engine_call(
         if !engine_group_allowed(group) {
             return_buffers(instance, code, &frame);
             return None;
+        }
+        if let Some(plan) = plan {
+            match crate::executor::quickening::try_block(instance, &frame, code, plan, instruction.offset, &mut decoder) {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(error) => {
+                    return_buffers(instance, code, &frame);
+                    return Some(Err(error));
+                }
+            }
+            match crate::executor::quickening::try_execute(instance, &frame, code, plan, instruction.offset, &mut decoder) {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(error) => {
+                    return_buffers(instance, code, &frame);
+                    return Some(Err(error));
+                }
+            }
         }
         let oparg = instruction.oparg as usize;
         let result = match group {

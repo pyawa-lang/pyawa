@@ -843,9 +843,9 @@ fn fast_attr_write(
 
 /// **W4b-3**：`FOR_ITER` 入口块融合：推进一轮＋写循环变量＋单轮 AddConst body，
 /// 成功则 decoder 回到 `FOR_ITER`，每轮仍只付一次分派/中断/配额检查。
-pub(crate) fn try_block(
+pub(crate) fn try_block<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     code: &CodeObject,
     plan: &QuickPlan,
     offset: usize,
@@ -1043,9 +1043,9 @@ pub(crate) fn try_block(
 /// 每次分配前用 [`Instance::reserve_allocations`] 预约 GC 计数；预约失败就在**推进前**
 /// 退出，让普通块路径在原来的分配点触发回收。循环期间没有 GC/用户代码 ⇒ 属性/全局
 /// 不变量不会被终结器改写。
-fn try_native_block(
+fn try_native_block<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     plan: &QuickPlan,
     block: &crate::code::QuickBlock,
     offset: usize,
@@ -1181,9 +1181,9 @@ fn try_native_block(
 }
 
 /// 绑定延迟的循环变量：`reserved` 表示该 item 的 GC 计数已在迭代中预约。
-fn bind_loop_last(
+fn bind_loop_last<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     slot: u32,
     last: Option<(i64, bool)>,
 ) -> Result<(), ExecError> {
@@ -1204,9 +1204,9 @@ fn is_small_int(value: i64) -> bool {
 }
 
 /// 把 `value`（**新引用**）写进局部槽；旧值归调用方之外的所有权由本函数释放。
-fn bind_local_owned(
+fn bind_local_owned<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     slot: u32,
     value: NonNull<Header>,
 ) -> Result<(), ExecError> {
@@ -1227,18 +1227,18 @@ fn bind_local_owned(
 }
 
 /// 同 [`bind_local_owned`]，但用于循环变量（NEW 引用）。
-fn bind_local(
+fn bind_local<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     slot: u32,
     value: NonNull<Header>,
 ) -> Result<(), ExecError> {
     bind_local_owned(instance, frame, slot, value)
 }
 
-pub(crate) fn try_execute(
+pub(crate) fn try_execute<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     code: &CodeObject,
     plan: &crate::code::QuickPlan,
     offset: usize,
@@ -1278,12 +1278,13 @@ pub(crate) fn try_execute(
             return Ok(true);
         }
         Some(QuickFused::BinaryStore { op, store, next_offset }) => {
-            let stack = frame.stack.borrow();
-            if stack.len() < 2 {
+            let len = frame.stack_len();
+            if len < 2 {
                 return Ok(false);
             }
-            let right = stack[stack.len() - 1];
-            let left = stack[stack.len() - 2];
+            let (Some(left), Some(right)) = (frame.stack_get(len - 2), frame.stack_get(len - 1)) else {
+                return Ok(false);
+            };
             let (Some(left_value), Some(right_value)) =
                 (is_exact_int(instance, left), is_exact_int(instance, right))
             else {
@@ -1296,7 +1297,6 @@ pub(crate) fn try_execute(
                 _ => None,
             };
             let Some(value) = value else { return Ok(false); };
-            drop(stack);
             let right = frame.pop_fast();
             let left = frame.pop_fast();
             unsafe {
@@ -1469,9 +1469,9 @@ pub(crate) fn try_execute(
     }
 }
 
-fn store_loop_item(
+fn store_loop_item<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     store_slot: u32,
 ) -> Result<(), ExecError> {
     let item = frame.pop_fast();
@@ -1489,9 +1489,9 @@ fn store_loop_item(
     }
 }
 
-fn finish_quick(
+fn finish_quick<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     plan: &crate::code::QuickPlan,
     local: u32,
     result: Added,

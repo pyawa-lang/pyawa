@@ -139,6 +139,16 @@ impl FrameAccess for LightFrame {
     fn local_plain(&self, slot: usize) -> Option<NonNull<Header>> {
         self.locals.borrow().get(slot).copied().flatten()
     }
+    fn slot_kind(&self, _slot: usize) -> crate::code::SlotKind { crate::code::SlotKind::Local }
+    fn replace_local_same(&self, slot: usize, value: NonNull<Header>) -> Result<(), FrameError> {
+        let mut locals = self.locals.borrow_mut();
+        let count = locals.len();
+        let target = locals.get_mut(slot).ok_or(FrameError::SlotOutOfRange { slot, count, site: "LightFrame::replace_local_same" })?;
+        *target = Some(value);
+        Ok(())
+    }
+    fn trace_active(&self) -> bool { false }
+    fn has_suspension(&self) -> bool { false }
     fn set_local(&self, slot: usize, value: Option<NonNull<Header>>) -> Result<Option<NonNull<Header>>, FrameError> {
         let mut locals = self.locals.borrow_mut();
         let target = locals.get_mut(slot).ok_or(FrameError::SlotOutOfRange { slot, count: self.locals.borrow().len(), site: "LightFrame::set_local" })?;
