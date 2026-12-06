@@ -2878,7 +2878,7 @@ fn run_frame<'a>(
         // 闭包返回 `Option<Value>`：`Some` 表示这条指令结束了整个执行（`RETURN_VALUE`）。
         let outcome = (|| -> Result<Step<'a>, ExecError> {
         match group {
-            OpGroup::Calls => return step_calls::step_calls(instance, frame, oparg, opcode_number, name),
+            OpGroup::Calls => return step_calls::step_calls(instance, frame.get(), oparg, opcode_number, name),
             OpGroup::Misc => return step_misc::step_misc(instance, frame.get(), oparg, name),
             OpGroup::Checks => return step_checks::step_checks(instance, frame.get(), oparg, opcode_number, name),
             OpGroup::Names => return step_names::step_names(instance, frame.get(), code, oparg, opcode_number, name),

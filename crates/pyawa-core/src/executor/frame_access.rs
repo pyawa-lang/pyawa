@@ -23,6 +23,7 @@ pub(crate) trait FrameAccess {
     fn namespace(&self) -> Option<NonNull<Header>>;
     fn effective_globals(&self) -> Option<NonNull<Header>>;
     fn globals(&self) -> Option<NonNull<Header>>;
+    fn set_deferred_target(&self, target: Option<NonNull<Header>>);
     fn attr_cache_entry(&self, offset: usize) -> crate::frame::AttrCacheEntry;
     fn set_attr_cache_entry(&self, offset: usize, entry: crate::frame::AttrCacheEntry);
     fn stack_get(&self, index: usize) -> Option<NonNull<Header>>;
@@ -63,6 +64,7 @@ impl FrameAccess for Frame {
     fn namespace(&self) -> Option<NonNull<Header>> { Frame::namespace(self) }
     fn effective_globals(&self) -> Option<NonNull<Header>> { Frame::effective_globals(self) }
     fn globals(&self) -> Option<NonNull<Header>> { Frame::globals(self) }
+    fn set_deferred_target(&self, target: Option<NonNull<Header>>) { Frame::set_deferred_target(self, target) }
     fn attr_cache_entry(&self, offset: usize) -> crate::frame::AttrCacheEntry {
         Frame::attr_cache_entry(self, offset)
     }

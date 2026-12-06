@@ -142,4 +142,5 @@ impl FrameAccess for LightFrame {
     fn set_capture_stop_iteration(&self, _capture: bool) { unimplemented!() }
     fn set_yield_from_return_target(&self, _target: usize) { unimplemented!() }
     fn take_suspension_exception(&self) -> Option<NonNull<Header>> { unimplemented!() }
+    fn set_deferred_target(&self, _target: Option<NonNull<Header>>) {} 
 }

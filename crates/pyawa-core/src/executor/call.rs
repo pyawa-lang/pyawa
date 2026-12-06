@@ -522,9 +522,9 @@ fn call_initializer(
 /// [`crate::execute`] 的驱动循环（脚本调用不吃原生栈）。
 ///
 /// 嵌套调用（类实例化里的 `__init__` 等）的目标不匹配 ⇒ 照旧递归执行（行为不变）。
-pub(crate) fn call_from_bytecode(
+pub(crate) fn call_from_bytecode<F: crate::executor::frame_access::FrameAccess>(
     instance: &Instance,
-    caller: &Frame,
+    caller: &F,
     callable: NonNull<Header>,
     bound_self: Option<NonNull<Header>>,
     args: Vec<NonNull<Header>>,
