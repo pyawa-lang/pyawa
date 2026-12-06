@@ -534,8 +534,9 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     }
     let has_any = entries.iter().any(Option::is_some) || blocks.iter().any(Option::is_some);
     let attr_slots = (0..words).map(|_| core::cell::Cell::new(None)).collect();
+    let attr_slots_alt = (0..words).map(|_| core::cell::Cell::new(None)).collect();
     let global_slots = (0..code.name_count()).map(|_| core::cell::Cell::new(None)).collect();
-    code.install_quick_plan(QuickPlan { decoded, entries, blocks, attr_slots, global_slots, has_any, hits: core::cell::Cell::new(0) });
+    code.install_quick_plan(QuickPlan { decoded, entries, blocks, attr_slots, attr_slots_alt, global_slots, has_any, hits: core::cell::Cell::new(0) });
 }
 
 /// **W4b-2c**：普通 `LOAD_ATTR` 的 CodeObject 级形状缓存**命中检查**（只读，不建缓存）。
@@ -724,6 +725,20 @@ pub(crate) fn fast_attr_read(
             }
         }
     }
+    if let Some(ic) = plan.attr_slots_alt.get(attr_offset).and_then(|slot| slot.get()) {
+        if ic.kind == 1
+            && ic.type_address == type_address
+            && ic.type_version == version
+            && ic.mapping_address == mapping.as_ptr() as usize
+            && ic.keys_version == dict.version()
+        {
+            if let Some((key, value)) = dict.entry(ic.position) {
+                if key.as_ptr() as usize == ic.key_address {
+                    return Some(value);
+                }
+            }
+        }
+    }
     if instance.is_type_object(object) {
         return None;
     }
@@ -738,23 +753,27 @@ pub(crate) fn fast_attr_read(
     let value = instance.dict_get(mapping, name)?;
     // **W10 多态保护**：已有 IC 指向另一实例/类型时不要覆盖，否则 a/b 交替会抖动；
     // 也不要做无用的位置查找。
-    if let Some(slot) = plan.attr_slots.get(attr_offset) {
-        let can_replace = slot.get().is_none_or(|ic| {
-            ic.type_address == type_address && ic.mapping_address == mapping.as_ptr() as usize
-        });
-        if can_replace {
-            if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
-                let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
-                slot.set(Some(crate::code::AttrInline {
-                kind: 1,
-                type_address,
-                type_version: version,
-                mapping_address: mapping.as_ptr() as usize,
-                keys_version: dict.version(),
-                position,
-                key_address,
-                value_address: 0,
-                }));
+    if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
+        let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
+        let inline = crate::code::AttrInline {
+            kind: 1,
+            type_address,
+            type_version: version,
+            mapping_address: mapping.as_ptr() as usize,
+            keys_version: dict.version(),
+            position,
+            key_address,
+            value_address: 0,
+        };
+        let can = |slot: &core::cell::Cell<Option<crate::code::AttrInline>>| {
+            slot.get().is_none_or(|ic| {
+                ic.type_address == type_address && ic.mapping_address == mapping.as_ptr() as usize
+            })
+        };
+        if let Some(slot) = plan.attr_slots.get(attr_offset) {
+            if can(slot) { slot.set(Some(inline)); }
+            else if let Some(alt) = plan.attr_slots_alt.get(attr_offset) {
+                if can(alt) { alt.set(Some(inline)); }
             }
         }
     }
@@ -800,6 +819,28 @@ pub(crate) fn fast_attr_write(
             }
         }
     }
+    if let Some(ic) = plan.attr_slots_alt.get(attr_offset).and_then(|slot| slot.get()) {
+        if ic.kind == 2
+            && ic.type_address == type_address
+            && ic.type_version == version
+            && ic.mapping_address == mapping.as_ptr() as usize
+            && ic.keys_version == dict.version()
+        {
+            if let Some((key, current)) = dict.entry(ic.position) {
+                if key.as_ptr() as usize == ic.key_address {
+                    if current == value {
+                        unsafe { instance.release_object(value.as_ptr()) };
+                        return true;
+                    }
+                    let replaced = dict.set_value_at(ic.position, value);
+                    if let Some(old) = replaced {
+                        unsafe { instance.release_object(old.as_ptr()) };
+                    }
+                    return true;
+                }
+            }
+        }
+    }
     if instance
         .type_lookup_owner(ty, "__setattr__")
         .is_some_and(|(owner, _)| !instance.hot_type(HotId::Object).is_some_and(|object| object == owner))
@@ -812,9 +853,24 @@ pub(crate) fn fast_attr_write(
         if let Some(old) = replaced {
             unsafe { instance.release_object(old.as_ptr()) };
         }
-        if let Some(slot) = plan.attr_slots.get(attr_offset) {
+        let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
+        store_attr_ic(plan, attr_offset, crate::code::AttrInline {
+            kind: 2,
+            type_address,
+            type_version: version,
+            mapping_address: mapping.as_ptr() as usize,
+            keys_version: dict.version(),
+            position,
+            key_address,
+            value_address: value.as_ptr() as usize,
+        });
+        true
+    } else {
+        instance.dict_set(mapping, name, value);
+        let position = instance.dict_position_by_name_public(mapping, name);
+        if let Some(position) = position {
             let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
-            slot.set(Some(crate::code::AttrInline {
+            store_attr_ic(plan, attr_offset, crate::code::AttrInline {
                 kind: 2,
                 type_address,
                 type_version: version,
@@ -823,28 +879,32 @@ pub(crate) fn fast_attr_write(
                 position,
                 key_address,
                 value_address: value.as_ptr() as usize,
-            }));
+            });
         }
         true
-    } else {
-        instance.dict_set(mapping, name, value);
-        let position = instance.dict_position_by_name_public(mapping, name);
-        if let Some(position) = position {
-            if let Some(slot) = plan.attr_slots.get(attr_offset) {
-                let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
-                slot.set(Some(crate::code::AttrInline {
-                    kind: 2,
-                    type_address,
-                    type_version: version,
-                    mapping_address: mapping.as_ptr() as usize,
-                    keys_version: dict.version(),
-                    position,
-                    key_address,
-                    value_address: value.as_ptr() as usize,
-                }));
-            }
+    }
+}
+
+fn store_attr_ic(
+    plan: &QuickPlan,
+    attr_offset: usize,
+    inline: crate::code::AttrInline,
+) {
+    let can = |slot: &core::cell::Cell<Option<crate::code::AttrInline>>| {
+        slot.get().is_none_or(|ic| {
+            ic.type_address == inline.type_address && ic.mapping_address == inline.mapping_address
+        })
+    };
+    if let Some(slot) = plan.attr_slots.get(attr_offset) {
+        if can(slot) {
+            slot.set(Some(inline));
+            return;
         }
-        true
+    }
+    if let Some(alt) = plan.attr_slots_alt.get(attr_offset) {
+        if can(alt) {
+            alt.set(Some(inline));
+        }
     }
 }
 

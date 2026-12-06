@@ -108,6 +108,8 @@ pub struct QuickPlan {
     pub(crate) entries: Vec<Option<QuickFused>>,
     pub(crate) blocks: Vec<Option<QuickBlock>>,
     pub(crate) attr_slots: Vec<core::cell::Cell<Option<AttrInline>>>,
+    /// **W10**：二路属性 IC（a/b 多态对象交替不再抖动）。
+    pub(crate) attr_slots_alt: Vec<core::cell::Cell<Option<AttrInline>>>,
     pub(crate) global_slots: Vec<core::cell::Cell<Option<GlobalInline>>>,
     pub(crate) has_any: bool,
     pub(crate) hits: core::cell::Cell<u64>,
