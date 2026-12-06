@@ -1,9 +1,8 @@
-# NEXT（2026-12-05 · W6 已合入，W7 本地）
+# NEXT（2026-12-06 · B 结构改造）
 
-- **HEAD**：`01aca8b6`（main，W6 已合并）
-- **W6**：已合入（PR #128）
-- **W7**：`perf/w7-general`（本地，未 push；含 W8 超指令）
-- **W7 结果**（相对 W5）：普通调用读 −29%、写 −16%、全局 −31%；混合脚本 −46%
-- **W8 增量**：属性读写超指令/borrow 加法融合，合计再 3–6%
-- **对 CPython**：普通调用约 13–15×，混合 12–13×；bench_hot 0.55×
-- **闸门**：check 20/20；slowcheck 12/12；conformance；executor 12/12
+- **HEAD**：`fa9b4c85`（main / 基线；开发在 `perf/b-struct`）
+- **存档**：`archive/pre-b-struct`（annotated tag + 同名分支）＝ B 改造前 W7/W8 基线；只读回退，不在其上开发
+- **战役**：B 方案（无 JIT）— tagged/unboxed 值栈 → 真轻量执行帧 → CALL/IC 特化
+- **门槛**：普通调用三档几何均值 **≤6×** CPython 3.14（`tools/bench_vs_cpython.py`）；混合脚本同步跟踪；hot 不回退
+- **基线对 CPython**：普通调用约 13–15×，混合 12–13×；bench_hot 0.55×
+- **闸门**：动代码须 check 全绿 ＋ slowcheck 十二项全绿
