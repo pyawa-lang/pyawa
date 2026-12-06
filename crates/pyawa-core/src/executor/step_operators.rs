@@ -3,46 +3,47 @@
 //! 从 `execute` 的分派臂**原样搬来**；由 `executor.rs` 的分派按 opcode 组调用。
 
 use super::*;
+use super::frame_access::FrameAccess;
 
-pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
+pub(super) fn step_operators<'a, F: FrameAccess>(instance: &'a Instance, frame: &F, oparg: usize, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
                 "TO_BOOL" | "UNARY_NOT" => {
-                    let value = frame.get().pop()?;
+                    let value = frame.pop()?;
                     let truth = truthiness(instance, value, opcode_number)?;
                     release(instance, value);
                     let truth = if name == "UNARY_NOT" { !truth } else { truth };
                     let raw = instance.singletons().boolean(truth);
-                    push(instance, frame.get(), raw)?;
+                    push(instance, frame, raw)?;
                 }
                 "UNARY_NEGATIVE" | "UNARY_INVERT" => {
-                    let value = frame.get().pop()?;
+                    let value = frame.pop()?;
                     let symbol = if name == "UNARY_NEGATIVE" { "-" } else { "~" };
                     let result = unary_public(instance, value, symbol, opcode_number);
                     release(instance, value);
-                    frame.get().push(result?)?;
+                    frame.push(result?)?;
                 }
                 "CONTAINS_OP" => {
                     // 实测：`x in c` 的栈是 `[x, c]`（容器在 TOS）；`oparg` 0 ＝ `in`、1 ＝ `not in`
                     // （`dis` 的 argrepr 就是这两个词）。
-                    let container = frame.get().pop()?;
-                    let item = frame.get().pop()?;
+                    let container = frame.pop()?;
+                    let item = frame.pop()?;
                     let found = contains(instance, container, item, opcode_number)?;
                     let truth = if oparg & 1 != 0 { !found } else { found };
                     release(instance, container);
                     release(instance, item);
                     let raw = instance.singletons().boolean(truth);
-                    push(instance, frame.get(), raw)?;
+                    push(instance, frame, raw)?;
                 }
                 "IS_OP" => {
-                    let right = frame.get().pop()?;
-                    let left = frame.get().pop()?;
+                    let right = frame.pop()?;
+                    let left = frame.pop()?;
                     // OM-39：`is` 就是对象身份——栈上放的是真对象，直接比指针
                     let identical = left == right;
                     release(instance, left);
                     release(instance, right);
                     let truth = if oparg == 0 { identical } else { !identical };
                     let raw = instance.singletons().boolean(truth);
-                    push(instance, frame.get(), raw)?;
+                    push(instance, frame, raw)?;
                 }
                 "COMPARE_OP" => {
                     // `BC-39`／`BC-58`：cmp 下标 ＝ `oparg >> 5`；bit 4（`& 16`）是 `bool(...)` 标志，
@@ -57,11 +58,8 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     // 协议钩子）时，rich compare 期间的用户调用走**挂起内核**（不嵌套 execute）。
                     // 其余形态（内建容器/数值/混合类型/host 对象）保持旧路径逐字节不变。
                     // **W2 热路径**：`int` 精确类型的六种比较，跳过覆写查询。
-                    let right = frame.get().peek_fast();
-                    let left = {
-                        let stack = frame.get().stack.borrow();
-                        *stack.get(stack.len().saturating_sub(2)).expect("两层比较")
-                    };
+                    let right = frame.peek_fast();
+                    let left = frame.peek_from_top(2)?;
                     {
                         if instance.type_of(left) == instance.singletons().int_type()
                             && instance.type_of(right) == instance.singletons().int_type()
@@ -75,11 +73,11 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     ">" => a > b,
                                     _ => a >= b,
                                 };
-                                frame.get().pop_fast();
-                                frame.get().pop_fast();
+                                frame.pop_fast();
+                                frame.pop_fast();
                                 release(instance, left);
                                 release(instance, right);
-                                push(instance, frame.get(), instance.singletons().boolean(truth))?;
+                                push(instance, frame, instance.singletons().boolean(truth))?;
                                 return Ok(Step::Continue);
                             }
                         }
@@ -92,8 +90,8 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                             );
                         }
                     }
-                    let right = frame.get().pop()?;
-                    let left = frame.get().pop()?;
+                    let right = frame.pop()?;
+                    let left = frame.pop()?;
                     // **富结果语义**（round 138/139）：用户类的大小/相等比较返回 dunder 的结果对象；
                     // 三态：`Value` 直接当表达式值；`Fallback`（已派发、两侧 NotImplemented）按参照兜底
                     // 且**不再重跑 compare_public**（否则 dunder 被重复调用 ✗）；`None` 才走 compare_public ✓。
@@ -107,7 +105,7 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                         Some(crate::executor::protocol::RichCompare::Value(value)) => {
                             release(instance, left);
                             release(instance, right);
-                            push(instance, frame.get(), value)?;
+                            push(instance, frame, value)?;
                         }
                         Some(crate::executor::protocol::RichCompare::Fallback) => {
                             // 参照 `do_richcompare` 的兜底：`==`/`!=` 用**身份**判定；
@@ -129,20 +127,20 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                     ))
                                 }
                             };
-                            push(instance, frame.get(), raw)?;
+                            push(instance, frame, raw)?;
                         }
                         None => {
                             let truth = compare_public(instance, left, right, operator, opcode_number);
                             release(instance, left);
                             release(instance, right);
                             let raw = instance.singletons().boolean(truth?);
-                            push(instance, frame.get(), raw)?;
+                            push(instance, frame, raw)?;
                         }
                     }
                 }
                 "BINARY_OP" => {
-                    let right = frame.get().pop_fast();
-                    let left = frame.get().pop_fast();
+                    let right = frame.pop_fast();
+                    let left = frame.pop_fast();
 
                     // BC-39：oparg 对应 `get_nb_ops()` 的顺序；BC-50：名字从表里取，不写死
                     let name = opcode::get_nb_ops()
@@ -164,7 +162,7 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                                 let result = instance.new_int(value);
                                 release(instance, left);
                                 release(instance, right);
-                                frame.get().push(result)?;
+                                frame.push(result)?;
                                 return Ok(Step::Continue);
                             }
                         }
@@ -174,7 +172,7 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                         let result = subscript_get(instance, left, right, opcode_number);
                         release(instance, left);
                         release(instance, right);
-                        frame.get().push(result?)?;
+                        frame.push(result?)?;
                     } else {
                         // **一处真相**：二元运算走公开入口（`P1-11` 的任意精度核心 ＋ 参照实测的消息），
                         // 不再在这里用 `i64` ＋ "结果必须落在单例区间"那套旧假设
@@ -255,7 +253,7 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                         };
                         release(instance, left);
                         release(instance, right);
-                        frame.get().push(result?)?;
+                        frame.push(result?)?;
                     }
                 }
         _ => unreachable!("step_operators 只接收本族的 opcode"),
@@ -295,28 +293,28 @@ fn compare_pilot_suspendable(
 /// - 操作数**留在值栈上**（peek）直到阶梯结束 ⇒ 子帧返回后重放看到同样的栈；
 /// - 每个用户调用**恰好执行一次**（重放只消费 `memo`）；
 /// - 子帧抛异常 ⇒ 驱动先弹操作数、清续点，再按异常表派发（与旧路径栈形状一致）。
-fn compare_op_suspended<'a>(
+fn compare_op_suspended<'a, F: FrameAccess>(
     instance: &'a Instance,
-    frame: &Owned<'a, Frame>,
+    frame: &F,
     operator: &str,
     opcode_number: u8,
 ) -> Result<Step<'a>, ExecError> {
-    let ip = frame.get().instruction_pointer();
-    if !frame.get().suspension_matches(opcode_number, ip) {
-        frame.get().begin_suspension(opcode_number, ip, 2);
+    let ip = frame.instruction_pointer();
+    if !frame.suspension_matches(opcode_number, ip) {
+        frame.begin_suspension(opcode_number, ip, 2);
     }
     // 每次重放都从**调用序列 #0**重跑 ladder ⇒ 从 memo 头开始消费。
-    frame.get().rewind_suspension_cursor();
-    let right = frame.get().peek()?;
-    let left = frame.get().peek_from_top(2)?;
-    frame.get().arm_suspension(true);
+    frame.rewind_suspension_cursor();
+    let right = frame.peek()?;
+    let left = frame.peek_from_top(2)?;
+    frame.arm_suspension(true);
     let rich = (|| -> Result<Option<crate::executor::protocol::RichCompare>, ExecError> {
         match equality_compare_result(instance, left, right, operator, opcode_number)? {
             Some(value) => Ok(Some(value)),
             None => order_compare_result(instance, left, right, operator, opcode_number),
         }
     })();
-    frame.get().arm_suspension(false);
+    frame.arm_suspension(false);
     match rich {
         Err(ExecError::SuspendScriptCall { frame: child_frame }) => {
             // 父帧续点保留（`memo` 已完成的结果、`cursor`）；操作数仍在值栈上。
@@ -324,22 +322,22 @@ fn compare_op_suspended<'a>(
         }
         Err(error) => {
             // 阶梯在**没有挂起**的情况下失败：按旧路径先弹操作数、清续点，再上抛。
-            frame.get().finish_suspension(instance);
-            let right = frame.get().pop()?;
+            frame.finish_suspension(instance);
+            let right = frame.pop()?;
             release(instance, right);
-            let left = frame.get().pop()?;
+            let left = frame.pop()?;
             release(instance, left);
             Err(error)
         }
         Ok(rich) => {
-            frame.get().finish_suspension(instance);
-            let right = frame.get().pop()?;
-            let left = frame.get().pop()?;
+            frame.finish_suspension(instance);
+            let right = frame.pop()?;
+            let left = frame.pop()?;
             match rich {
                 Some(crate::executor::protocol::RichCompare::Value(value)) => {
                     release(instance, left);
                     release(instance, right);
-                    push(instance, frame.get(), value)?;
+                    push(instance, frame, value)?;
                 }
                 Some(crate::executor::protocol::RichCompare::Fallback) => {
                     let left_name = instance.type_name(unsafe { left.as_ref() }.ty()).to_owned();
@@ -359,14 +357,14 @@ fn compare_op_suspended<'a>(
                             ))
                         }
                     };
-                    push(instance, frame.get(), raw)?;
+                    push(instance, frame, raw)?;
                 }
                 None => {
                     let truth = compare_public(instance, left, right, operator, opcode_number);
                     release(instance, left);
                     release(instance, right);
                     let raw = instance.singletons().boolean(truth?);
-                    push(instance, frame.get(), raw)?;
+                    push(instance, frame, raw)?;
                 }
             }
             Ok(Step::Continue)

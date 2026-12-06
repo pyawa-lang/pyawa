@@ -2882,7 +2882,7 @@ fn run_frame<'a>(
             OpGroup::Checks => return step_checks::step_checks(instance, frame, oparg, opcode_number, name),
             OpGroup::Names => return step_names::step_names(instance, frame, code, oparg, opcode_number, name),
             OpGroup::Locals => return step_locals::step_locals(instance, frame, code, oparg, opcode_number, name, slot_trace),
-            OpGroup::Operators => return step_operators::step_operators(instance, frame, oparg, opcode_number, name),
+            OpGroup::Operators => return step_operators::step_operators(instance, frame.get(), oparg, opcode_number, name),
             OpGroup::Jumps => return step_jumps::step_jumps(instance, frame, &mut slot.decoder, &instruction, opcode_number, name),
             OpGroup::Containers => return step_containers::step_containers(instance, frame, code, oparg, opcode_number, name),
             OpGroup::Iterators => return step_iterators::step_iterators(instance, frame, &mut slot.decoder, &instruction, opcode_number, name),
@@ -3923,6 +3923,7 @@ pub mod step_jumps;
 pub mod step_containers;
 pub mod step_iterators;
 pub mod step_calls;
+pub mod frame_access;
 pub mod step_match;
 pub mod step_format;
 pub mod step_exceptions;
