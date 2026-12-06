@@ -538,16 +538,115 @@ pub(crate) fn call_from_bytecode<F: crate::executor::frame_access::FrameAccess>(
     result
 }
 
+/// **W10**：`return obj.attr` / `return GLOBAL` / `obj.attr = value` 的调用点内联。
+///
+/// 返回 `Some` 表示已同步完成（并已释放实参）；`None` 表示未命中，实参原样留给调用方。
+fn try_simple_leaf_call(
+    instance: &Instance,
+    callable: NonNull<Header>,
+    ty: NonNull<TypeObject>,
+    bound_self: Option<NonNull<Header>>,
+    args: &mut Vec<NonNull<Header>>,
+) -> Option<Result<NonNull<Header>, ExecError>> {
+    if bound_self.is_some() || ty != instance.hot_type(HotId::Function).expect("function 已登记") {
+        return None;
+    }
+    // SAFETY: 类型刚确认，callable 存活。
+    let function_object = unsafe { &*callable.as_ptr().cast::<FunctionObject>() };
+    let code_header = function_object.code();
+    // SAFETY: 函数持有 code 引用。
+    let code = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
+    if code.has_varargs()
+        || code.has_varkeywords()
+        || code.kwonlyargcount() != 0
+        || args.len() != code.argcount()
+        || !function_object.closure_slice().is_empty()
+        || code.flags() & (0x20 | 0x80 | 0x200) != 0
+    {
+        return None;
+    }
+    let caller_ok = instance.current_frame().is_none_or(|caller_header| {
+        // SAFETY: current_frame 是正在执行的调用者帧。
+        let caller = unsafe { &*caller_header.as_ptr().cast::<Frame>() };
+        !caller.trace_active() && !caller.suspension_armed() && !caller.has_call_completion()
+    });
+    if !caller_ok {
+        return None;
+    }
+    let kind = code.simple_leaf()?;
+    crate::executor::quickening::ensure(instance, code);
+    let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan })?;
+    let value = match kind {
+        crate::code::SimpleLeaf::AttrGet { local, name_index, attr_offset } => {
+            let object = *args.get(local)?;
+            let name = code.name_at(name_index)?;
+            let value = crate::executor::quickening::fast_attr_read(
+                instance, code, plan, object, name, attr_offset,
+            )?;
+            // SAFETY: IC/dict 里的值存活；调用结果要自己一份。
+            unsafe { instance.incref_object(value.as_ptr()) };
+            value
+        }
+        crate::code::SimpleLeaf::GlobalGet { name_index } => {
+            let globals = function_object.globals()?;
+            let value = crate::executor::quickening::fast_global_read(
+                instance, code, globals, plan, name_index,
+            )?;
+            // SAFETY: 映射里的值存活；调用结果要自己一份。
+            unsafe { instance.incref_object(value.as_ptr()) };
+            value
+        }
+        crate::code::SimpleLeaf::AttrSet { object_local, value, name_index, attr_offset, .. } => {
+            let object = *args.get(object_local)?;
+            let value_raw = match value {
+                crate::code::SimpleValue::Local(slot) => *args.get(slot)?,
+                crate::code::SimpleValue::Const(index) => code.constant(index)?,
+                crate::code::SimpleValue::Small(number) => instance.singletons().small_int(number)?,
+            };
+            let name = code.name_at(name_index)?;
+            // SAFETY: 值由参数/常量/单例持有；写路径接手一份新引用。
+            unsafe { instance.incref_object(value_raw.as_ptr()) };
+            if !crate::executor::quickening::fast_attr_write(
+                instance, code, plan, object, name, value_raw, attr_offset,
+            ) {
+                // SAFETY: 这份尚未交给实例字典。
+                unsafe { instance.release_object(value_raw.as_ptr()) };
+                return None;
+            }
+            let none = instance.singletons().none();
+            // SAFETY: 单例由实例持有；返回值要自己一份。
+            unsafe { instance.incref_object(none.as_ptr()) };
+            none
+        }
+    };
+    if let Some(caller_header) = instance.current_frame() {
+        // SAFETY: current_frame 是正在执行的调用者帧。
+        let caller = unsafe { &*caller_header.as_ptr().cast::<Frame>() };
+        if caller.deferred_target() == Some(callable) {
+            caller.set_deferred_target(None);
+        }
+    }
+    for argument in args.drain(..) {
+        // SAFETY: 实参由本次调用交出。
+        unsafe { instance.release_object(argument.as_ptr()) };
+    }
+    Some(Ok(value))
+}
+
 pub(crate) fn call_callable(
     instance: &Instance,
     callable: NonNull<Header>,
     bound_self: Option<NonNull<Header>>,
-    args: Vec<NonNull<Header>>,
+    mut args: Vec<NonNull<Header>>,
     kwargs: Vec<(NonNull<Header>, NonNull<Header>)>,
     opcode: u8,
 ) -> Result<NonNull<Header>, ExecError> {
     // SAFETY: callable 是帧值栈上的存活对象。
     let ty = unsafe { callable.as_ref() }.ty();
+    // **W10**：简单访问器在进入通用调用协议前直接完成。
+    if let Some(result) = try_simple_leaf_call(instance, callable, ty, bound_self, &mut args) {
+        return result;
+    }
     // **W3b**：最高频内建 `len(精确容器)` 的直取快路（不碰通用协议/参数绑定）。
     if args.len() == 1
         && kwargs.is_empty()
@@ -1332,7 +1431,22 @@ pub(crate) fn call_callable(
     }
 
     let mut locals = code.take_frame_locals(code.nlocals());
-    bind_arguments(instance, code, args, kwargs, &defaults, kwdefaults, opcode, &mut locals)?;
+    // **W10 快路**：精确位置实参、无关键字/`*args`/`**kwargs`/仅关键字时，直接填槽，
+    // 跳过通用绑定器的默认值/多余参数/错误路径分支（profile 中 bind_arguments ~2.6%）。
+    if kwargs.is_empty()
+        && !code.has_varargs()
+        && !code.has_varkeywords()
+        && code.kwonlyargcount() == 0
+        && args.len() == code.argcount()
+    {
+        locals.clear();
+        locals.resize(code.nlocals(), None);
+        for (slot, value) in args.into_iter().enumerate() {
+            locals[slot] = Some(value);
+        }
+    } else {
+        bind_arguments(instance, code, args, kwargs, &defaults, kwdefaults, opcode, &mut locals)?;
+    }
 
     // **帧类型是"内部"类型** ✓（不进探测表 ✓）⇒ 这里必须用 `type_named` ✗（用 `builtin_type` 会 panic ✓）。
     let frame_type = instance.hot_type(HotId::Frame)

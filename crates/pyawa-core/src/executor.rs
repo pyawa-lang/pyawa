@@ -2780,7 +2780,6 @@ fn run_frame<'a>(
     // **W4b-1**：计划建好后不可变；无融合的 code 完全跳过 `try_execute`。
     let quick_plan = code.quick_plan_ptr();
     let quick_active = quick_plan.filter(|plan| unsafe { &**plan }.has_any);
-    let quick_blocks = quick_plan.filter(|plan| unsafe { &**plan }.has_blocks);
     // **W5-1**：计划里同时带一份按码元偏移预解码的指令表；`co_code`/`dis` 不变。
     // SAFETY: 计划装好后不再变更（`decoded` 只读）。
     let decoded_plan = quick_plan.map(|plan| unsafe { &(*plan).decoded });

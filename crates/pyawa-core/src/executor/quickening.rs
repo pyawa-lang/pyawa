@@ -5,7 +5,7 @@
 use crate::code::{BlockBody, BlockIterator, CodeObject, QuickBlock, QuickFused, QuickPlan};
 use crate::instance::Instance;
 use crate::executor::frame_access::FrameAccess;
-use crate::{ExecError, Frame, Header, HotId};
+use crate::{ExecError, Header, HotId};
 use core::ptr::NonNull;
 
 fn const_amount(
@@ -535,7 +535,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     let has_any = entries.iter().any(Option::is_some) || blocks.iter().any(Option::is_some);
     let attr_slots = (0..words).map(|_| core::cell::Cell::new(None)).collect();
     let global_slots = (0..code.name_count()).map(|_| core::cell::Cell::new(None)).collect();
-    code.install_quick_plan(QuickPlan { decoded, entries, has_blocks: blocks.iter().any(Option::is_some), blocks, attr_slots, global_slots, has_any, hits: core::cell::Cell::new(0) });
+    code.install_quick_plan(QuickPlan { decoded, entries, blocks, attr_slots, global_slots, has_any, hits: core::cell::Cell::new(0) });
 }
 
 /// **W4b-2c**：普通 `LOAD_ATTR` 的 CodeObject 级形状缓存**命中检查**（只读，不建缓存）。
@@ -697,7 +697,7 @@ pub(crate) fn remember_name<F: FrameAccess>(
 }
 
 /// 尝试执行当前偏移的融合项；返回 `true` 表示已消费本组并推进 decoder。
-fn fast_attr_read(
+pub(crate) fn fast_attr_read(
     instance: &Instance,
     _code: &CodeObject,
     plan: &crate::code::QuickPlan,
@@ -736,10 +736,16 @@ fn fast_attr_read(
         return None;
     }
     let value = instance.dict_get(mapping, name)?;
-    if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
-        let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
-        if let Some(slot) = plan.attr_slots.get(attr_offset) {
-            slot.set(Some(crate::code::AttrInline {
+    // **W10 多态保护**：已有 IC 指向另一实例/类型时不要覆盖，否则 a/b 交替会抖动；
+    // 也不要做无用的位置查找。
+    if let Some(slot) = plan.attr_slots.get(attr_offset) {
+        let can_replace = slot.get().is_none_or(|ic| {
+            ic.type_address == type_address && ic.mapping_address == mapping.as_ptr() as usize
+        });
+        if can_replace {
+            if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
+                let key_address = dict.entry(position).map(|(key, _)| key.as_ptr() as usize).unwrap_or(0);
+                slot.set(Some(crate::code::AttrInline {
                 kind: 1,
                 type_address,
                 type_version: version,
@@ -748,13 +754,14 @@ fn fast_attr_read(
                 position,
                 key_address,
                 value_address: 0,
-            }));
+                }));
+            }
         }
     }
     Some(value)
 }
 
-fn fast_attr_write(
+pub(crate) fn fast_attr_write(
     instance: &Instance,
     _code: &CodeObject,
     plan: &crate::code::QuickPlan,
@@ -1523,6 +1530,56 @@ fn finish_quick<F: FrameAccess>(
 
 
 
+
+/// **W10**：无帧的全局读取（简单访问器专用）；返回借用，调用方决定是否 incref。
+pub(crate) fn fast_global_read(
+    instance: &Instance,
+    code: &CodeObject,
+    globals: NonNull<Header>,
+    plan: &QuickPlan,
+    index: usize,
+) -> Option<NonNull<Header>> {
+    let name = code.name_at(index)?;
+    if !instance.hot_type_is(HotId::Dict, instance.type_of(globals)) {
+        return None;
+    }
+    let globals_dict = unsafe { &*globals.as_ptr().cast::<crate::DictObject>() };
+    if let Some(ic) = plan.global_slots.get(index).and_then(|slot| slot.get()) {
+        if ic.globals_address == globals.as_ptr() as usize
+            && ic.globals_version == globals_dict.version()
+        {
+            let mapping = if ic.mapping_address == globals.as_ptr() as usize {
+                Some(globals)
+            } else {
+                instance
+                    .builtins()
+                    .filter(|builtins| builtins.as_ptr() as usize == ic.mapping_address)
+            };
+            if let Some(mapping) = mapping {
+                let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
+                if dict.version() == ic.keys_version {
+                    if let Some((key, value)) = dict.entry(ic.position) {
+                        if key.as_ptr() as usize == ic.key_address {
+                            return Some(value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(value) = instance.dict_get(globals, name) {
+        cache_global(instance, plan, index, globals, globals_dict, globals, name);
+        return Some(value);
+    }
+    let builtins = instance.builtins()?;
+    if !instance.hot_type_is(HotId::Dict, instance.type_of(builtins)) {
+        return None;
+    }
+    instance.dict_get(builtins, name).map(|value| {
+        cache_global(instance, plan, index, globals, globals_dict, builtins, name);
+        value
+    })
+}
 
 fn global_value<F: FrameAccess>(
     instance: &Instance,

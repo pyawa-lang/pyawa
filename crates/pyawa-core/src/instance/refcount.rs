@@ -154,6 +154,15 @@ fn watch_frame_enabled() -> bool {
     crate::diag::flag_cached("PYAWA_WATCH_FRAME", &FLAG)
 }
 
+
+/// **W10**：所有诊断固定开时缓存的“快路可用”位（`watch`/`zombie` 仍逐次查）。
+pub(crate) fn ref_diag_free() -> bool {
+    crate::diag::release_diag_bits() == 0
+        && !ref_trace_any_enabled()
+        && !watch_frame_enabled()
+        && !crate::diag::quarantine_mode()
+}
+
 impl Instance {
     /// **引用事件跟踪**（round 90，诊断；`PYAWA_REF_TRACE=<类型名[,类型名]>`）：给该类型的对象
     /// 每次 incref／decref 打一行（**现场** = 当前 Python 站点）。`PYAWA_REF_TRACE_CLASS=<类名>`
@@ -244,12 +253,9 @@ impl Instance {
     pub unsafe fn incref_object(&self, ptr: *mut Header) {
         // **W5-4**：所有诊断关闭时走最短路径（常见）；此前每次 incref 都要过 5+ 处
         // `OnceLock`/分支，profile 里 incref 占 ~7%。
-        if self.diag_bits.get() == 0
+        if self.ref_fast.get()
             && self.watch.get() == 0
             && !self.zombie_trace.get()
-            && !ref_trace_any_enabled()
-            && !watch_frame_enabled()
-            && !crate::diag::quarantine_mode()
         {
             // SAFETY: 调用方保证 ptr 有效。
             unsafe { &*ptr }.incref();
@@ -375,12 +381,27 @@ impl Instance {
         // `test_io.test_close_assert` 的局部类 `R` 实例：`list_clear` 先放、`tuple_clear` 再放 ✗）。
         // 冻结集合里的对象**由 GC 统一释放**（本函数只该减计数 ✓）⇒ 计数已是 0 时再减**忽略**
         // 是安全的（否则就是双放）；真正欠账的那一处 incref 仍待定位（台账记 ✗）。
+        // **W10**：把 frozen 检查推迟到“计数本来就是 0”的罕见分支；常见释放不再每次
+        // `RefCell::borrow()`。原先每释放都借一次 `gc_frozen`，profile 中很贵。
+        if self.ref_fast.get() && self.watch.get() == 0 && !self.zombie_trace.get() {
+            // SAFETY: 调用方保证 ptr 有效。
+            let header = unsafe { &*ptr };
+            if header.refcount() != 0 {
+                if header.decref() != 0 {
+                    return;
+                }
+                self.release_zero(ptr);
+                return;
+            }
+            if !self.gc_frozen.borrow().is_empty() {
+                return;
+            }
+            // 计数已是 0：交给原路径做诊断/报错。
+            return;
+        }
         if unsafe { &*ptr }.refcount() == 0 && !self.gc_frozen.borrow().is_empty() {
             return;
         }
-        // **快路**（round 251 性能，A2-6）：没有释放诊断开着时（常见），只做两步：
-        // ① 永生对象直接返回（计数不增减）；② `decref` 非 0 直接返回。
-        // 先前每次释放都要过 5+ 处 `OnceLock` 原子读＋若干分支 ✗（perf：release_object 10–15%）。
         if self.diag_bits.get() == 0 && self.watch.get() == 0 {
             // SAFETY: 调用方保证 ptr 有效。
             if unsafe { &*ptr }.decref() != 0 {

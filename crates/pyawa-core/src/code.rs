@@ -107,7 +107,6 @@ pub struct QuickPlan {
     pub(crate) decoded: Vec<Option<crate::decode::Instruction>>,
     pub(crate) entries: Vec<Option<QuickFused>>,
     pub(crate) blocks: Vec<Option<QuickBlock>>,
-    pub(crate) has_blocks: bool,
     pub(crate) attr_slots: Vec<core::cell::Cell<Option<AttrInline>>>,
     pub(crate) global_slots: Vec<core::cell::Cell<Option<GlobalInline>>>,
     pub(crate) has_any: bool,
@@ -122,6 +121,31 @@ pub struct FrameBuffers {
     locals: Vec<Vec<Option<NonNull<Header>>>>,
     stack: Vec<Vec<NonNull<Header>>>,
     cells: Vec<Vec<Option<NonNull<Header>>>>,
+    /// **W10**：简单访问器函数的预分类（一次）。
+    simple_leaf: core::cell::OnceCell<Option<SimpleLeaf>>,
+}
+
+/// **W10**：可由调用点直接执行、无需建帧的简单叶子函数。
+#[derive(Clone, Copy)]
+pub(crate) enum SimpleLeaf {
+    /// `return obj.attr`（一个参数）。
+    AttrGet { local: usize, name_index: usize, attr_offset: usize },
+    /// `return GLOBAL`（零参数）。
+    GlobalGet { name_index: usize },
+    /// `obj.attr = <常量/参数>`（一个或两个参数）。
+    AttrSet {
+        object_local: usize,
+        value: SimpleValue,
+        name_index: usize,
+        attr_offset: usize,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum SimpleValue {
+    Local(usize),
+    Const(usize),
+    Small(i64),
 }
 
 /// **W5-8**：code object 的不可变 localsplus 布局（帧共享）。
@@ -190,6 +214,11 @@ py_object! {
 }
 
 impl CodeObject {
+    /// **W10**：简单访问器分类（一次扫描）。
+    pub(crate) fn simple_leaf(&self) -> Option<SimpleLeaf> {
+        *self.frame_buffers.borrow().simple_leaf.get_or_init(|| classify_simple_leaf(self))
+    }
+
     /// 注册这个类型时的槽位表：常量表会持有对象引用，因此要 `traverse`／`clear`
     /// （`OM-12`：code object 经常量表可能与别的对象成环）；
     /// 属性走 `OM-11` 的 `getattr` 槽（`BC-4` 的 `co_*` 是**计算型**属性，不是字典常量）。
@@ -986,4 +1015,99 @@ pub enum SlotKind {
     Cell,
     /// 自由变量槽（建帧时由函数的闭包装入）。
     Free,
+}
+
+
+fn classify_simple_leaf(code: &CodeObject) -> Option<SimpleLeaf> {
+    let get = |name: &str| crate::opcode::opcode(name).map(|op| op as u8).unwrap_or(255);
+    let resume = get("RESUME");
+    let load_fast = get("LOAD_FAST");
+    let load_borrow = get("LOAD_FAST_BORROW");
+    let load_check = get("LOAD_FAST_CHECK");
+    let load_const = get("LOAD_CONST");
+    let load_small = get("LOAD_SMALL_INT");
+    let load_global = get("LOAD_GLOBAL");
+    let load_attr = get("LOAD_ATTR");
+    let store_attr = get("STORE_ATTR");
+    let ret = get("RETURN_VALUE");
+    let mut decoder = crate::decode::Decoder::new(code.code());
+    let mut ops: Vec<(u8, usize, usize)> = Vec::with_capacity(6);
+    while let Ok(Some(instruction)) = decoder.next_instruction() {
+        ops.push((instruction.opcode, instruction.oparg as usize, instruction.offset));
+        if ops.len() > 8 {
+            return None;
+        }
+    }
+    let first = ops.first()?;
+    if first.0 != resume {
+        return None;
+    }
+    // return obj.attr
+    if ops.len() == 4
+        && matches!(ops[1].0, op if op == load_fast || op == load_borrow || op == load_check)
+        && ops[2].0 == load_attr
+        && ops[2].1 & 1 == 0
+        && ops[3].0 == ret
+    {
+        return Some(SimpleLeaf::AttrGet {
+            local: ops[1].1,
+            name_index: ops[2].1 >> 1,
+            attr_offset: ops[2].2,
+        });
+    }
+    // return GLOBAL
+    if ops.len() == 3 && ops[1].0 == load_global && ops[1].1 & 1 == 0 && ops[2].0 == ret {
+        return Some(SimpleLeaf::GlobalGet {
+            name_index: ops[1].1 >> 1,
+        });
+    }
+    // obj.attr = value; return None（编译器把 value 先压栈，再压 object）
+    if ops.len() >= 6 && ops.len() <= 7 {
+        let is_fast = |op: u8| op == load_fast || op == load_borrow || op == load_check;
+        let value_at = |op: u8, arg: usize| -> Option<(SimpleValue, bool)> {
+            if op == load_small {
+                Some((SimpleValue::Small(arg as i64), false))
+            } else if op == load_const {
+                Some((SimpleValue::Const(arg), false))
+            } else if is_fast(op) {
+                Some((SimpleValue::Local(arg), true))
+            } else {
+                None
+            }
+        };
+        let mut index = 1usize;
+        // 先试 value → object（实测 set_x 的形态）。
+        let (value, object_local) = if let Some((value, _arg)) =
+            value_at(ops[index].0, ops[index].1)
+        {
+            if is_fast(ops[index + 1].0) {
+                (value, ops[index + 1].1)
+            } else {
+                return None;
+            }
+        } else {
+            return None;
+        };
+        index += 2;
+        if ops[index].0 != store_attr {
+            return None;
+        }
+        let name_index = ops[index].1;
+        let attr_offset = ops[index].2;
+        index += 1;
+        if ops[index].0 != load_const {
+            return None;
+        }
+        index += 1;
+        if ops[index].0 != ret || index + 1 != ops.len() {
+            return None;
+        }
+        return Some(SimpleLeaf::AttrSet {
+            object_local,
+            value,
+            name_index,
+            attr_offset,
+        });
+    }
+    None
 }
