@@ -11,7 +11,6 @@ use crate::builtin_objects::AttributeObject;
 use crate::code::CodeObject;
 use crate::builtin_objects::DictObject;
 use crate::executor::ExecError;
-use crate::frame::Frame;
 use crate::header::Header;
 use crate::instance::Instance;
 use crate::builtin_objects::ListObject;

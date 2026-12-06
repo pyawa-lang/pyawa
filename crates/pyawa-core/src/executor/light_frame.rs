@@ -7,7 +7,7 @@
 use crate::executor::frame_access::FrameAccess;
 use crate::frame::{AttrCacheEntry, FrameError, ValueStack};
 use crate::instance::Instance;
-use crate::{Frame, Header};
+use crate::Header;
 use core::cell::{Cell, RefCell};
 use core::ptr::NonNull;
 
