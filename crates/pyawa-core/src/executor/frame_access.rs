@@ -36,6 +36,9 @@ pub(crate) trait FrameAccess {
     fn rewind_suspension_cursor(&self);
     fn arm_suspension(&self, armed: bool);
     fn finish_suspension(&self, instance: &crate::instance::Instance);
+    fn set_capture_stop_iteration(&self, capture: bool);
+    fn set_yield_from_return_target(&self, target: usize);
+    fn take_suspension_exception(&self) -> Option<NonNull<Header>>;
 }
 
 impl FrameAccess for Frame {
@@ -85,4 +88,7 @@ impl FrameAccess for Frame {
     fn finish_suspension(&self, instance: &crate::instance::Instance) {
         Frame::finish_suspension(self, instance)
     }
+    fn set_capture_stop_iteration(&self, capture: bool) { Frame::set_capture_stop_iteration(self, capture) }
+    fn set_yield_from_return_target(&self, target: usize) { Frame::set_yield_from_return_target(self, target) }
+    fn take_suspension_exception(&self) -> Option<NonNull<Header>> { Frame::take_suspension_exception(self) }
 }

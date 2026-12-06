@@ -139,4 +139,7 @@ impl FrameAccess for LightFrame {
     fn rewind_suspension_cursor(&self) {}
     fn arm_suspension(&self, _armed: bool) {}
     fn finish_suspension(&self, _instance: &Instance) {}
+    fn set_capture_stop_iteration(&self, _capture: bool) { unimplemented!() }
+    fn set_yield_from_return_target(&self, _target: usize) { unimplemented!() }
+    fn take_suspension_exception(&self) -> Option<NonNull<Header>> { unimplemented!() }
 }

@@ -2886,7 +2886,7 @@ fn run_frame<'a>(
             OpGroup::Operators => return step_operators::step_operators(instance, frame.get(), oparg, opcode_number, name),
             OpGroup::Jumps => return step_jumps::step_jumps(instance, frame.get(), &mut slot.decoder, &instruction, opcode_number, name),
             OpGroup::Containers => return step_containers::step_containers(instance, frame.get(), code, oparg, opcode_number, name),
-            OpGroup::Iterators => return step_iterators::step_iterators(instance, frame, &mut slot.decoder, &instruction, opcode_number, name),
+            OpGroup::Iterators => return step_iterators::step_iterators(instance, frame.get(), &mut slot.decoder, &instruction, opcode_number, name),
             OpGroup::Match => return step_match::step_match(instance, frame, oparg, opcode_number, name),
             OpGroup::Format => return step_format::step_format(instance, frame, oparg, opcode_number, name),
             OpGroup::Exceptions => return step_exceptions::step_exceptions(instance, frame, oparg, opcode_number, name),
