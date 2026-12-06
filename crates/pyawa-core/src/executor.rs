@@ -2377,7 +2377,7 @@ fn trace_line_event<'a>(
 
 /// 指令**分派组**（round 249 性能，A2-4；`BC-50`：仍**按名字**分派 —— 表用名字建）。
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OpGroup {
+pub(crate) enum OpGroup {
     Calls,
     Misc,
     Checks,
@@ -2574,7 +2574,7 @@ const DISPATCH_GROUPS: &[(OpGroup, &[&str])] = &[
 /// 表在**首次执行**时由 `DISPATCH_GROUPS` × `opcode::opcode(名字)` 建（名字是唯一真相 ⇒
 /// 仍满足 `BC-50` 的"一律按名字分派、不依赖具体编号"✓）。热路径只剩：一次 `OnceLock` 读＋
 /// 一次数组下标 ⇒ 不再 `opcode::opname()` ＋ 对 ~200 个字符串做 match ✗。
-fn instruction_term(opcode_number: u8) -> Option<(OpGroup, &'static str)> {
+pub(crate) fn instruction_term(opcode_number: u8) -> Option<(OpGroup, &'static str)> {
     static TERMS: std::sync::OnceLock<[Option<(OpGroup, &'static str)>; 256]> =
         std::sync::OnceLock::new();
     let terms = TERMS.get_or_init(|| {
@@ -3926,6 +3926,7 @@ pub mod step_iterators;
 pub mod step_calls;
 pub mod frame_access;
 pub mod light_frame;
+pub mod engine;
 pub mod step_match;
 pub mod step_format;
 pub mod step_exceptions;

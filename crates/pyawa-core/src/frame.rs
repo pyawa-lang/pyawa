@@ -248,7 +248,7 @@ impl ValueStack {
     fn from_vec(items: Vec<NonNull<Header>>) -> Self {
         Self { items }
     }
-    fn into_vec(self) -> Vec<NonNull<Header>> {
+    pub(crate) fn into_vec(self) -> Vec<NonNull<Header>> {
         self.items
     }
     pub(crate) fn snapshot(&self) -> Vec<NonNull<Header>> {
@@ -1165,6 +1165,11 @@ impl Frame {
     }
 
     /// **S2（按帧）**：本帧下一次字节码 CALL 的延迟目标（借用）。
+    /// **W10**：调用方是否还有未消费的完成模式（只读判断）。
+    pub(crate) fn has_call_completion(&self) -> bool {
+        self.call_completion.borrow().is_some()
+    }
+
     pub(crate) fn deferred_target(&self) -> Option<NonNull<Header>> {
         self.deferred_target.get()
     }

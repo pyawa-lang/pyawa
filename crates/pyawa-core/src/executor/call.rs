@@ -1170,6 +1170,59 @@ pub(crate) fn call_callable(
         return Ok(created);
     }
 
+    // **W10**：独立 execute_engine（LightFrame）实验入口，`PYAWA_ENGINE=1` 才尝试。
+    if bound_self.is_none()
+        && kwargs.is_empty()
+        && ty == instance.hot_type(HotId::Function).expect("function 已登记")
+    {
+        // SAFETY: 类型刚确认，callable 存活。
+        let function_object = unsafe { &*callable.as_ptr().cast::<FunctionObject>() };
+        let code_header = function_object.code();
+        // SAFETY: 函数持有 code 引用。
+        let code = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
+        let caller_ok = instance.current_frame().is_none_or(|caller_header| {
+            // SAFETY: current_frame 是正在执行的调用者帧。
+            let caller = unsafe { &*caller_header.as_ptr().cast::<Frame>() };
+            !caller.trace_active()
+                && !caller.suspension_armed()
+                && !caller.has_call_completion()
+        });
+        if crate::executor::engine::enabled()
+            && caller_ok
+            && code.flags() & (0x20 | 0x80 | 0x200) == 0
+            && code.kwonlyargcount() == 0
+            && !code.has_varargs()
+            && !code.has_varkeywords()
+            && code.argcount() == args.len()
+            && function_object.closure_slice().is_empty()
+        {
+            if let Some(globals) = function_object.globals() {
+                match crate::executor::engine::try_engine_call(instance, code, globals, &args) {
+                    Some(Ok(result)) => {
+                        if let Some(caller_header) = instance.current_frame() {
+                            // SAFETY: current_frame 是正在执行的调用者帧。
+                            let caller = unsafe { &*caller_header.as_ptr().cast::<Frame>() };
+                            if caller.deferred_target() == Some(callable) {
+                                caller.set_deferred_target(None);
+                            }
+                        }
+                        for argument in args {
+                            release(instance, argument);
+                        }
+                        return Ok(result);
+                    }
+                    Some(Err(error)) => {
+                        for argument in args {
+                            release(instance, argument);
+                        }
+                        return Err(error);
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
     // **先剥绑定方法**：剥出来的可能是函数（下面按"绑定位置参数"调），也可能是**原生**
     // （走原生分支、self 当 `bound` 递进去）。顺序很要紧——原生的
     // `BuiltinFunctionObject` 与 `FunctionObject` 布局不同，先当函数读会读到错位的内存

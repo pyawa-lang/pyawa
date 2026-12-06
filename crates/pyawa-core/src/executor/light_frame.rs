@@ -24,6 +24,20 @@ pub(crate) struct LightFrame {
 }
 
 impl LightFrame {
+    /// 释放帧持有的 locals/stack 引用（成功/失败退出时都调）。
+    pub(crate) fn clear(&self, instance: &Instance) {
+        for slot in self.locals.borrow_mut().iter_mut() {
+            if let Some(value) = slot.take() {
+                // SAFETY: 局部槽持有该引用。
+                unsafe { instance.release_object(value.as_ptr()) };
+            }
+        }
+        for value in core::mem::take(&mut *self.stack.borrow_mut()).into_vec() {
+            // SAFETY: 栈持有该引用。
+            unsafe { instance.release_object(value.as_ptr()) };
+        }
+    }
+
     pub(crate) fn new(
         code: NonNull<Header>,
         locals: Vec<Option<NonNull<Header>>>,
