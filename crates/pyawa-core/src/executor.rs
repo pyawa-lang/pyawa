@@ -27,6 +27,7 @@ pub(crate) use crate::code::CodeObject;
 pub(crate) use crate::bigint::IntValue;
 pub(crate) use crate::decode::{parse_exception_table, DecodeError, Decoder, Instruction};
 pub(crate) use crate::frame::{Frame, FrameError};
+pub(crate) use crate::executor::frame_access::FrameAccess;
 pub use crate::executor::subscript::*;
 pub use crate::executor::call::*;
 pub use crate::executor::arithmetic::*;
@@ -2272,9 +2273,9 @@ impl Drop for CurrentGlobalsGuard<'_> {
 
 /// 读 **cell 槽第 `slot` 格**那个 cell 的值（**新引用**交给调用方）——`LOAD_DEREF` 与本轮新增的
 /// `LOAD_FROM_DICT_OR_DEREF` 的兜底路**共用这一处真相**（第 267 轮的诊断在此保留 ✓）。
-fn load_deref_value(
+fn load_deref_value<F: FrameAccess>(
     instance: &Instance,
-    frame: &Frame,
+    frame: &F,
     code: &CodeObject,
     slot: usize,
 ) -> Result<NonNull<Header>, ExecError> {
@@ -2881,7 +2882,7 @@ fn run_frame<'a>(
             OpGroup::Misc => return step_misc::step_misc(instance, frame, oparg, name),
             OpGroup::Checks => return step_checks::step_checks(instance, frame, oparg, opcode_number, name),
             OpGroup::Names => return step_names::step_names(instance, frame, code, oparg, opcode_number, name),
-            OpGroup::Locals => return step_locals::step_locals(instance, frame, code, oparg, opcode_number, name, slot_trace),
+            OpGroup::Locals => return step_locals::step_locals(instance, frame.get(), code, oparg, opcode_number, name, slot_trace),
             OpGroup::Operators => return step_operators::step_operators(instance, frame.get(), oparg, opcode_number, name),
             OpGroup::Jumps => return step_jumps::step_jumps(instance, frame, &mut slot.decoder, &instruction, opcode_number, name),
             OpGroup::Containers => return step_containers::step_containers(instance, frame, code, oparg, opcode_number, name),

@@ -6,6 +6,7 @@
 use crate::{Frame, FrameError, Header};
 use core::ptr::NonNull;
 
+#[allow(dead_code)]
 pub(crate) trait FrameAccess {
     fn pop(&self) -> Result<NonNull<Header>, FrameError>;
     fn pop_fast(&self) -> NonNull<Header>;
@@ -13,6 +14,17 @@ pub(crate) trait FrameAccess {
     fn peek_fast(&self) -> NonNull<Header>;
     fn peek_from_top(&self, index: usize) -> Result<NonNull<Header>, FrameError>;
     fn push(&self, value: NonNull<Header>) -> Result<(), FrameError>;
+    fn local(&self, slot: usize) -> Result<Option<NonNull<Header>>, FrameError>;
+    fn local_plain(&self, slot: usize) -> Option<NonNull<Header>>;
+    fn set_local(&self, slot: usize, value: Option<NonNull<Header>>) -> Result<Option<NonNull<Header>>, FrameError>;
+    fn has_cells(&self) -> bool;
+    fn cell(&self, slot: usize) -> Result<Option<NonNull<Header>>, FrameError>;
+    fn set_cell(&self, slot: usize, value: Option<NonNull<Header>>) -> Result<Option<NonNull<Header>>, FrameError>;
+    fn namespace(&self) -> Option<NonNull<Header>>;
+    fn effective_globals(&self) -> Option<NonNull<Header>>;
+    fn attr_cache_entry(&self, offset: usize) -> crate::frame::AttrCacheEntry;
+    fn set_attr_cache_entry(&self, offset: usize, entry: crate::frame::AttrCacheEntry);
+    fn stack_get(&self, index: usize) -> Option<NonNull<Header>>;
     fn instruction_pointer(&self) -> usize;
     fn suspension_matches(&self, opcode: u8, ip: usize) -> bool;
     fn begin_suspension(&self, opcode: u8, ip: usize, depth: u8);
@@ -30,6 +42,27 @@ impl FrameAccess for Frame {
         Frame::peek_from_top(self, index)
     }
     fn push(&self, value: NonNull<Header>) -> Result<(), FrameError> { Frame::push(self, value) }
+    fn local(&self, slot: usize) -> Result<Option<NonNull<Header>>, FrameError> { Frame::local(self, slot) }
+    fn local_plain(&self, slot: usize) -> Option<NonNull<Header>> { Frame::local_plain(self, slot) }
+    fn set_local(&self, slot: usize, value: Option<NonNull<Header>>) -> Result<Option<NonNull<Header>>, FrameError> {
+        Frame::set_local(self, slot, value)
+    }
+    fn has_cells(&self) -> bool { Frame::has_cells(self) }
+    fn cell(&self, slot: usize) -> Result<Option<NonNull<Header>>, FrameError> { Frame::cell(self, slot) }
+    fn set_cell(&self, slot: usize, value: Option<NonNull<Header>>) -> Result<Option<NonNull<Header>>, FrameError> {
+        Frame::set_cell(self, slot, value)
+    }
+    fn namespace(&self) -> Option<NonNull<Header>> { Frame::namespace(self) }
+    fn effective_globals(&self) -> Option<NonNull<Header>> { Frame::effective_globals(self) }
+    fn attr_cache_entry(&self, offset: usize) -> crate::frame::AttrCacheEntry {
+        Frame::attr_cache_entry(self, offset)
+    }
+    fn set_attr_cache_entry(&self, offset: usize, entry: crate::frame::AttrCacheEntry) {
+        Frame::set_attr_cache_entry(self, offset, entry)
+    }
+    fn stack_get(&self, index: usize) -> Option<NonNull<Header>> {
+        self.stack.borrow().get(index).copied()
+    }
     fn instruction_pointer(&self) -> usize { Frame::instruction_pointer(self) }
     fn suspension_matches(&self, opcode: u8, ip: usize) -> bool {
         Frame::suspension_matches(self, opcode, ip)
