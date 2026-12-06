@@ -2836,7 +2836,10 @@ fn run_frame<'a>(
         if let Some(plan) = quick_active {
             // SAFETY: 计划装好后不再变更（条目只读，hit 为 Cell）。
             let plan = unsafe { &*plan };
-            if quick_blocks.is_some()
+            if plan
+                .blocks
+                .get(instruction.offset)
+                .is_some_and(|block| block.is_some())
                 && crate::executor::quickening::try_block(
                     instance,
                     frame.get(),
@@ -2848,14 +2851,19 @@ fn run_frame<'a>(
             {
                 continue;
             }
-            if crate::executor::quickening::try_execute(
-                instance,
-                frame.get(),
-                code,
-                plan,
-                instruction.offset,
-                &mut slot.decoder,
-            )? {
+            if plan
+                .entries
+                .get(instruction.offset)
+                .is_some_and(|entry| entry.is_some())
+                && crate::executor::quickening::try_execute(
+                    instance,
+                    frame.get(),
+                    code,
+                    plan,
+                    instruction.offset,
+                    &mut slot.decoder,
+                )?
+            {
                 continue;
             }
         }
