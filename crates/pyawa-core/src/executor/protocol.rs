@@ -27,7 +27,6 @@ use crate::executor::concat_public;
 use crate::executor::contains;
 use crate::executor::is_type_object;
 use crate::executor::opcode_of;
-use crate::executor::push;
 use crate::executor::raise_builtin;
 use crate::executor::release;
 use crate::executor::sequence_items;
@@ -44,8 +43,11 @@ use crate::executor::values_equal_public;
 /// `x = 9223372036854775807`（字面量）都会报 `IntOutOfRange`——那是 `P1-11` 之前的
 /// i64／单例假设残留，2026-10-02 由新加的 `big_int_add` 对拍语料**抓出来**的。
 pub(crate) fn push_int(instance: &Instance, frame: &Frame, value: i64) -> Result<(), ExecError> {
+    if let Some(tag) = crate::TaggedValue::try_small_int(value) {
+        return frame.push_tagged(tag).map_err(Into::into);
+    }
     let raw = instance.new_int(value);
-    push(instance, frame, raw)
+    crate::executor::runtime::push_owned(instance, frame, raw)
 }
 
 /// 造一个切片对象：**一律经 `slice` 类型的构造槽**（`OM-11` 的 `new` 槽）——
@@ -337,6 +339,8 @@ pub fn instance_attribute_set(
         // **哈希索引写**（round 250 性能，A2-5）：接管 `value`、原位替换/末尾插入 ✓。
         instance.dict_set_owned_by_name(namespace, storage_name, value);
         let _ = opcode;
+        // 类字典变更必须作废方法 IC（kind=5 只存函数指针，不持引用）。
+        instance.bump_type_version();
         return Ok(());
     }
 
@@ -2277,7 +2281,7 @@ pub(crate) fn boundary_check(
             }
         } else {
             // 返回值在栈顶：**不**弹出
-            let value = frame.peek().map_err(|_| ExecError::Unsupported {
+            let value = frame.peek(instance).map_err(|_| ExecError::Unsupported {
                 opcode,
                 what: "边界检查要在栈顶取值，但栈是空的",
             })?;
@@ -2353,7 +2357,7 @@ pub(crate) fn assignment_check(
     }
     let expected_label = labels.item(0).expect("下标在范围内");
     // 栈顶**不**弹出：紧随的存储指令还要写它。
-    let actual = frame.peek().map_err(|_| ExecError::Unsupported {
+    let actual = frame.peek(instance).map_err(|_| ExecError::Unsupported {
         opcode,
         what: "赋值检查要在栈顶取值，但栈是空的",
     })?;

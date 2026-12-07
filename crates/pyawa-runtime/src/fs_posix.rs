@@ -120,6 +120,25 @@ fn fallback_errno(name: &str) -> i32 {
 ///
 /// 宿主路径本来就是字节串；`std::os::unix::ffi::OsStrExt` 原样搬运 ⇒ 含 `0xff` 一类字节的
 /// 文件名可真实工作。合法 UTF-8 路径的字节不变（零行为改动）。
+/// 本线程 `errno` 指针（Linux／Android＝`__errno_location`，Darwin＝`__error`）。
+#[allow(unsafe_code)]
+fn errno_ptr() -> *mut i32 {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        unsafe extern "C" {
+            fn __errno_location() -> *mut i32;
+        }
+        unsafe { __errno_location() }
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos"))]
+    {
+        unsafe extern "C" {
+            fn __error() -> *mut i32;
+        }
+        unsafe { __error() }
+    }
+}
+
 #[allow(unsafe_code)]
 fn path_of(name: *const u8, len: usize) -> Result<std::path::PathBuf, i32> {
     use std::os::unix::ffi::OsStrExt;
@@ -354,9 +373,6 @@ extern "C" fn fs_utime_ns(
     mtime_ns: i64,
     errno_out: *mut i32,
 ) -> CapStatus {
-    unsafe extern "C" {
-        fn __errno_location() -> *mut i32;
-    }
     let path = match path_of(name, len) {
         Ok(path) => path,
         Err(errno) => {
@@ -368,8 +384,8 @@ extern "C" fn fs_utime_ns(
     if utimensat_path(&path, atime_ns, mtime_ns, false) == 0 {
         return CapStatus::Ok;
     }
-    // SAFETY: libc 保证 `__errno_location()` 返回本线程有效的 errno 位置。
-    let errno = unsafe { *__errno_location() };
+    // SAFETY: `errno_ptr` 返回本线程有效位置。
+    let errno = unsafe { *errno_ptr() };
     // SAFETY: 出参由调用方提供。
     unsafe { *errno_out = errno };
     CapStatus::Machine
@@ -387,9 +403,6 @@ extern "C" fn fs_lutime(
     mtime_ns: i64,
     errno_out: *mut i32,
 ) -> CapStatus {
-    unsafe extern "C" {
-        fn __errno_location() -> *mut i32;
-    }
     let path = match path_of(name, len) {
         Ok(path) => path,
         Err(errno) => {
@@ -401,8 +414,8 @@ extern "C" fn fs_lutime(
     if utimensat_path(&path, atime_ns, mtime_ns, true) == 0 {
         return CapStatus::Ok;
     }
-    // SAFETY: libc 保证 `__errno_location()` 返回本线程有效的 errno 位置。
-    let errno = unsafe { *__errno_location() };
+    // SAFETY: `errno_ptr` 返回本线程有效位置。
+    let errno = unsafe { *errno_ptr() };
     // SAFETY: 出参由调用方提供。
     unsafe { *errno_out = errno };
     CapStatus::Machine

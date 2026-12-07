@@ -9,8 +9,8 @@ pub(super) fn step_imports<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
     match name {
                 "IMPORT_NAME" => {
                     // 栈：`[level, fromlist]`（编译器先压两项 ✓）；`level > 0` 是**相对导入**（第 278 轮 ✓）。
-                    let fromlist = frame.get().pop()?;
-                    let level = frame.get().pop()?;
+                    let fromlist = frame.get().pop(instance)?;
+                    let level = frame.get().pop(instance)?;
                     let level_value = instance.int_value(level);
                     release(instance, level);
                     // `fromlist` **留到装载之后再放** ✓（第 279 轮：`from . import 子模块` 那一步要用它 ✓）
@@ -130,7 +130,7 @@ pub(super) fn step_imports<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
                             what: "co_names 下标越界",
                         })?
                         .to_owned();
-                    let module = frame.get().pop()?;
+                    let module = frame.get().pop(instance)?;
                     let found = attribute_lookup(instance, module, &name);
                     match found {
                         Ok(Attribute::Owned(value)) => {

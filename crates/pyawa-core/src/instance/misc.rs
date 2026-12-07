@@ -285,6 +285,18 @@ impl Instance {
         self.trace_dispatching.set(value);
     }
 
+    /// 是否未设置全局追踪（B Phase2 轻量帧判定；不 incref）。
+    #[inline]
+    pub(crate) fn global_trace_is_none(&self) -> bool {
+        self.global_trace.borrow().is_none()
+    }
+
+    /// 是否未设置全局 profile（B Phase2 轻量帧判定；不 incref）。
+    #[inline]
+    pub(crate) fn global_profile_is_none(&self) -> bool {
+        self.global_profile.borrow().is_none()
+    }
+
     /// **全局追踪函数**（借用 → 新引用；`None` ⇒ 无）。
     pub fn global_trace(&self) -> Option<NonNull<Header>> {
         match *self.global_trace.borrow() {

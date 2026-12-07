@@ -8,6 +8,8 @@ use crate::HotId;
 use core::cell::RefCell;
 use core::ptr::NonNull;
 
+use crate::value_tag::TaggedValue;
+
 use crate::header::Header;
 use crate::instance::Instance;
 use crate::py_object;
@@ -47,6 +49,45 @@ pub(crate) enum QuickFused {
     LoadAttrLocal { local: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
     /// **W8-4**：`LOAD_FAST_BORROW obj; LOAD_SMALL_INT c; STORE_ATTR 名` 直接写。
     StoreAttrLocalConst { local: u32, amount: i64, attr_index: u32, attr_offset: usize, next_offset: usize },
+    /// **B**：`LOAD_FAST_BORROW obj; LOAD_ATTR method|; CALL 0`——方法体为 `return self.attr` 时直读。
+    CallMethodAttrGet {
+        local: u32,
+        method_name_index: u32,
+        method_attr_offset: usize,
+        next_offset: usize,
+        /// 下一条是 `POP_TOP` 时一并跳过，不压返回值。
+        discard: bool,
+    },
+    /// **B**：`LOAD_FAST_BORROW obj; LOAD_ATTR method|; LOAD_FAST arg; CALL 1`——方法体为 `self.attr=v` 时直写。
+    CallMethodAttrSet {
+        local: u32,
+        arg_local: u32,
+        method_name_index: u32,
+        method_attr_offset: usize,
+        next_offset: usize,
+        discard: bool,
+    },
+    /// **B**：`LOAD_GLOBAL fn|; CALL 0`——函数体为 `g=g+1; return g` 时直改全局。
+    CallGlobalAdd1 {
+        global_name_index: u32,
+        next_offset: usize,
+        discard: bool,
+    },
+}
+
+/// **B**：极简函数／方法体分类（缓存在 [`CodeObject`]，避免每次 CALL 扫字节码）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InlineBody {
+    /// 尚未分类。
+    Unknown,
+    /// 非极简体。
+    None,
+    /// `return self.names[name_index]`。
+    AttrGet { name_index: u16 },
+    /// `self.names[name_index] = arg0; return None`。
+    AttrSet { name_index: u16 },
+    /// `g = g + 1; return g`（`names[name_index]`）。
+    GlobalAdd1 { name_index: u16 },
 }
 
 #[derive(Clone, Copy)]
@@ -85,6 +126,24 @@ pub(crate) enum BlockBody {
     StoreAttr { global_index: u32, attr_index: u32, attr_offset: usize },
     /// **W6-7**：`total += loop_var`（list/tuple 迭代；单轮块融合）。
     AddLocal { local: u32 },
+    /// **B**：`for _ in range: obj.simple_get()`（返回值丢弃）——可整段原生推进。
+    CallMethodAttrGet {
+        object_local: u32,
+        method_name_index: u32,
+        method_attr_offset: usize,
+    },
+    /// **B**：`for i in range: obj.simple_set(i)`——可在退出时写最后一次。
+    CallMethodAttrSet {
+        object_local: u32,
+        /// 实参就是循环变量（`store_slot`）。
+        arg_is_loop_var: bool,
+        #[allow(dead_code)]
+        arg_local: u32,
+        method_name_index: u32,
+        method_attr_offset: usize,
+    },
+    /// **B**：`for _ in range: bump_global()`——可一次加 remaining。
+    CallGlobalAdd1 { global_name_index: u32 },
 }
 
 #[derive(Clone, Copy)]
@@ -114,7 +173,7 @@ pub struct QuickPlan {
 #[derive(Default)]
 pub struct FrameBuffers {
     locals: Vec<Vec<Option<NonNull<Header>>>>,
-    stack: Vec<Vec<NonNull<Header>>>,
+    stack: Vec<Vec<TaggedValue>>,
     cells: Vec<Vec<Option<NonNull<Header>>>>,
 }
 
@@ -179,6 +238,8 @@ py_object! {
             layout: core::cell::OnceCell<CodeLayout>,
             /// **W5-9**：空闲的帧缓冲（清空后的 Vec，复用容量）。
             frame_buffers: RefCell<FrameBuffers>,
+            /// **B**：极简体分类缓存。低 8 位 kind（0 未知／1 无／2 AttrGet／3 AttrSet／4 GlobalAdd1），高 16 位 name_index。
+            inline_body: core::cell::Cell<u32>,
         }
     }
 }
@@ -319,8 +380,8 @@ impl CodeObject {
         buffer
     }
 
-    /// **W5-9**：取值栈缓冲（清空，保证容量 ≥ `capacity`）。
-    pub(crate) fn take_frame_stack(&self, capacity: usize) -> Vec<NonNull<Header>> {
+    /// **W5-9**：取值栈缓冲（清空，保证容量 ≥ `capacity`；槽类型为 `TaggedValue`）。
+    pub(crate) fn take_frame_stack(&self, capacity: usize) -> Vec<TaggedValue> {
         let mut pool = self.frame_buffers.borrow_mut();
         let mut buffer = pool.stack.pop().unwrap_or_default();
         buffer.clear();
@@ -343,7 +404,7 @@ impl CodeObject {
     pub(crate) fn return_frame_buffers(
         &self,
         mut locals: Vec<Option<NonNull<Header>>>,
-        mut stack: Vec<NonNull<Header>>,
+        mut stack: Vec<TaggedValue>,
         mut cells: Vec<Option<NonNull<Header>>>,
     ) {
         locals.clear();
@@ -430,9 +491,32 @@ impl CodeObject {
         *self.quickening.borrow_mut() = Some(plan);
     }
 
+    /// 读取极简体分类缓存（`Unknown` 表示尚未分类）。
+    pub(crate) fn inline_body(&self) -> InlineBody {
+        let packed = self.inline_body.get();
+        let kind = (packed & 0xff) as u8;
+        let name_index = (packed >> 8) as u16;
+        match kind {
+            0 => InlineBody::Unknown,
+            1 => InlineBody::None,
+            2 => InlineBody::AttrGet { name_index },
+            3 => InlineBody::AttrSet { name_index },
+            4 => InlineBody::GlobalAdd1 { name_index },
+            _ => InlineBody::None,
+        }
+    }
 
-
-
+    /// 写入极简体分类缓存（只应在首次分类时调用）。
+    pub(crate) fn set_inline_body(&self, body: InlineBody) {
+        let packed = match body {
+            InlineBody::Unknown => 0,
+            InlineBody::None => 1,
+            InlineBody::AttrGet { name_index } => 2 | ((name_index as u32) << 8),
+            InlineBody::AttrSet { name_index } => 3 | ((name_index as u32) << 8),
+            InlineBody::GlobalAdd1 { name_index } => 4 | ((name_index as u32) << 8),
+        };
+        self.inline_body.set(packed);
+    }
 
     /// `BC-4`：常量表条数（`co_consts` 的长度）。
     pub fn const_count(&self) -> usize {

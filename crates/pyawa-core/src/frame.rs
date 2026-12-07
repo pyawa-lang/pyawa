@@ -18,6 +18,7 @@ use crate::instance::Instance;
 use crate::py_object;
 use crate::refcount::Owned;
 use crate::type_object::{Slots, TypeObject};
+use crate::value_tag::TaggedValue;
 
 /// 帧操作的失败形态。**BC-43**：越界**必须**报错，**禁止** UB 或静默扩容。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,8 +47,8 @@ pub struct ResumePoint {
     pub instruction_pointer: usize,
     /// 恢复时的异常表游标（字节偏移，`BC-54`）。
     pub exception_cursor: usize,
-    /// 值栈镜像（**持有**其中每一项的引用）。
-    pub stack: Vec<NonNull<Header>>,
+    /// 值栈镜像（指针槽持有引用；标签槽无引用）。
+    pub stack: Vec<TaggedValue>,
 }
 
 
@@ -252,8 +253,8 @@ py_object! {
         /// **`LOAD_GLOBAL`** 用的全局映射（`BC-57`）：函数帧取函数的 `__globals__`，
         /// 类体帧取定义处那一层，模块体没有单独的一层（此时就是它的命名空间）。
         globals: RefCell<Option<NonNull<Header>>>,
-        /// **BC-42**／**BC-43**：值栈，深度上界 = `co_stacksize`。
-        stack: RefCell<Vec<NonNull<Header>>>,
+        /// **BC-42**／**BC-43**：值栈，深度上界 = `co_stacksize`（B：`TaggedValue`）。
+        stack: RefCell<Vec<TaggedValue>>,
         /// **BC-45** ＋ **localsplus 统一索引**（第 82 轮）：cell 槽数组，**下标是 cell 序号**
         /// （`cellvars` 在前、`freevars` 在后），由 `slot_to_cell` 把**槽号**翻过来。
         /// 也就是说：`locals` 按槽号、`cells` 按 cell 序号 —— 两套编号的桥就是这个映射。
@@ -313,9 +314,14 @@ py_object! {
 }
 
 impl Frame {
-    /// **临时插桩**（第 171／172 轮）：看一眼值栈（底在前 ✓）。
-    pub fn stack_snapshot(&self) -> Vec<NonNull<Header>> {
-        self.stack.borrow().clone()
+    /// **临时插桩**（第 171／172 轮）：看一眼值栈（底在前 ✓）；**借用**身份指针（不 incref）。
+    pub fn stack_snapshot(&self, instance: &Instance) -> Vec<NonNull<Header>> {
+        self.stack
+            .borrow()
+            .iter()
+            .copied()
+            .filter_map(|slot| slot.identity_ptr(instance))
+            .collect()
     }
     /// **`frame.clear()` 的实现**（round 126）：释放局部槽（含形参 ✓）、值栈、cell、恢复点、
     /// 回溯挂起与 `f_back`；**保留** `code`／`globals`／`namespace`／`f_builtins` ✓。
@@ -330,8 +336,7 @@ impl Frame {
             }
         }
         for value in core::mem::take(&mut *self.stack.borrow_mut()) {
-            // SAFETY: 该引用由本帧持有。
-            unsafe { instance.release_object(value.as_ptr()) };
+            value.drop_owned(instance);
         }
         for cell in self.cells.borrow_mut().iter_mut() {
             if let Some(value) = cell.take() {
@@ -341,8 +346,7 @@ impl Frame {
         }
         if let Some(point) = self.resume.borrow_mut().take() {
             for value in point.stack {
-                // SAFETY: 同上。
-                unsafe { instance.release_object(value.as_ptr()) };
+                value.drop_owned(instance);
             }
         }
         if let Some(exception) = self.pending_raise.borrow_mut().take() {
@@ -374,13 +378,13 @@ impl Frame {
 
     /// **把值栈截到 `depth`**（第 164 轮）——异常处理块入口必须弹到 `co_exceptiontable` 记的深度 ✓
     /// （`BC-54`／`decode.rs` 的注释就写着「`depth` 是进入处理块时要弹到的栈深」✓，而派发器**漏了这一步** ✗）。
-    /// 返回被弹下来的值 ✓（**调用方负责归还引用** ✓）。
-    pub fn truncate_stack(&self, depth: usize) -> Vec<NonNull<Header>> {
+    /// 返回被弹下来的值 ✓（**调用方负责归还引用** ✓）；标签槽在此物化。
+    pub fn truncate_stack(&self, instance: &Instance, depth: usize) -> Vec<NonNull<Header>> {
         let mut stack = self.stack.borrow_mut();
         let mut removed = Vec::new();
         while stack.len() > depth {
             match stack.pop() {
-                Some(value) => removed.push(value),
+                Some(value) => removed.push(value.into_owned_ptr(instance)),
                 None => break,
             }
         }
@@ -566,7 +570,14 @@ impl Frame {
         cache[index] = entry;
     }
 
+    /// 压入对象指针槽（`value` 须已是本帧要托管的那份引用）。
     pub fn push(&self, value: NonNull<Header>) -> Result<(), FrameError> {
+        self.push_tagged(TaggedValue::from_ptr(value))
+    }
+
+    /// 压入标签槽或指针槽（B Phase1）。
+    #[inline]
+    pub fn push_tagged(&self, value: TaggedValue) -> Result<(), FrameError> {
         let mut stack = self.stack.borrow_mut();
         if stack.len() >= self.stacksize {
             return Err(FrameError::StackOverflow { capacity: self.stacksize });
@@ -599,8 +610,14 @@ impl Frame {
         Ok(())
     }
 
-    /// **BC-43**／**BC-46**：出栈并**交出**那份引用；调用方随后必须按 `OM-20` 处理它。
-    pub fn pop(&self) -> Result<NonNull<Header>, FrameError> {
+    /// **BC-43**／**BC-46**：出栈并**交出**一份对象引用（标签槽在此物化）。
+    pub fn pop(&self, instance: &Instance) -> Result<NonNull<Header>, FrameError> {
+        Ok(self.pop_tagged()?.into_owned_ptr(instance))
+    }
+
+    /// 出栈为标签字（调用方按槽类型 `drop_owned`／`into_owned_ptr`）。
+    #[inline]
+    pub fn pop_tagged(&self) -> Result<TaggedValue, FrameError> {
         if Self::stack_debug() {
             eprintln!("[pop] 弹前深={}", self.stack.borrow().len());
         }
@@ -611,20 +628,41 @@ impl Frame {
         popped.ok_or(FrameError::StackUnderflow)
     }
 
-    /// **W3c**：热路径用——有效字节码保证栈非空，省掉诊断 `OnceLock` 读。
+    /// **W3c**：热路径出栈并物化。
     #[inline]
-    pub(crate) fn pop_fast(&self) -> NonNull<Header> {
+    pub(crate) fn pop_fast(&self, instance: &Instance) -> NonNull<Header> {
+        self.pop_tagged_fast().into_owned_ptr(instance)
+    }
+
+    /// **W3c**：热路径出栈为标签字。
+    #[inline]
+    pub(crate) fn pop_tagged_fast(&self) -> TaggedValue {
         self.stack.borrow_mut().pop().expect("有效字节码的值栈不会下溢")
     }
 
-    /// **W3c**：热路径顶读（有效字节码保证非空）。
+    /// **W3c**：热路径顶读身份指针（不转移所有权、标签不 incref）。
     #[inline]
-    pub(crate) fn peek_fast(&self) -> NonNull<Header> {
+    pub(crate) fn peek_fast(&self, instance: &Instance) -> NonNull<Header> {
+        self.peek_tagged_fast()
+            .identity_ptr(instance)
+            .expect("值栈顶可映射为对象身份")
+    }
+
+    /// **W3c**：热路径顶读标签字（不转移所有权、不物化）。
+    #[inline]
+    pub(crate) fn peek_tagged_fast(&self) -> TaggedValue {
         *self.stack.borrow().last().expect("有效字节码的值栈不会空读")
     }
 
-    /// 只看栈顶（**借用**，不转移所有权）。
-    pub fn peek(&self) -> Result<NonNull<Header>, FrameError> {
+    /// 只看栈顶身份指针（**借用**，不转移所有权）。
+    pub fn peek(&self, instance: &Instance) -> Result<NonNull<Header>, FrameError> {
+        self.peek_tagged()?
+            .identity_ptr(instance)
+            .ok_or(FrameError::StackUnderflow)
+    }
+
+    /// 只看栈顶标签字（不转移所有权）。
+    pub fn peek_tagged(&self) -> Result<TaggedValue, FrameError> {
         let top = self.stack.borrow().last().copied();
         if top.is_none() && Self::stack_debug() {
             eprintln!("[stack_underflow] peek() 空栈；回溯：\n{}", std::backtrace::Backtrace::force_capture());
@@ -632,10 +670,15 @@ impl Frame {
         top.ok_or(FrameError::StackUnderflow)
     }
 
-    /// 从栈顶往下第 `index` 项（**1 起数**，`1` 就是栈顶；**借用**）。
-    ///
-    /// 与参照实现的 `PEEK(n)` 同一约定——`LIST_APPEND` 一类指令的 oparg 就是它。
-    pub fn peek_from_top(&self, index: usize) -> Result<NonNull<Header>, FrameError> {
+    /// 从栈顶往下第 `index` 项（**1 起数**）；身份指针借用。
+    pub fn peek_from_top(&self, instance: &Instance, index: usize) -> Result<NonNull<Header>, FrameError> {
+        self.peek_tagged_from_top(index)?
+            .identity_ptr(instance)
+            .ok_or(FrameError::StackUnderflow)
+    }
+
+    /// 从栈顶往下第 `index` 项的标签字（**1 起数**，不转移所有权）。
+    pub fn peek_tagged_from_top(&self, index: usize) -> Result<TaggedValue, FrameError> {
         let stack = self.stack.borrow();
         if index == 0 || index > stack.len() {
             if Self::stack_debug() {
@@ -1229,11 +1272,12 @@ impl Frame {
     /// **A-2b**：挂起时恢复点值栈的栈顶（**借用**；`_PyGen_yf` 等价判据用）。
     ///
     /// 挂起时值栈被**搬进**恢复点（`stack` 本体为空）⇒ 不能直接 `peek()`。
-    pub fn suspended_stack_top(&self) -> Option<NonNull<Header>> {
+    pub fn suspended_stack_top(&self, instance: &Instance) -> Option<NonNull<Header>> {
         self.resume
             .borrow()
             .as_ref()
             .and_then(|point| point.stack.last().copied())
+            .and_then(|slot| slot.identity_ptr(instance))
     }
 
     /// 供测试与调试：挂起时恢复点的（指令指针，异常表游标，栈深）；未挂起为 `None`。
@@ -1270,7 +1314,9 @@ unsafe fn frame_traverse(ptr: *mut Header, visit: &mut dyn FnMut(*mut Header)) {
         }
     }
     for value in frame.stack.borrow().iter() {
-        visit(value.as_ptr());
+        if let Some(ptr) = value.as_ptr() {
+            visit(ptr.as_ptr());
+        }
     }
     for slot in frame.cells.borrow().iter() {
         if let Some(value) = slot {
@@ -1279,7 +1325,9 @@ unsafe fn frame_traverse(ptr: *mut Header, visit: &mut dyn FnMut(*mut Header)) {
     }
     if let Some(point) = frame.resume.borrow().as_ref() {
         for value in &point.stack {
-            visit(value.as_ptr());
+            if let Some(ptr) = value.as_ptr() {
+                visit(ptr.as_ptr());
+            }
         }
     }
     // **A-4 P0**：挂起续点的 `memo` 是本帧持有的引用 ⇒ 必须是 GC root。
@@ -1356,11 +1404,11 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
         }
     }
     let locals_buffer = core::mem::take(&mut *frame.locals.borrow_mut());
-    let stack_buffer = core::mem::take(&mut *frame.stack.borrow_mut());
+    let mut stack_buffer = core::mem::take(&mut *frame.stack.borrow_mut());
     for value in &stack_buffer {
-        // SAFETY: 同上。
-        unsafe { instance.release_object(value.as_ptr()) };
+        value.drop_owned(instance);
     }
+    stack_buffer.clear();
     let cells_buffer = core::mem::take(&mut *frame.cells.borrow_mut());
     for slot in &cells_buffer {
         if let Some(value) = slot {
@@ -1370,8 +1418,7 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
     }
     if let Some(point) = frame.resume.borrow_mut().take() {
         for value in point.stack {
-            // SAFETY: 同上。
-            unsafe { instance.release_object(value.as_ptr()) };
+            value.drop_owned(instance);
         }
     }
     // **A-2b**：委托链状态只在挂起态有意义；清帧时归零（无引用可还，纯卫生）。

@@ -16,7 +16,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             what: "co_names 下标越界",
                         })?;
                     let method_flag = oparg & 1 != 0;
-                    let object = frame.get().pop()?;
+                    let object = frame.get().pop(instance)?;
                     // **W3a**：实例属性形状缓存（默认 __getattribute__、无 __getattr__、类型上无此名）。
                     let offset = frame.get().instruction_pointer();
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
@@ -248,15 +248,16 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             .stack
                             .borrow()
                             .iter()
+                            .filter_map(|item| item.identity_ptr(instance))
                             .map(|item| {
-                                // SAFETY: 栈上每项都由本帧持有，存活。
+                                // SAFETY: 身份指针指向存活对象。
                                 unsafe { (&*item.as_ptr()).ty().as_ref() }.name().to_owned()
                             })
                             .collect();
                         eprintln!("[store_attr_stack] depth={} items=[{}]", depth_before, items.join(","));
                     }
-                    let object = frame.get().pop_fast();
-                    let value = frame.get().pop_fast();
+                    let object = frame.get().pop_fast(instance);
+                    let value = frame.get().pop_fast(instance);
                     // **W3a**：默认 `__setattr__` 且类型上无此名 ⇒ 直写实例 dict。
                     let offset = frame.get().instruction_pointer();
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
@@ -366,8 +367,9 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             .stack
                             .borrow()
                             .iter()
+                            .filter_map(|item| item.identity_ptr(instance))
                             .map(|item| {
-                                // SAFETY: 栈上每项都由本帧持有，存活。
+                                // SAFETY: 身份指针指向存活对象。
                                 unsafe { (&*item.as_ptr()).ty().as_ref() }.name().to_owned()
                             })
                             .collect();
@@ -392,7 +394,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             opcode: opcode_number,
                             what: "co_names 下标越界",
                         })?;
-                    let object = frame.get().pop()?;
+                    let object = frame.get().pop(instance)?;
                     let outcome = instance_attribute_delete(instance, object, &name);
                     release(instance, object);
                     outcome?;

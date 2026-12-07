@@ -68,6 +68,8 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     let for_iter = crate::opcode::opcode("FOR_ITER").map(|op| op as u8);
     let load_attr = crate::opcode::opcode("LOAD_ATTR").map(|op| op as u8);
     let store_attr = crate::opcode::opcode("STORE_ATTR").map(|op| op as u8);
+    let call_op = crate::opcode::opcode("CALL").map(|op| op as u8);
+    let pop_top = crate::opcode::opcode("POP_TOP").map(|op| op as u8);
     // 形态 B：STORE_FAST; LOAD_FAST_BORROW; const; BINARY_OP add; STORE_FAST
     for index in 0..instructions.len().saturating_sub(4) {
         let (a, l, b, c, d) = (
@@ -174,6 +176,7 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
     }
     let load_global = crate::opcode::opcode("LOAD_GLOBAL").map(|op| op as u8);
     let load_borrow = crate::opcode::opcode("LOAD_FAST_BORROW").map(|op| op as u8);
+    let load_fast_check = crate::opcode::opcode("LOAD_FAST_CHECK").map(|op| op as u8);
     let build_list = crate::opcode::opcode("BUILD_LIST").map(|op| op as u8);
     let call = crate::opcode::opcode("CALL").map(|op| op as u8);
     let is_add = |oparg: u32| {
@@ -374,6 +377,76 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             {
                 built = Some((body[0].oparg, BlockBody::AddLocal { local: body[1].oparg }, BlockIterator::ListTuple));
             }
+            // **B**：`STORE; LOAD obj; LOAD_ATTR method|; CALL 0; POP_TOP`
+            if built.is_none()
+                && body.len() >= 5
+                && Some(body[0].opcode) == store_fast
+                && (Some(body[1].opcode) == load_fast
+                    || Some(body[1].opcode) == load_borrow
+                    || Some(body[1].opcode) == load_fast_check)
+                && Some(body[2].opcode) == load_attr
+                && body[2].oparg & 1 != 0
+                && Some(body[3].opcode) == call
+                && body[3].oparg == 0
+                && Some(body[4].opcode) == pop_top
+            {
+                built = Some((
+                    body[0].oparg,
+                    BlockBody::CallMethodAttrGet {
+                        object_local: body[1].oparg,
+                        method_name_index: body[2].oparg >> 1,
+                        method_attr_offset: body[2].offset,
+                    },
+                    BlockIterator::Range,
+                ));
+            }
+            // **B**：`STORE i; LOAD obj; LOAD_ATTR method|; LOAD i; CALL 1; POP_TOP`
+            if built.is_none()
+                && body.len() >= 6
+                && Some(body[0].opcode) == store_fast
+                && (Some(body[1].opcode) == load_fast
+                    || Some(body[1].opcode) == load_borrow
+                    || Some(body[1].opcode) == load_fast_check)
+                && Some(body[2].opcode) == load_attr
+                && body[2].oparg & 1 != 0
+                && (Some(body[3].opcode) == load_fast
+                    || Some(body[3].opcode) == load_borrow
+                    || Some(body[3].opcode) == load_fast_check)
+                && Some(body[4].opcode) == call
+                && body[4].oparg == 1
+                && Some(body[5].opcode) == pop_top
+            {
+                let arg_local = body[3].oparg;
+                built = Some((
+                    body[0].oparg,
+                    BlockBody::CallMethodAttrSet {
+                        object_local: body[1].oparg,
+                        arg_is_loop_var: arg_local == body[0].oparg,
+                        arg_local,
+                        method_name_index: body[2].oparg >> 1,
+                        method_attr_offset: body[2].offset,
+                    },
+                    BlockIterator::Range,
+                ));
+            }
+            // **B**：`STORE; LOAD_GLOBAL fn|; CALL 0; POP_TOP`
+            if built.is_none()
+                && body.len() >= 4
+                && Some(body[0].opcode) == store_fast
+                && Some(body[1].opcode) == load_global
+                && body[1].oparg & 1 != 0
+                && Some(body[2].opcode) == call
+                && body[2].oparg == 0
+                && Some(body[3].opcode) == pop_top
+            {
+                built = Some((
+                    body[0].oparg,
+                    BlockBody::CallGlobalAdd1 {
+                        global_name_index: body[1].oparg >> 1,
+                    },
+                    BlockIterator::Range,
+                ));
+            }
             if let Some((store_slot, body, iterator)) = built {
                 let body_offset = instructions.get(index + 1).map(|instruction| instruction.offset).unwrap_or(0);
                 blocks[for_offset] = Some(QuickBlock { store_slot, body, iterator, body_offset });
@@ -429,6 +502,121 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             attr_index: c.oparg as u32,
             attr_offset: c.offset,
             next_offset: c.offset + c.size,
+        });
+    }
+    // **B**：`LOAD_FAST_BORROW obj; LOAD_ATTR method|; CALL 0 [; POP_TOP]` → AttrGet 融合。
+    for index in 0..instructions.len().saturating_sub(2) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        let c = &instructions[index + 2];
+        if (Some(a.opcode) != load_fast && Some(a.opcode) != load_fast_borrow)
+            || Some(b.opcode) != load_attr
+            || b.oparg & 1 == 0
+            || Some(c.opcode) != call_op
+            || c.oparg != 0
+            || entries[a.offset].is_some()
+        {
+            continue;
+        }
+        let mid_is_target = instructions.iter().any(|probe| {
+            probe.jump_target() == Some(b.offset) || probe.jump_target() == Some(c.offset)
+        });
+        if mid_is_target {
+            continue;
+        }
+        let mut next_offset = c.offset + c.size;
+        let mut discard = false;
+        if let Some(d) = instructions.get(index + 3) {
+            if Some(d.opcode) == pop_top
+                && !instructions.iter().any(|probe| probe.jump_target() == Some(d.offset))
+            {
+                next_offset = d.offset + d.size;
+                discard = true;
+            }
+        }
+        entries[a.offset] = Some(QuickFused::CallMethodAttrGet {
+            local: a.oparg as u32,
+            method_name_index: (b.oparg >> 1) as u32,
+            method_attr_offset: b.offset,
+            next_offset,
+            discard,
+        });
+    }
+    // **B**：`LOAD_FAST_BORROW obj; LOAD_ATTR method|; LOAD_FAST arg; CALL 1 [; POP_TOP]` → AttrSet。
+    for index in 0..instructions.len().saturating_sub(3) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        let c = &instructions[index + 2];
+        let d = &instructions[index + 3];
+        if (Some(a.opcode) != load_fast && Some(a.opcode) != load_fast_borrow)
+            || Some(b.opcode) != load_attr
+            || b.oparg & 1 == 0
+            || (Some(c.opcode) != load_fast && Some(c.opcode) != load_fast_borrow)
+            || Some(d.opcode) != call_op
+            || d.oparg != 1
+            || entries[a.offset].is_some()
+        {
+            continue;
+        }
+        let mid_is_target = instructions.iter().any(|probe| {
+            probe.jump_target() == Some(b.offset)
+                || probe.jump_target() == Some(c.offset)
+                || probe.jump_target() == Some(d.offset)
+        });
+        if mid_is_target {
+            continue;
+        }
+        let mut next_offset = d.offset + d.size;
+        let mut discard = false;
+        if let Some(e) = instructions.get(index + 4) {
+            if Some(e.opcode) == pop_top
+                && !instructions.iter().any(|probe| probe.jump_target() == Some(e.offset))
+            {
+                next_offset = e.offset + e.size;
+                discard = true;
+            }
+        }
+        entries[a.offset] = Some(QuickFused::CallMethodAttrSet {
+            local: a.oparg as u32,
+            arg_local: c.oparg as u32,
+            method_name_index: (b.oparg >> 1) as u32,
+            method_attr_offset: b.offset,
+            next_offset,
+            discard,
+        });
+    }
+    // **B**：`LOAD_GLOBAL fn|; CALL 0 [; POP_TOP]` → GlobalAdd1 融合。
+    for index in 0..instructions.len().saturating_sub(1) {
+        let a = &instructions[index];
+        let b = &instructions[index + 1];
+        if Some(a.opcode) != load_global
+            || a.oparg & 1 == 0
+            || Some(b.opcode) != call_op
+            || b.oparg != 0
+            || entries[a.offset].is_some()
+        {
+            continue;
+        }
+        if instructions
+            .iter()
+            .any(|probe| probe.jump_target() == Some(b.offset))
+        {
+            continue;
+        }
+        let mut next_offset = b.offset + b.size;
+        let mut discard = false;
+        if let Some(c) = instructions.get(index + 2) {
+            if Some(c.opcode) == pop_top
+                && !instructions.iter().any(|probe| probe.jump_target() == Some(c.offset))
+            {
+                next_offset = c.offset + c.size;
+                discard = true;
+            }
+        }
+        entries[a.offset] = Some(QuickFused::CallGlobalAdd1 {
+            global_name_index: (a.oparg >> 1) as u32,
+            next_offset,
+            discard,
         });
     }
     let has_any = entries.iter().any(Option::is_some) || blocks.iter().any(Option::is_some);
@@ -756,7 +944,7 @@ pub(crate) fn try_block(
     if frame.trace_active() || frame.has_suspension() || instance.memory_limit() != 0 {
         return Ok(false);
     }
-    let iterator = frame.peek_fast();
+    let iterator = frame.peek_fast(instance);
     let ty = instance.type_of(iterator);
     let is_range = instance.hot_type_is(HotId::RangeIterator, ty)
         || instance.hot_type_is(HotId::LongRangeIterator, ty);
@@ -781,11 +969,23 @@ pub(crate) fn try_block(
             }
         }
     }
+    // **B**：极简 CALL 块走独立原生推进（可整段跳过无副作用读／合并写／一次加 remaining）。
+    if matches!(
+        block.body,
+        BlockBody::CallMethodAttrGet { .. }
+            | BlockBody::CallMethodAttrSet { .. }
+            | BlockBody::CallGlobalAdd1 { .. }
+    ) {
+        return try_native_simple_call_block(instance, frame, code, plan, block, offset, decoder);
+    }
     let mut local_result: Option<(u32, i64, NonNull<Header>)> = None;
     let mut local_native: Option<(u32, i64, i64)> = None;
     let mut add_local: Option<(u32, i64, NonNull<Header>)> = None;
     let mut same_attr = false;
     match block.body {
+        BlockBody::CallMethodAttrGet { .. }
+        | BlockBody::CallMethodAttrSet { .. }
+        | BlockBody::CallGlobalAdd1 { .. } => unreachable!("上面已分流"),
         BlockBody::AddConst { local, amount } => {
             let Some(pointer) = frame.local_plain(local as usize) else { return Ok(false); };
             let Some(current) = is_exact_int(instance, pointer) else { return Ok(false); };
@@ -935,6 +1135,248 @@ pub(crate) fn try_block(
     finish_quick(instance, frame, plan, local, added, offset, decoder)
 }
 
+/// **B**：`for` + 极简方法／全局调用的原生整段推进。
+///
+/// 在无 trace／无挂起／无内存配额／无用户代码的前提下，丢弃的 AttrGet 无副作用可整段跳过；
+/// AttrSet(循环变量) 只写最后一次；GlobalAdd1 一次加上 remaining。
+fn try_native_simple_call_block(
+    instance: &Instance,
+    frame: &Frame,
+    code: &CodeObject,
+    plan: &QuickPlan,
+    block: &QuickBlock,
+    offset: usize,
+    decoder: &mut crate::decode::Decoder,
+) -> Result<bool, ExecError> {
+    if instance.has_pending_releases() || instance.has_deferred_gc() {
+        return Ok(false);
+    }
+    if frame.slot_kind(block.store_slot as usize) != crate::code::SlotKind::Local {
+        return Ok(false);
+    }
+    let iterator = frame.peek_fast(instance);
+    if !instance.hot_type_is(HotId::RangeIterator, instance.type_of(iterator))
+        && !instance.hot_type_is(HotId::LongRangeIterator, instance.type_of(iterator))
+    {
+        return Ok(false);
+    }
+    let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
+    let crate::builtin_objects::ItStateKind::Islice {
+        inner,
+        start,
+        position,
+        stop,
+        step,
+    } = state.kind()
+    else {
+        return Ok(false);
+    };
+    if start != 0 || step != 1 || stop < 0 {
+        return Ok(false);
+    }
+    if !instance.hot_type_is(HotId::Count, instance.type_of(inner)) {
+        return Ok(false);
+    }
+    let counter = unsafe { &*inner.as_ptr().cast::<crate::builtin_objects::CountIteratorObject>() };
+    if counter.step() != 1 {
+        return Ok(false);
+    }
+    let bound = start.max(stop);
+    if position >= bound {
+        return Ok(false);
+    }
+
+    // 每轮只做版本／函数指针核对。类型被改（含循环中途换方法）立刻停，把剩余迭代交回解释器。
+    let version = instance.type_version();
+    let mut pos = position;
+    let mut count_value = counter.current();
+    let mut ran = 0u64;
+    let mut last_value: Option<i64> = None;
+
+    let commit = |pos: i64, count_value: i64, last_value: Option<i64>| -> Result<(), ExecError> {
+        if let Some(last) = last_value {
+            bind_loop_last(
+                instance,
+                frame,
+                block.store_slot,
+                Some((last, !is_small_int(last))),
+            )?;
+        }
+        counter.set_current(count_value);
+        state.set_kind(crate::builtin_objects::ItStateKind::Islice {
+            inner,
+            start,
+            position: pos,
+            stop,
+            step,
+        });
+        Ok(())
+    };
+
+    match block.body {
+        BlockBody::CallMethodAttrGet {
+            object_local,
+            method_name_index,
+            method_attr_offset,
+        } => {
+            let Some(object) = frame.local_plain(object_local as usize) else {
+                return Ok(false);
+            };
+            let Some(method_name) = code.name_at(method_name_index as usize) else {
+                return Ok(false);
+            };
+            let Some(function) =
+                resolve_type_method(instance, plan, object, method_name, method_attr_offset)
+            else {
+                return Ok(false);
+            };
+            let function_ptr = function.as_ptr() as usize;
+            match crate::executor::call::try_simple_function_body(
+                instance,
+                function,
+                Some(object),
+                None,
+            ) {
+                Some(Ok(value)) => unsafe { instance.release_object(value.as_ptr()) },
+                Some(Err(error)) => return Err(error),
+                None => return Ok(false),
+            }
+            while pos < bound {
+                if instance.type_version() != version {
+                    break;
+                }
+                let Some(still) =
+                    resolve_type_method(instance, plan, object, method_name, method_attr_offset)
+                else {
+                    break;
+                };
+                if still.as_ptr() as usize != function_ptr {
+                    break;
+                }
+                let Some(next_count) = count_value.checked_add(1) else {
+                    break;
+                };
+                last_value = Some(count_value);
+                pos += 1;
+                count_value = next_count;
+                ran += 1;
+            }
+        }
+        BlockBody::CallMethodAttrSet {
+            object_local,
+            arg_is_loop_var,
+            method_name_index,
+            method_attr_offset,
+            ..
+        } => {
+            if !arg_is_loop_var {
+                return Ok(false);
+            }
+            let Some(object) = frame.local_plain(object_local as usize) else {
+                return Ok(false);
+            };
+            let Some(method_name) = code.name_at(method_name_index as usize) else {
+                return Ok(false);
+            };
+            let Some(function) =
+                resolve_type_method(instance, plan, object, method_name, method_attr_offset)
+            else {
+                return Ok(false);
+            };
+            let function_ptr = function.as_ptr() as usize;
+            while pos < bound {
+                if instance.type_version() != version {
+                    break;
+                }
+                let Some(still) =
+                    resolve_type_method(instance, plan, object, method_name, method_attr_offset)
+                else {
+                    break;
+                };
+                if still.as_ptr() as usize != function_ptr {
+                    break;
+                }
+                let Some(next_count) = count_value.checked_add(1) else {
+                    break;
+                };
+                let arg = if let Some(tag) = crate::TaggedValue::try_small_int(count_value) {
+                    tag.into_owned_ptr(instance)
+                } else {
+                    instance.new_int(count_value)
+                };
+                match crate::executor::call::try_simple_function_body(
+                    instance,
+                    function,
+                    Some(object),
+                    Some(arg),
+                ) {
+                    Some(Ok(value)) => {
+                        unsafe { instance.release_object(value.as_ptr()) };
+                        unsafe { instance.release_object(arg.as_ptr()) };
+                    }
+                    Some(Err(error)) => {
+                        unsafe { instance.release_object(arg.as_ptr()) };
+                        commit(pos, count_value, last_value)?;
+                        return Err(error);
+                    }
+                    None => {
+                        unsafe { instance.release_object(arg.as_ptr()) };
+                        break;
+                    }
+                }
+                last_value = Some(count_value);
+                pos += 1;
+                count_value = next_count;
+                ran += 1;
+            }
+        }
+        BlockBody::CallGlobalAdd1 { global_name_index } => {
+            let Some(function) =
+                global_value(instance, frame, code, plan, global_name_index as usize)
+            else {
+                return Ok(false);
+            };
+            let function_ptr = function.as_ptr() as usize;
+            while pos < bound {
+                let Some(current_fn) =
+                    global_value(instance, frame, code, plan, global_name_index as usize)
+                else {
+                    break;
+                };
+                if current_fn.as_ptr() as usize != function_ptr {
+                    break;
+                }
+                match crate::executor::call::try_simple_function_body(
+                    instance, function, None, None,
+                ) {
+                    Some(Ok(value)) => unsafe { instance.release_object(value.as_ptr()) },
+                    Some(Err(error)) => {
+                        commit(pos, count_value, last_value)?;
+                        return Err(error);
+                    }
+                    None => break,
+                }
+                let Some(next_count) = count_value.checked_add(1) else {
+                    break;
+                };
+                last_value = Some(count_value);
+                pos += 1;
+                count_value = next_count;
+                ran += 1;
+            }
+        }
+        _ => return Ok(false),
+    }
+
+    if ran == 0 {
+        return Ok(false);
+    }
+    commit(pos, count_value, last_value)?;
+    decoder.set_position(offset);
+    plan.hits.set(plan.hits.get().saturating_add(ran));
+    Ok(true)
+}
+
 /// **W4b-5**：块内原生多迭代循环。
 ///
 /// 只接受 `islice(count, 0, position, stop, 1)` 形状的 range 迭代器，且 body 已在
@@ -974,7 +1416,7 @@ fn try_native_block(
             return Ok(false);
         }
     }
-    let iterator = frame.peek_fast();
+    let iterator = frame.peek_fast(instance);
     let state = unsafe { &*iterator.as_ptr().cast::<crate::builtin_objects::ItStateObject>() };
     let crate::builtin_objects::ItStateKind::Islice {
         inner,
@@ -1263,8 +1705,153 @@ pub(crate) fn try_execute(
             }
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
         }
+        Some(QuickFused::CallMethodAttrGet {
+            local,
+            method_name_index,
+            method_attr_offset,
+            next_offset,
+            discard,
+        }) => {
+            let Some(object) = frame.local_plain(local as usize) else {
+                return Ok(false);
+            };
+            let Some(method_name) = code.name_at(method_name_index as usize) else {
+                return Ok(false);
+            };
+            let Some(function) =
+                resolve_type_method(instance, plan, object, method_name, method_attr_offset)
+            else {
+                return Ok(false);
+            };
+            match crate::executor::call::try_simple_function_body(
+                instance,
+                function,
+                Some(object),
+                None,
+            ) {
+                Some(Ok(value)) => {
+                    if discard {
+                        unsafe { instance.release_object(value.as_ptr()) };
+                    } else {
+                        crate::executor::runtime::push_owned(instance, frame, value)?;
+                    }
+                    plan.hits.set(plan.hits.get() + 1);
+                    decoder.set_position(next_offset);
+                    Ok(true)
+                }
+                Some(Err(error)) => Err(error),
+                None => Ok(false),
+            }
+        }
+        Some(QuickFused::CallMethodAttrSet {
+            local,
+            arg_local,
+            method_name_index,
+            method_attr_offset,
+            next_offset,
+            discard,
+        }) => {
+            let Some(object) = frame.local_plain(local as usize) else {
+                return Ok(false);
+            };
+            let Some(arg) = frame.local_plain(arg_local as usize) else {
+                return Ok(false);
+            };
+            let Some(method_name) = code.name_at(method_name_index as usize) else {
+                return Ok(false);
+            };
+            let Some(function) =
+                resolve_type_method(instance, plan, object, method_name, method_attr_offset)
+            else {
+                return Ok(false);
+            };
+            match crate::executor::call::try_simple_function_body(
+                instance,
+                function,
+                Some(object),
+                Some(arg),
+            ) {
+                Some(Ok(value)) => {
+                    if discard {
+                        unsafe { instance.release_object(value.as_ptr()) };
+                    } else {
+                        crate::executor::runtime::push_owned(instance, frame, value)?;
+                    }
+                    plan.hits.set(plan.hits.get() + 1);
+                    decoder.set_position(next_offset);
+                    Ok(true)
+                }
+                Some(Err(error)) => Err(error),
+                None => Ok(false),
+            }
+        }
+        Some(QuickFused::CallGlobalAdd1 {
+            global_name_index,
+            next_offset,
+            discard,
+        }) => {
+            let Some(function) =
+                global_value(instance, frame, code, plan, global_name_index as usize)
+            else {
+                return Ok(false);
+            };
+            match crate::executor::call::try_simple_function_body(instance, function, None, None) {
+                Some(Ok(value)) => {
+                    if discard {
+                        unsafe { instance.release_object(value.as_ptr()) };
+                    } else {
+                        crate::executor::runtime::push_owned(instance, frame, value)?;
+                    }
+                    plan.hits.set(plan.hits.get() + 1);
+                    decoder.set_position(next_offset);
+                    Ok(true)
+                }
+                Some(Err(error)) => Err(error),
+                None => Ok(false),
+            }
+        }
         None => Ok(false),
     }
+}
+
+/// B：解析类型上的脚本方法（优先 method IC kind=5），并在命中时回填 IC。
+fn resolve_type_method(
+    instance: &Instance,
+    plan: &QuickPlan,
+    object: NonNull<Header>,
+    method_name: &str,
+    method_attr_offset: usize,
+) -> Option<NonNull<Header>> {
+    let object_type = instance.type_of(object);
+    let type_address = object_type.as_ptr() as usize;
+    let version = instance.type_version();
+    if let Some(ic) = plan.attr_slots.get(method_attr_offset).and_then(|slot| slot.get()) {
+        if ic.kind == 5
+            && ic.type_address == type_address
+            && ic.type_version == version
+        {
+            return NonNull::new(ic.value_address as *mut Header);
+        }
+    }
+    let (owner, entry) = instance.type_lookup_owner(object_type, method_name)?;
+    let _ = owner;
+    let fn_type = instance.type_of(entry);
+    if fn_type != instance.hot_type(HotId::Function).expect("function") {
+        return None;
+    }
+    if let Some(slot) = plan.attr_slots.get(method_attr_offset) {
+        slot.set(Some(crate::code::AttrInline {
+            kind: 5,
+            type_address,
+            type_version: version,
+            mapping_address: 0,
+            keys_version: 0,
+            position: 0,
+            key_address: 0,
+            value_address: entry.as_ptr() as usize,
+        }));
+    }
+    Some(entry)
 }
 
 fn store_loop_item(
@@ -1272,7 +1859,7 @@ fn store_loop_item(
     frame: &Frame,
     store_slot: u32,
 ) -> Result<(), ExecError> {
-    let item = frame.pop_fast();
+    let item = frame.pop_fast(instance);
     match frame.set_local(store_slot as usize, Some(item)) {
         Ok(previous) => {
             if let Some(previous) = previous {

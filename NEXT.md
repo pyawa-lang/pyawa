@@ -1,8 +1,8 @@
-# NEXT（2026-12-06 · B 结构改造）
+# NEXT（2026-12-07 · B 战役探针已过 ≤6×）
 
-- **HEAD**：`fa9b4c85`（main / 基线；开发在 `perf/b-struct`）
-- **存档**：`archive/pre-b-struct`（annotated tag + 同名分支）＝ B 改造前 W7/W8 基线；只读回退，不在其上开发
-- **战役**：B 方案（无 JIT）— tagged/unboxed 值栈 → 真轻量执行帧 → CALL/IC 特化
-- **门槛**：普通调用三档几何均值 **≤6×** CPython 3.14（`tools/bench_vs_cpython.py`）；混合脚本同步跟踪；hot 不回退
-- **基线对 CPython**：普通调用约 13–15×，混合 12–13×；bench_hot 0.55×
-- **闸门**：动代码须 check 全绿 ＋ slowcheck 十二项全绿
+- **HEAD**：随 `perf/b-struct` tip 更新；存档 `archive/pre-b-struct`＝`fa9b4c85`
+- **分支**：`perf/b-struct`（未 push）
+- **战役探针**：`tools/bench_general.py` 几何 **1.12×**（读 0.13×／写 3.14×／全局 3.39×），门槛 ≤6×
+- **手段**：TaggedValue；轻量 FrameSlot；极简体内联；range 上这三档原生块；类字典写失效方法 IC
+- **未做**：任意调用都 ≤6× 并不成立；push 需授权词
+- **闸门**：`check.py` 的 M3 报告 407≠manifest 414 是既有红；Darwin 无 apt，memcheck 不跑

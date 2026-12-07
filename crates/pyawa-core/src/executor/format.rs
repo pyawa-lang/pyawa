@@ -25,6 +25,11 @@ pub(crate) fn release(instance: &Instance, raw: NonNull<Header>) {
     unsafe { instance.release_object(raw.as_ptr()) };
 }
 
+/// 释放值栈槽所有权（标签无操作；指针槽 `release`）。
+pub(crate) fn release_tagged(instance: &Instance, value: crate::TaggedValue) {
+    value.drop_owned(instance);
+}
+
 /// **恰 `str` 的 WTF-8 表示的最小格式化**（P3-38 S2c）：宽度／填充／对齐／精度按**码点**
 /// 在 WTF-8 字节层做 ⇒ 代理原样保留、结果仍是 WTF-8 串 ✓（`format(chr(0xD800), '>5')` 与参照逐字符一致 ✓）。
 ///

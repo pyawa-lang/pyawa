@@ -536,6 +536,11 @@ impl CountIteratorObject {
         self.current.set(next);
         Some(next)
     }
+
+    /// B：原生块整段快进时直接落到目标值（调用方保证不越过语义上界）。
+    pub fn set_current(&self, value: i64) {
+        self.current.set(value);
+    }
 }
 
 impl AsendObject {

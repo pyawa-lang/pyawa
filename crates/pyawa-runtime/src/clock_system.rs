@@ -69,15 +69,34 @@ unsafe extern "C" {
     ) -> usize;
     /// 本地 `struct tm` → `time_t`（会归一化越界字段；失败返回 -1 并置 errno）。
     fn mktime(tm: *mut LibcTm) -> i64;
-    /// glibc/musl 的 errno 位置（设/读 `errno` 的最小依赖面）。
-    fn __errno_location() -> *mut i32;
+}
+
+/// 本线程 `errno` 的可变指针（Linux＝`__errno_location`，Darwin＝`__error`）。
+#[allow(unsafe_code)]
+fn errno_ptr() -> *mut i32 {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        unsafe extern "C" {
+            fn __errno_location() -> *mut i32;
+        }
+        // SAFETY: libc 保证返回本线程有效的 errno 位置。
+        unsafe { __errno_location() }
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos"))]
+    {
+        unsafe extern "C" {
+            fn __error() -> *mut i32;
+        }
+        // SAFETY: Darwin libc 保证返回本线程有效的 errno 位置。
+        unsafe { __error() }
+    }
 }
 
 /// 读当前 `errno`（先清 0 再调 libc 的调用点用它判"真失败"）。
 #[allow(unsafe_code)] // 逐项开许可（本 crate 的规矩）
 fn errno_value() -> i32 {
-    // SAFETY: libc 保证 `__errno_location()` 返回本线程有效的 errno 位置。
-    unsafe { *__errno_location() }
+    // SAFETY: `errno_ptr` 返回本线程有效位置。
+    unsafe { *errno_ptr() }
 }
 
 /// 把 libc 的 errno 折成 `CapStatus::Machine`（出参由调用方给）。
@@ -240,8 +259,8 @@ extern "C" fn clock_mktime(
     let mut zone_buffer = [0u8; 17];
     // SAFETY: `tm` 由调用方给出且有效。
     let mut libc = to_libc(unsafe { &*tm }, &mut zone_buffer);
-    // SAFETY: 先把 errno 清 0，再调 libc；`__errno_location` 返回本线程有效位置。
-    unsafe { *__errno_location() = 0 };
+    // SAFETY: 先把 errno 清 0，再调 libc；`errno_ptr` 返回本线程有效位置。
+    unsafe { *errno_ptr() = 0 };
     // SAFETY: `libc` 是本函数栈上的有效 `struct tm`。
     let seconds = unsafe { mktime(&mut libc) };
     if seconds == -1 && errno_value() != 0 {

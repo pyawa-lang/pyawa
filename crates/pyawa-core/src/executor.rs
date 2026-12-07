@@ -1546,11 +1546,11 @@ fn dispatch_raise(
         eprintln!("[try_depth] 展开 实际栈深={} 记账 depth={}", frame.depth(), entry.depth);
     }
     while frame.depth() > entry.depth {
-        release(instance, frame.pop()?);
+        release(instance, frame.pop(instance)?);
     }
     // **先把值栈弹到异常表记的深度** ✓（第 164 轮的真 bug ✗）：先前漏了这一步 ⇒ 处理块带着多余的
     //   栈项开跑 ✓ ⇒ 症状有两种：「弹出个 `int`」（陈旧的栈项被当成异常 ✓）与 `StackUnderflow` ✗。
-    for value in frame.truncate_stack(entry.depth as usize) {
+    for value in frame.truncate_stack(instance, entry.depth as usize) {
         release(instance, value);
     }
     if entry.lasti {
@@ -1866,7 +1866,7 @@ pub(crate) fn yield_from_chain<'a>(
         if !frame.is_suspended() || !frame.suspended_yield_from() {
             break;
         }
-        let Some(receiver) = frame.suspended_stack_top() else {
+        let Some(receiver) = frame.suspended_stack_top(instance) else {
             break;
         };
         // SAFETY: receiver 在帧值栈上，存活。
@@ -2270,6 +2270,52 @@ impl Drop for CurrentGlobalsGuard<'_> {
     }
 }
 
+/// B Phase2：全量帧链 vs 轻量（只维护 `current_frame`，省 `f_back`／`push_frame`）。
+enum FrameChainGuard<'a> {
+    Full(CurrentFrameGuard<'a>),
+    Light {
+        instance: &'a Instance,
+        previous: Option<NonNull<Header>>,
+    },
+}
+
+impl<'a> FrameChainGuard<'a> {
+    /// 装全量帧链（生成器／委托／追踪／首次需要 `f_back` 时）。
+    fn full(instance: &'a Instance, frame: Option<NonNull<Header>>) -> Self {
+        Self::Full(CurrentFrameGuard::install(instance, frame))
+    }
+
+    /// 轻量：仍接 `f_back`（`sys._getframe().f_back` 正确），但跳过 `push_frame` 侧车栈。
+    fn light(instance: &'a Instance, frame: Option<NonNull<Header>>) -> Self {
+        if let Some(entered) = frame {
+            if let Some(caller) = instance.current_frame() {
+                if caller != entered {
+                    // SAFETY: caller／entered 均为存活帧。
+                    let entered_ref = unsafe { &*entered.as_ptr().cast::<crate::frame::Frame>() };
+                    unsafe { instance.incref_object(caller.as_ptr()) };
+                    if let Some(previous) = entered_ref.set_f_back(Some(caller)) {
+                        unsafe { instance.release_object(previous.as_ptr()) };
+                    }
+                }
+            }
+        }
+        let previous = instance.set_current_frame(frame);
+        Self::Light { instance, previous }
+    }
+}
+
+impl Drop for FrameChainGuard<'_> {
+    fn drop(&mut self) {
+        match self {
+            // `CurrentFrameGuard` 的 Drop 在字段析构时跑。
+            Self::Full(_guard) => {}
+            Self::Light { instance, previous } => {
+                instance.set_current_frame(*previous);
+            }
+        }
+    }
+}
+
 /// 读 **cell 槽第 `slot` 格**那个 cell 的值（**新引用**交给调用方）——`LOAD_DEREF` 与本轮新增的
 /// `LOAD_FROM_DICT_OR_DEREF` 的兜底路**共用这一处真相**（第 267 轮的诊断在此保留 ✓）。
 fn load_deref_value(
@@ -2622,10 +2668,10 @@ struct DelegateSlot {
 }
 
 struct FrameSlot<'a> {
-    /// 本帧的全局映射守卫（`globals()`；`Drop` 恢复调用者那份）。
-    _globals_guard: CurrentGlobalsGuard<'a>,
-    /// 当前帧守卫（`sys._getframe()`；`Drop` 恢复）。
-    _frame_guard: CurrentFrameGuard<'a>,
+    /// 本帧的全局映射守卫（`globals()`；`Drop` 恢复调用者那份）。同 globals 时省略（B Phase2）。
+    _globals_guard: Option<CurrentGlobalsGuard<'a>>,
+    /// 当前帧守卫（`sys._getframe()`；`Drop` 恢复）。轻量槽只改 `current_frame`、不链 `f_back`／不 `push_frame`。
+    _frame_guard: FrameChainGuard<'a>,
     /// 异常状态守卫（`Drop` 截回入口深度）。
     _exception_guard: ExceptionStateGuard<'a>,
     /// 帧自身（本槽持有一份引用）。
@@ -2658,6 +2704,15 @@ struct FrameSlot<'a> {
 
 impl<'a> FrameSlot<'a> {
     fn new(instance: &'a Instance, frame: Owned<'a, Frame>) -> Result<Self, ExecError> {
+        Self::new_with_chain(instance, frame, /* light */ true)
+    }
+
+    /// 建执行槽；`light` 时省 `f_back`／`push_frame`（B Phase2 真轻量路径，非 round 329 假轻量）。
+    fn new_with_chain(
+        instance: &'a Instance,
+        frame: Owned<'a, Frame>,
+        light: bool,
+    ) -> Result<Self, ExecError> {
         let code_header = frame.get().code().expect("BC-42：帧必须持有 code object");
         // SAFETY: 帧持有一份对 code object 的引用（BC-42），且本槽的 `frame` 字段活到槽结束。
         let code: &'a CodeObject = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
@@ -2666,12 +2721,25 @@ impl<'a> FrameSlot<'a> {
             frame.get().resume()?;
         }
         let forced_raise = frame.get().take_pending_raise();
-        let globals_guard = CurrentGlobalsGuard::install(
-            instance,
-            frame.get().globals().or_else(|| frame.get().namespace()),
-        );
+        let globals = frame.get().globals().or_else(|| frame.get().namespace());
+        let globals_guard = if globals == instance.current_globals() {
+            None
+        } else {
+            Some(CurrentGlobalsGuard::install(instance, globals))
+        };
         let frame_header: NonNull<Header> = frame.as_ptr().cast::<Header>();
-        let frame_guard = CurrentFrameGuard::install(instance, Some(frame_header));
+        // 生成器／追踪／已挂起 ⇒ 必须全量帧链；其余普通脚本 CALL 走轻量。
+        let use_light = light
+            && !frame.get().trace_active()
+            && frame.get().generator().is_none()
+            && !frame.get().is_suspended()
+            && instance.global_trace_is_none()
+            && instance.global_profile_is_none();
+        let frame_guard = if use_light {
+            FrameChainGuard::light(instance, Some(frame_header))
+        } else {
+            FrameChainGuard::full(instance, Some(frame_header))
+        };
         let exception_guard = ExceptionStateGuard::install(instance);
         let mut decoder = Decoder::new(code.code());
         decoder.set_position(frame.get().instruction_pointer());
@@ -2701,7 +2769,7 @@ impl<'a> FrameSlot<'a> {
         sent: NonNull<Header>,
         mode: DelegateMode,
     ) -> Result<Self, ExecError> {
-        let mut slot = match Self::new(instance, frame) {
+        let mut slot = match Self::new_with_chain(instance, frame, /* light */ false) {
             Ok(slot) => slot,
             Err(error) => {
                 // SAFETY: 两个都是调用方交来的新引用，本函数未接手成功 ⇒ 归还。
@@ -3434,7 +3502,7 @@ fn execute_stack<'a>(
                     .get()
                     .cancel_suspension_for_raise(instance);
                 for _ in 0..operands {
-                    let value = parent_slot.frame.get().pop()?;
+                    let value = parent_slot.frame.get().pop(instance)?;
                     // SAFETY: 弹下来的那份引用归本驱动归还。
                     unsafe { instance.release_object(value.as_ptr()) };
                 }

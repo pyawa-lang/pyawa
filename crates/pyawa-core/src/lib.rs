@@ -111,6 +111,9 @@ mod singleton;
 mod type_object;
 mod unicode_names;
 mod value;
+/// **值栈标签字**（B Phase1）：`None`／bool／小整数内联，见 `value_tag.rs`。
+pub(crate) mod value_tag;
+pub use value_tag::TaggedValue;
 
 pub use builtin_objects::{
     free_fixed_layout, python_level_finalize, AttributeObject, BoolObject, DictObject,

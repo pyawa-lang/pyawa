@@ -227,7 +227,7 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                         opcode: opcode_number,
                         what: "STORE_GLOBAL 需要全局映射（函数记着定义处的全局）",
                     })?;
-                    let value = frame.get().pop()?;
+                    let value = frame.get().pop(instance)?;
                     // **哈希索引写**（round 250 性能，A2-5）：先按名字摘旧项（哈希找），再 `insert_hashed`
                     // 增量维护索引（先前 `find_live_position` 线性扫＋`insert_raw` 让索引整体作废 ✗）。
                     if let Some((old_key, old_value)) = instance.dict_remove_by_name(mapping, name) {
@@ -297,7 +297,7 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                             .into_boxed_str()
                         }),
                     })?;
-                    let value = frame.get().pop()?;
+                    let value = frame.get().pop(instance)?;
                     let offset = frame.get().instruction_pointer();
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
                     if let Some(plan) = plan {
