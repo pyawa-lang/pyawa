@@ -1,6 +1,6 @@
 # NEXT（2026-12-07 · Darwin 机器检查可跑）
 
-- **HEAD**：`33e369c`（存档 `archive/pre-b-struct`＝`fa9b4c85`）
+- **HEAD**：`4adf975`（存档 `archive/pre-b-struct`＝`fa9b4c85`）
 - **分支**：`perf/b-struct`（未 push；本轮工具／POSIX Darwin 修未提交）
 - **战役探针**：`tools/bench_general.py` 几何 **1.12×**（读 0.13×／写 3.14×／全局 3.39×），门槛 ≤6×
 - **手段**：TaggedValue；轻量 FrameSlot；极简体内联；range 上这三档原生块；类字典写失效方法 IC
