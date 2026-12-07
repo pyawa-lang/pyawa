@@ -1,10 +1,12 @@
 //! **宿主平台**的 `errno` 数字（由 `tools/gen_errno.py` 探测参照实现生成）。
 //!
 //! `CM-20`：`errno` 模块**必须**暴露宿主平台的数字，映射**按名字**匹配。
-//! 换平台时重跑生成脚本；**禁止**手改本文件。
+//! 数字与名字集合都随平台（Linux 独有 45 个名字、Darwin 独有 19 个、同号仅 33、
+//! 异号 56）⇒ 生成物自带**两臂**：每次运行只刷新本机那一臂，另一臂原样保留。
+//! **禁止**手改本文件。
 
-/// 宿主平台的 errno 常量（名字 → 值，按名字排序）。
-pub const HOST_ERRNO: &[(&str, i64)] = &[
+/// Linux 臂（在 Linux 上由 `tools/gen_errno.py` 探测参照实现生成）。
+pub const HOST_ERRNO_LINUX: &[(&str, i64)] = &[
     ("E2BIG", 7),
     ("EACCES", 13),
     ("EADDRINUSE", 98),
@@ -140,3 +142,128 @@ pub const HOST_ERRNO: &[(&str, i64)] = &[
     ("EXDEV", 18),
     ("EXFULL", 54),
 ];
+
+/// macOS（Darwin） 臂（在该平台上由 `tools/gen_errno.py` 探测参照实现生成）。
+pub const HOST_ERRNO_MACOS: &[(&str, i64)] = &[
+    ("E2BIG", 7),
+    ("EACCES", 13),
+    ("EADDRINUSE", 48),
+    ("EADDRNOTAVAIL", 49),
+    ("EAFNOSUPPORT", 47),
+    ("EAGAIN", 35),
+    ("EALREADY", 37),
+    ("EAUTH", 80),
+    ("EBADARCH", 86),
+    ("EBADEXEC", 85),
+    ("EBADF", 9),
+    ("EBADMACHO", 88),
+    ("EBADMSG", 94),
+    ("EBADRPC", 72),
+    ("EBUSY", 16),
+    ("ECANCELED", 89),
+    ("ECHILD", 10),
+    ("ECONNABORTED", 53),
+    ("ECONNREFUSED", 61),
+    ("ECONNRESET", 54),
+    ("EDEADLK", 11),
+    ("EDESTADDRREQ", 39),
+    ("EDEVERR", 83),
+    ("EDOM", 33),
+    ("EDQUOT", 69),
+    ("EEXIST", 17),
+    ("EFAULT", 14),
+    ("EFBIG", 27),
+    ("EFTYPE", 79),
+    ("EHOSTDOWN", 64),
+    ("EHOSTUNREACH", 65),
+    ("EIDRM", 90),
+    ("EILSEQ", 92),
+    ("EINPROGRESS", 36),
+    ("EINTR", 4),
+    ("EINVAL", 22),
+    ("EIO", 5),
+    ("EISCONN", 56),
+    ("EISDIR", 21),
+    ("ELOOP", 62),
+    ("EMFILE", 24),
+    ("EMLINK", 31),
+    ("EMSGSIZE", 40),
+    ("EMULTIHOP", 95),
+    ("ENAMETOOLONG", 63),
+    ("ENEEDAUTH", 81),
+    ("ENETDOWN", 50),
+    ("ENETRESET", 52),
+    ("ENETUNREACH", 51),
+    ("ENFILE", 23),
+    ("ENOATTR", 93),
+    ("ENOBUFS", 55),
+    ("ENODATA", 96),
+    ("ENODEV", 19),
+    ("ENOENT", 2),
+    ("ENOEXEC", 8),
+    ("ENOLCK", 77),
+    ("ENOLINK", 97),
+    ("ENOMEM", 12),
+    ("ENOMSG", 91),
+    ("ENOPOLICY", 103),
+    ("ENOPROTOOPT", 42),
+    ("ENOSPC", 28),
+    ("ENOSR", 98),
+    ("ENOSTR", 99),
+    ("ENOSYS", 78),
+    ("ENOTBLK", 15),
+    ("ENOTCAPABLE", 107),
+    ("ENOTCONN", 57),
+    ("ENOTDIR", 20),
+    ("ENOTEMPTY", 66),
+    ("ENOTRECOVERABLE", 104),
+    ("ENOTSOCK", 38),
+    ("ENOTSUP", 45),
+    ("ENOTTY", 25),
+    ("ENXIO", 6),
+    ("EOPNOTSUPP", 102),
+    ("EOVERFLOW", 84),
+    ("EOWNERDEAD", 105),
+    ("EPERM", 1),
+    ("EPFNOSUPPORT", 46),
+    ("EPIPE", 32),
+    ("EPROCLIM", 67),
+    ("EPROCUNAVAIL", 76),
+    ("EPROGMISMATCH", 75),
+    ("EPROGUNAVAIL", 74),
+    ("EPROTO", 100),
+    ("EPROTONOSUPPORT", 43),
+    ("EPROTOTYPE", 41),
+    ("EPWROFF", 82),
+    ("EQFULL", 106),
+    ("ERANGE", 34),
+    ("EREMOTE", 71),
+    ("EROFS", 30),
+    ("ERPCMISMATCH", 73),
+    ("ESHLIBVERS", 87),
+    ("ESHUTDOWN", 58),
+    ("ESOCKTNOSUPPORT", 44),
+    ("ESPIPE", 29),
+    ("ESRCH", 3),
+    ("ESTALE", 70),
+    ("ETIME", 101),
+    ("ETIMEDOUT", 60),
+    ("ETOOMANYREFS", 59),
+    ("ETXTBSY", 26),
+    ("EUSERS", 68),
+    ("EWOULDBLOCK", 35),
+    ("EXDEV", 18),
+];
+
+/// 宿主平台的那一臂（`CM-20`）。
+///
+/// `pyawa-abi` 不在 `T-CX-4` 的扫描面里（那张表是**宿主**数据，本来就按平台），
+/// 这里用 `cfg!()` 只是为了把选择写在一处、不引平台 I/O。
+///
+/// 其它平台（Windows）沿用 Linux 臂：Winsock 错误码由 `net_windows.rs` 按**名字**翻译，
+/// 这张表只当兜底（本片不承诺 Windows 的 `errno` 数字面）。
+pub const HOST_ERRNO: &[(&str, i64)] = if cfg!(target_os = "macos") {
+    HOST_ERRNO_MACOS
+} else {
+    HOST_ERRNO_LINUX
+};
