@@ -416,7 +416,8 @@ impl CodeObject {
         buffer
     }
 
-    /// **W5-9**：清空后归还缓冲；每类最多留 64 个，避免常驻内存无界。
+    /// **W5-9**：清空后归还缓冲；每类最多留 [`FRAME_POOL_CAP`] 个（深递归也能命中，
+    /// 常驻量＝实际到达过的最大深度，见 [`crate::frame::FRAME_POOL_CAP`] 的说明）。
     pub(crate) fn return_frame_buffers(
         &self,
         mut locals: Vec<Option<NonNull<Header>>>,
@@ -426,14 +427,15 @@ impl CodeObject {
         locals.clear();
         stack.clear();
         cells.clear();
+        let cap = crate::frame::FRAME_POOL_CAP;
         let mut pool = self.frame_buffers.borrow_mut();
-        if pool.locals.len() < 64 {
+        if pool.locals.len() < cap {
             pool.locals.push(locals);
         }
-        if pool.stack.len() < 64 {
+        if pool.stack.len() < cap {
             pool.stack.push(stack);
         }
-        if pool.cells.len() < 64 {
+        if pool.cells.len() < cap {
             pool.cells.push(cells);
         }
     }
