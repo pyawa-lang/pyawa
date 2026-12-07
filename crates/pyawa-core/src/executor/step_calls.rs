@@ -398,8 +398,15 @@ fn step_calls_call_function_ex<'a>(instance: &'a Instance, frame: &Owned<'a, Fra
                 }
                 release(instance, keyword_source);
 
-                let result =
-                    call_from_bytecode(instance, frame.get(), callable, bound_self, args, kwargs, opcode_number);
+                let result = call_from_bytecode(
+                    instance,
+                    frame.get(),
+                    callable,
+                    bound_self,
+                    args.as_slice(),
+                    kwargs,
+                    opcode_number,
+                );
                 // **`bound_self` 是借用**（`call_callable` 契约）：本函数持有它那一份 ⇒ 调用完要还 ✓
                 // （`P3-41` round 43：先前漏还 ⇒ `f(*args)`／装饰器形态每次漏一份 receiver ✓）。
                 if let Some(self_object) = bound_self {
@@ -1057,11 +1064,25 @@ fn step_calls_call<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: 
                 keywords.reverse();
 
                 let positional_count = oparg.saturating_sub(keyword_count);
-                let mut args = Vec::with_capacity(positional_count);
-                for _ in 0..positional_count {
-                    args.push(frame.get().pop(instance)?);
+                // 少参数且无 kwargs：栈上数组收参，避免每层递归 `Vec` 堆分配（fib／sumr 热路径）。
+                const FAST_ARGS: usize = 2;
+                let mut fast_buf = [instance.singletons().null(); FAST_ARGS];
+                // 慢路径的堆缓冲；快路径留空（不读）。
+                let mut args_vec: Vec<NonNull<Header>> = Vec::new();
+                let args_slice: &[NonNull<Header>];
+                if keyword_count == 0 && positional_count <= FAST_ARGS {
+                    for i in 0..positional_count {
+                        fast_buf[positional_count - 1 - i] = frame.get().pop(instance)?;
+                    }
+                    args_slice = &fast_buf[..positional_count];
+                } else {
+                    args_vec.reserve(positional_count);
+                    for _ in 0..positional_count {
+                        args_vec.push(frame.get().pop(instance)?);
+                    }
+                    args_vec.reverse();
+                    args_slice = args_vec.as_slice();
                 }
-                args.reverse();
 
                 let self_or_null = frame.get().pop(instance)?;
                 let callable = frame.get().pop(instance)?;
@@ -1084,7 +1105,7 @@ fn step_calls_call<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: 
                                 release(instance, value);
                                 release(instance, names);
                                 release(instance, callable);
-                                for value in args {
+                                for &value in args_slice {
                                     release(instance, value);
                                 }
                                 if let Some(self_object) = bound_self {
@@ -1107,26 +1128,31 @@ fn step_calls_call<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, oparg: 
                     release(instance, names);
                 }
 
-                // **装饰器形态的 `self_or_null` 槽**（`@p.setter`／`@p.deleter`、`@classmethod` 一族 ✓）：
-                // `@dec def f` 编译成 `[dec, 被装饰函数] CALL 0` ✓ —— 参照语义是"这一格并入**位置实参表**" ✓。
-                // 而本层 `call_callable` 对**绑定方法**用的是它**自己的** `this` 并**忽略**这一格 ✗
-                // （那是内部调用的绑定约定 ✓，不能全局改 ✗ —— 实测会导致 `import re`／`import json` 回归 ✗）。
-                // ⇒ 只在 `CALL` 这一处、只对 `method` 并入 ✓（内部 `call_callable` 调用点不受影响 ✓）。
-                let mut args = args;
+                // **装饰器形态的 `self_or_null` 槽**：只对 `method` 并入位置实参表。
                 let mut bound_self = bound_self;
-                if let Some(self_object) = bound_self {
+                let mut method_args_storage: Vec<NonNull<Header>> = Vec::new();
+                let call_args: &[NonNull<Header>] = if let Some(self_object) = bound_self {
                     // SAFETY: callable 是帧值栈上的存活对象。
-                    if unsafe { callable.as_ref() }.ty() == instance.hot_type(HotId::Method).expect("method 已登记") {
-                        args.insert(0, self_object);
+                    if unsafe { callable.as_ref() }.ty()
+                        == instance.hot_type(HotId::Method).expect("method 已登记")
+                    {
+                        method_args_storage.reserve(args_slice.len() + 1);
+                        method_args_storage.push(self_object);
+                        method_args_storage.extend_from_slice(args_slice);
                         bound_self = None;
+                        method_args_storage.as_slice()
+                    } else {
+                        args_slice
                     }
-                }
+                } else {
+                    args_slice
+                };
                 let result = call_from_bytecode(
                     instance,
                     frame.get(),
                     callable,
                     bound_self,
-                    args,
+                    call_args,
                     kwargs,
                     opcode_number,
                 );

@@ -240,15 +240,13 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             what: "co_names 下标越界",
                         })?;
                     // 弹之前先记深度 ✓（用来看"哪条语句留了东西"✗）。
-                    let depth_before = frame.get().stack.borrow().len();
+                    let depth_before = frame.get().depth();
                     // **弹之前的整栈转储** ✓（第 302 轮；独立成块、不动上面那两行 ✓）：看"要弹的两项" ✓。
                     if crate::diag::flag_site!("PYAWA_STORE_ATTR_DEBUG") {
                         let items: Vec<String> = frame
                             .get()
-                            .stack
-                            .borrow()
-                            .iter()
-                            .filter_map(|item| item.identity_ptr(instance))
+                            .stack_snapshot(instance)
+                            .into_iter()
                             .map(|item| {
                                 // SAFETY: 身份指针指向存活对象。
                                 unsafe { (&*item.as_ptr()).ty().as_ref() }.name().to_owned()
@@ -364,10 +362,8 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         // 顺带把**整个值栈**摊开 ✓（第 300 轮：看"栈上到底堆着什么"✗）。
                         let dump: Vec<String> = frame
                             .get()
-                            .stack
-                            .borrow()
-                            .iter()
-                            .filter_map(|item| item.identity_ptr(instance))
+                            .stack_snapshot(instance)
+                            .into_iter()
                             .map(|item| {
                                 // SAFETY: 身份指针指向存活对象。
                                 unsafe { (&*item.as_ptr()).ty().as_ref() }.name().to_owned()

@@ -585,10 +585,42 @@ impl Instance {
             if self.zombie_trace.get() {
                 self.freed_sites.borrow_mut().remove(&(ptr.as_ptr() as usize));
             }
-            self.note_allocation();
+            // 池复用不是新堆对象：再走 `note_allocation` 会在深度递归里把 GC 阈值
+            // 打满（fib／sumr 采样热点）。W6 的「复用也记账」对 int 池仍成立；帧池
+            // 对象一直挂在 live 链上，跳过记账不改变可达集，只避免假分配触发回收。
             return crate::refcount::Owned::new(frame_ptr, self);
         }
         self.alloc(value)
+    }
+
+    /// 普通脚本调用用的帧：池命中时 [`Frame::reinit_cleared`] 原地装填，免临时 `Frame`。
+    ///
+    /// `code_header` 为**借用**；本函数自行 `incref` 后交给帧。
+    pub(crate) fn alloc_frame_reinit<'a>(
+        &'a self,
+        code_header: NonNull<Header>,
+        locals: Vec<Option<NonNull<Header>>>,
+    ) -> crate::refcount::Owned<'a, crate::Frame> {
+        let reused = self.frame_pool.borrow_mut().pop();
+        if let Some(ptr) = reused {
+            // SAFETY: 池内帧已 clear，仍为 Frame 布局；refcount 在入池时已归零，
+            // 与 `alloc_frame` 写回 `Header::new`（计数 1）同口径，这里直接置 1。
+            unsafe {
+                self.incref_object(code_header.as_ptr());
+                crate::Frame::reinit_cleared(ptr.cast(), code_header, locals);
+                ptr.cast::<Header>().as_ref().set_refcount(1);
+                ptr.cast::<Header>().as_ref().set_flag(flags::GC_TRACKED);
+            }
+            if self.zombie_trace.get() {
+                self.freed_sites.borrow_mut().remove(&(ptr.as_ptr() as usize));
+            }
+            return crate::refcount::Owned::new(ptr.cast(), self);
+        }
+        let frame_type = self
+            .hot_type(HotId::Frame)
+            .expect("引导期已登记 frame 类型（内部类型 ✓）");
+        let code = crate::executor::own_code(self, code_header);
+        self.alloc(crate::Frame::for_code_with_locals(frame_type, &code, locals))
     }
 
     /// 在**本实例**的堆上分配一个对象，返回**新引用**（**OM-16**）。
@@ -620,7 +652,10 @@ impl Instance {
             }
             // **自适应水位**（`P3-41` 慢因修复）：单代标记-清除每次 O(存活) ⇒ 让"下一次回收"
             // 至少等到**同样多次**分配之后，摊还 O(1)（固定阈值下存活多的工作负载是 O(n²)）。
-            let step = self.live_objects().max(self.gc_threshold.get().0);
+            // 再乘**退避倍数**（`gc_step_scale`，见 `collect_auto`）：回收"产率低"时按倍数放大，
+            // 深递归这种"分配全是存活帧"的工作面才不会被 O(存活) 的回收拖住。
+            let base = self.live_objects().max(self.gc_threshold.get().0);
+            let step = base.saturating_mul(self.gc_step_scale.get());
             self.gc_next_collect
                 .set(self.gc_alloc_count.get().saturating_add(step));
         }

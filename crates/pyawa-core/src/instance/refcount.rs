@@ -154,6 +154,14 @@ fn watch_frame_enabled() -> bool {
     crate::diag::flag_cached("PYAWA_WATCH_FRAME", &FLAG)
 }
 
+/// 三个**启动期固定**的释放诊断开关折成一次读取（`incref` 热路径每次少两次原子读）。
+fn slow_refcount_diag_enabled() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FLAG.get_or_init(|| {
+        ref_trace_any_enabled() || watch_frame_enabled() || crate::diag::quarantine_mode()
+    })
+}
+
 impl Instance {
     /// **引用事件跟踪**（round 90，诊断；`PYAWA_REF_TRACE=<类型名[,类型名]>`）：给该类型的对象
     /// 每次 incref／decref 打一行（**现场** = 当前 Python 站点）。`PYAWA_REF_TRACE_CLASS=<类名>`
@@ -247,9 +255,7 @@ impl Instance {
         if self.diag_bits.get() == 0
             && self.watch.get() == 0
             && !self.zombie_trace.get()
-            && !ref_trace_any_enabled()
-            && !watch_frame_enabled()
-            && !crate::diag::quarantine_mode()
+            && !slow_refcount_diag_enabled()
         {
             // SAFETY: 调用方保证 ptr 有效。
             unsafe { &*ptr }.incref();

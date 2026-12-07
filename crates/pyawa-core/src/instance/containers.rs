@@ -739,5 +739,7 @@ impl Instance {
         // （`object_model.rs` 的 `auto_collection_triggers_at_threshold` 当场变红 ✓）。
         self.gc_alloc_count.set(0);
         self.gc_next_collect.set(threshold.0);
+        // 用户设定的阈值是"要立刻生效"的：退避倍数归 1（否则上一轮的放大还会压着）。
+        self.gc_step_scale.set(1);
     }
 }

@@ -493,6 +493,8 @@ impl Instance {
     /// **显式** `gc.collect()`：与自动回收区分（round 110）——孤儿用户类回收必须在显式回收时必跑 ✓
     /// （`test_free_after_iterating` 一类判据都显式 `gc.collect()` ✓），自动回收则节流（每 8 次一次）✓。
     pub fn collect_explicit(&self) -> usize {
+        // 用户要即时回收：自动回收攒下的退避倍数归 1（下一次自动水位回到紧档）。
+        self.gc_step_scale.set(1);
         self.collect_explicit_generation(true)
     }
 
@@ -502,17 +504,30 @@ impl Instance {
     }
 
     /// **自动回收**（round 157）：默认年轻代；每 16 轮一次全量 ✓。
+    ///
+    /// 本轮"产率低"（环状垃圾远少于存活）⇒ 下一次水位放大（上限 [`MAX_GC_STEP_SCALE`]）；
+    /// 收到一定比例就回到 1×。理由：回收的代价是 O(存活)，而深递归这类工作面几乎全是
+    /// 存活帧、没有环状垃圾 —— 不放大水位就等于每次分配都摊一份 O(存活)。
     pub fn collect_auto(&self) -> usize {
-        if self.gc_force_full.replace(false) {
-            return self.collect();
-        }
-        let tick = self.gc_auto_ticks.get().wrapping_add(1);
-        self.gc_auto_ticks.set(tick);
-        if tick % 16 == 0 {
+        let freed = if self.gc_force_full.replace(false) {
             self.collect()
         } else {
-            self.collect_explicit_generation(false)
-        }
+            let tick = self.gc_auto_ticks.get().wrapping_add(1);
+            self.gc_auto_ticks.set(tick);
+            if tick % 16 == 0 {
+                self.collect()
+            } else {
+                self.collect_explicit_generation(false)
+            }
+        };
+        let live = self.live_objects();
+        let next_scale = if freed.saturating_mul(3) < live {
+            (self.gc_step_scale.get().saturating_mul(2)).min(MAX_GC_STEP_SCALE)
+        } else {
+            1
+        };
+        self.gc_step_scale.set(next_scale);
+        freed
     }
 
     /// **记异常分配位点**（round 165 诊断）。

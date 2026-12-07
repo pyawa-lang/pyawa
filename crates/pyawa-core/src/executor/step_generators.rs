@@ -8,7 +8,18 @@ use super::*;
 pub(super) fn step_generators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, code: &CodeObject, instruction: &Instruction, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
                 "RETURN_VALUE" => {
-                    let returned = frame.get().pop(instance)?;
+                    // 标签槽（小整数／None／bool）直接折成 `Value`，避免物化再 `value_from_raw`。
+                    let tagged = frame.get().pop_tagged()?;
+                    if let Some(number) = tagged.as_small_int() {
+                        return Ok(Step::Return(Value::small_int(number)));
+                    }
+                    if tagged.is_none_tag() {
+                        return Ok(Step::Return(Value::None));
+                    }
+                    if let Some(flag) = tagged.as_bool_tag() {
+                        return Ok(Step::Return(Value::Bool(flag)));
+                    }
+                    let returned = tagged.into_owned_ptr(instance);
                     // **返回现场诊断** ✓（第 349 轮，门控 `PYAWA_RETURN_DEBUG=1`）：只看 `_find_new_` ✓，
                     // 用来分辨"没走到 return"✗ 与"调用机制把返回值丢了"✗（第 348 轮的设计 ✓）。
                     // **NULL 返回值诊断** ✓（第 628 轮，门控 `PYAWA_NULL_TRACE=1`）：谁把 VM 的 NULL 哨兵当值

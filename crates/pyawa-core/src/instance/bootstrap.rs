@@ -110,6 +110,7 @@ impl Instance {
             gc_threshold: Cell::new(DEFAULT_GC_THRESHOLD),
             gc_alloc_count: Cell::new(0),
             gc_next_collect: Cell::new(crate::instance::DEFAULT_GC_THRESHOLD.0),
+            gc_step_scale: Cell::new(1),
             gc_collections: Cell::new(0),
             gc_frozen: RefCell::new(crate::fast_hash::FastSet::default()),
             gc_running: Cell::new(false),

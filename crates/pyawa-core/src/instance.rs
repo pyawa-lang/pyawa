@@ -80,6 +80,10 @@ pub const INT_MAX_STR_DIGITS_THRESHOLD: u32 = 640;
 /// 等真分代落地（`SPEC-object-model.md` 的 `OM-26`、`DESIGN.md` §13-18）。
 pub const DEFAULT_GC_THRESHOLD: (usize, usize, usize) = (2000, 10, 0);
 
+/// **自动回收退避倍数的上限**（调用路径提速）：回收"产率低"时水位最多放大 8 倍，
+/// 保证环状垃圾仍会被收到（只是晚几倍分配），同时让"分配全是存活帧"的深递归摊还掉 GC。
+pub(crate) const MAX_GC_STEP_SCALE: usize = 8;
+
 /// **OM-1**／**OM-3**／**OM-4**：一个实例的对象堆与记账。
 /// 一个能力域的注册状态（形状与 `pyawa-abi` 的 `CapabilitySlot` 对应；`AB-32`：本层只存 ✓）。
 #[derive(Clone, Copy, Debug, Default)]
@@ -372,6 +376,11 @@ pub struct Instance {
     /// ⇒ 每次回收后把水位调到"再分配 `max(阈值, 当前存活数)` 次"：每次回收的 O(存活) 摊到
     /// 至少同样多次分配上 ⇒ 摊还 O(1)。`sys.get_threshold()` 仍只报**配置**值（口径不变 ✓）。
     gc_next_collect: Cell<usize>,
+    /// **自动回收的退避倍数**（调用路径提速）：本轮回收"几乎没收掉环状垃圾"时把水位再拉大
+    /// （参照 3.14 按存活比例放大年轻代阈值的同思路）⇒ 深递归这类"分配全是存活帧"的
+    /// 工作面不会把 O(存活) 的回收做成每次分配都摊一份。`sys.get_threshold()` 口径不变；
+    /// 显式 `gc.collect()`／`set_threshold` 归 1（用户要即时回收就直接满足）。
+    gc_step_scale: Cell<usize>,
     /// 自动／手动回收的**实际执行次数**（诊断面；`gc.get_stats` 的口径底座）。
     gc_collections: Cell<usize>,
     /// 回收进行中：这些对象只减计数、由本次回收统一释放（见 [`Instance::collect`]）。

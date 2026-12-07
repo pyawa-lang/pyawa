@@ -521,13 +521,14 @@ fn call_initializer(
 /// **本次被调对象**；`call_callable` 若真的到"要跑脚本函数体"那一步，就把准备好的帧交回
 /// [`crate::execute`] 的驱动循环（脚本调用不吃原生栈）。
 ///
+/// `args` 用切片：少参数 CALL 可由调用方放在栈上数组里，避免每层递归 `Vec` 堆分配。
 /// 嵌套调用（类实例化里的 `__init__` 等）的目标不匹配 ⇒ 照旧递归执行（行为不变）。
 pub(crate) fn call_from_bytecode(
     instance: &Instance,
     caller: &Frame,
     callable: NonNull<Header>,
     bound_self: Option<NonNull<Header>>,
-    args: Vec<NonNull<Header>>,
+    args: &[NonNull<Header>],
     kwargs: Vec<(NonNull<Header>, NonNull<Header>)>,
     opcode: u8,
 ) -> Result<NonNull<Header>, ExecError> {
@@ -543,8 +544,8 @@ pub(crate) fn call_from_bytecode(
             {
                 let code = unsafe { &*function_object.code().as_ptr().cast::<CodeObject>() };
                 if code.flags() & 0x2a0 == 0 {
-                    if let Some(result) = try_inline_attr_method(instance, code, bound_self, &args) {
-                        for argument in args {
+                    if let Some(result) = try_inline_attr_method(instance, code, bound_self, args) {
+                        for &argument in args {
                             release(instance, argument);
                         }
                         return result;
@@ -554,11 +555,24 @@ pub(crate) fn call_from_bytecode(
                         code,
                         function_object.globals(),
                         bound_self,
-                        &args,
+                        args,
                     ) {
-                        for argument in args {
+                        for &argument in args {
                             release(instance, argument);
                         }
+                        return result;
+                    }
+                    // 普通精确位置参数函数：切片直填 locals，不经 `args.to_vec()`。
+                    if let Some(result) = try_plain_function_deferred(
+                        instance,
+                        caller,
+                        callable,
+                        function_object,
+                        code,
+                        bound_self,
+                        args,
+                        opcode,
+                    ) {
                         return result;
                     }
                 }
@@ -567,9 +581,110 @@ pub(crate) fn call_from_bytecode(
     }
     // **P0 起按帧**（原为实例级单 Cell）：嵌套挂起/回调时不会互相串。
     caller.set_deferred_target(Some(callable));
-    let result = call_callable(instance, callable, bound_self, args, kwargs, opcode);
+    let result = call_callable(instance, callable, bound_self, args.to_vec(), kwargs, opcode);
     caller.set_deferred_target(None);
     result
+}
+
+/// 无默认／无闭包／无 kwargs／精确位置参数的脚本函数：切片绑 locals 后交驱动。
+///
+/// 命中则返回 `Some`；形状不符返回 `None`（调用方再走通用 `call_callable`）。
+/// 语义对齐 `call_callable` 里「deferred_target 匹配 ⇒ DeferredScriptCall」分支。
+fn try_plain_function_deferred(
+    instance: &Instance,
+    _caller: &Frame,
+    _callable: NonNull<Header>,
+    function_object: &FunctionObject,
+    code: &CodeObject,
+    bound_self: Option<NonNull<Header>>,
+    args: &[NonNull<Header>],
+    _opcode: u8,
+) -> Option<Result<NonNull<Header>, ExecError>> {
+    let positional = args.len() + usize::from(bound_self.is_some());
+    if code.has_varargs()
+        || code.has_varkeywords()
+        || code.kwonlyargcount() != 0
+        || positional != code.argcount()
+        || code.nlocals() < code.argcount()
+    {
+        return None;
+    }
+
+    let mut locals = code.take_frame_locals(code.nlocals());
+    let mut index = 0usize;
+    if let Some(self_object) = bound_self {
+        // SAFETY: 调用方持有借用；locals 要自己那份。
+        unsafe { instance.incref_object(self_object.as_ptr()) };
+        locals[index] = Some(self_object);
+        index += 1;
+    }
+    for &value in args {
+        locals[index] = Some(value);
+        index += 1;
+    }
+
+    let code_header = function_object.code();
+    let frame = instance.alloc_frame_reinit(code_header, locals);
+    if let Some(mapping) = function_object.globals() {
+        // SAFETY: 映射由函数持有。
+        unsafe { instance.incref_object(mapping.as_ptr()) };
+        frame.get().set_globals(mapping);
+    }
+
+    if instance.enter_call().is_err() {
+        return Some(Err(instance.raise_builtin_error(
+            "RecursionError",
+            "maximum recursion depth exceeded",
+        )));
+    }
+
+    // 挂起／completion 少见：先探当前帧；普通同步调用不碰 deferred_target Cell。
+    if let Some(caller_header) = instance.current_frame() {
+        // SAFETY: 当前执行帧存活。
+        let current = unsafe { &*caller_header.as_ptr().cast::<Frame>() };
+        if current.suspension_armed() {
+            if let Some(value) = current.suspension_memo_hit(instance) {
+                instance.leave_call();
+                return Some(Ok(value));
+            }
+            current.arm_suspension(false);
+            let raw = frame.as_ptr().cast::<Header>();
+            core::mem::forget(frame);
+            return Some(Err(ExecError::SuspendScriptCall { frame: raw }));
+        }
+        if let Some(mode) = current.take_call_completion() {
+            let mut result_override = None;
+            let mut next_default = None;
+            let mut text_label = None;
+            let mut native_child = false;
+            match mode {
+                FrameCallCompletion::Result => {}
+                FrameCallCompletion::Override(value) => result_override = Some(value),
+                FrameCallCompletion::NextDefault(value) => next_default = Some(value),
+                FrameCallCompletion::Text(label) => text_label = Some(label),
+                FrameCallCompletion::NativeChild => native_child = true,
+            }
+            let raw = frame.as_ptr().cast::<Header>();
+            core::mem::forget(frame);
+            return Some(Err(ExecError::DeferredScriptCall {
+                frame: raw,
+                result_override,
+                next_default,
+                text_label,
+                native_child,
+            }));
+        }
+    }
+
+    let raw = frame.as_ptr().cast::<Header>();
+    core::mem::forget(frame);
+    Some(Err(ExecError::DeferredScriptCall {
+        frame: raw,
+        result_override: None,
+        next_default: None,
+        text_label: None,
+        native_child: false,
+    }))
 }
 
 pub(crate) fn call_callable(

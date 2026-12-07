@@ -49,6 +49,22 @@ pub(crate) enum QuickFused {
     LoadAttrLocal { local: u32, attr_index: u32, attr_offset: usize, next_offset: usize },
     /// **W8-4**：`LOAD_FAST_BORROW obj; LOAD_SMALL_INT c; STORE_ATTR 名` 直接写。
     StoreAttrLocalConst { local: u32, amount: i64, attr_index: u32, attr_offset: usize, next_offset: usize },
+    /// **B2**：`LOAD_FAST[_BORROW] x; LOAD_SMALL_INT/LOAD_CONST c; BINARY_OP add|sub`
+    /// ⇒ 直接算 `x ± c` 压栈（两侧都是精确 `int` 才命中，否则回落原指令）。
+    LocalBinConst { local: u32, amount: i64, subtract: bool, next_offset: usize },
+    /// **B2**：`LOAD_FAST[_BORROW] x; LOAD_SMALL_INT/LOAD_CONST c; COMPARE_OP`
+    /// ⇒ 直接压 `bool`（两侧都是精确 `int` 才命中，否则回落原指令）。
+    CompareLocalConst { local: u32, amount: i64, cmp_index: u32, next_offset: usize },
+    /// **B2**：`LOAD_GLOBAL fn|; LOAD_FAST[_BORROW] x; const; BINARY_OP add|sub; CALL 1`
+    /// ⇒ 取全局可调用、算 `x ± c` 当唯一位置实参，直接发起调用（非精确 int 回落原指令）。
+    CallGlobalLocalConst {
+        global_index: u32,
+        local: u32,
+        amount: i64,
+        subtract: bool,
+        call_opcode: u8,
+        next_offset: usize,
+    },
     /// **B**：`LOAD_FAST_BORROW obj; LOAD_ATTR method|; CALL 0`——方法体为 `return self.attr` 时直读。
     CallMethodAttrGet {
         local: u32,

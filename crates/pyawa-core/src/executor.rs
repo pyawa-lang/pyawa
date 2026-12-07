@@ -2614,15 +2614,15 @@ const DISPATCH_GROUPS: &[(OpGroup, &[&str])] = &[
     ),
 ];
 
-/// **每条指令一次查表**（round 249 性能，A2-4）：编号 → `(分派组, 名字)`。
+/// 编号 → `(分派组, 名字)` 表（round 249 性能，A2-4）。
 ///
 /// 表在**首次执行**时由 `DISPATCH_GROUPS` × `opcode::opcode(名字)` 建（名字是唯一真相 ⇒
-/// 仍满足 `BC-50` 的"一律按名字分派、不依赖具体编号"✓）。热路径只剩：一次 `OnceLock` 读＋
-/// 一次数组下标 ⇒ 不再 `opcode::opname()` ＋ 对 ~200 个字符串做 match ✗。
-fn instruction_term(opcode_number: u8) -> Option<(OpGroup, &'static str)> {
+/// 仍满足 `BC-50` 的"一律按名字分派、不依赖具体编号"✓）。`run_frame` 在循环外取一次表引用，
+/// 每条指令只剩一次数组下标 ⇒ 不再 `opcode::opname()` ＋ 对 ~200 个字符串做 match ✗。
+fn instruction_terms() -> &'static [Option<(OpGroup, &'static str)>; 256] {
     static TERMS: std::sync::OnceLock<[Option<(OpGroup, &'static str)>; 256]> =
         std::sync::OnceLock::new();
-    let terms = TERMS.get_or_init(|| {
+    TERMS.get_or_init(|| {
         let mut table: [Option<(OpGroup, &'static str)>; 256] = [None; 256];
         for (group, names) in DISPATCH_GROUPS {
             for name in *names {
@@ -2634,8 +2634,7 @@ fn instruction_term(opcode_number: u8) -> Option<(OpGroup, &'static str)> {
             }
         }
         table
-    });
-    terms.get(opcode_number as usize).copied().flatten()
+    })
 }
 
 
@@ -2856,6 +2855,8 @@ fn run_frame<'a>(
     // （在循环外读一次本地量 ⇒ 每条指令只剩一个分支 ✓）；命中位由分配器置、这里**取走**并抛
     // 可捕获的 `MemoryError`（不 abort ✗）。处理块／`finally` 照常能跑 ✓。
     let memory_limit = instance.memory_limit();
+    // 分派表在循环外取一次（`OnceLock` 原子读不再落到每条指令上）。
+    let terms = instruction_terms();
     loop {
         let Some(instruction) = fetch_instruction(decoded_plan.map(|v| &**v), &mut slot.decoder)? else {
             break;
@@ -2937,7 +2938,7 @@ fn run_frame<'a>(
         // **BC-50：仍按名字分派，禁止依赖具体编号** —— 但每条指令只做一次**静态表查**：
         // 编号 → (分派组, 名字)（表由名字建 ✓）；不再 `opname()` ＋ 对 ~200 个名字做字符串 match ✗
         //（round 249 性能，A2-4）。
-        let Some((group, name)) = instruction_term(opcode_number) else {
+        let Some((group, name)) = terms[opcode_number as usize] else {
             return Err(ExecError::NotImplemented { opcode: opcode_number });
         };
 
@@ -3527,8 +3528,6 @@ fn execute_stack<'a>(
                 if stack.len() == 1 {
                     return Ok(ExecOutcome::Returned(value));
                 }
-                // 先取成**新引用**（`value` 借用子帧值栈），再弹帧释放那一份。
-                let raw = runtime::value_into_raw(instance, value);
                 let mut child = stack.pop().expect("上面已判非底");
                 instance.leave_call();
                 // **A-2a**：委托帧要收生成器记账（置 finished／清 running／还引用）。
@@ -3539,6 +3538,30 @@ fn execute_stack<'a>(
                 let text_label = child.text_label.take();
                 let native_child = child.native_child;
                 child.finish_delegate(instance, true);
+                // 普通同步返回：内联小整数／None／bool 直接压父栈标签，避免
+                // `value_into_raw` 的单例 incref 再 `try_tag`＋release。
+                let plain_return = override_result.is_none()
+                    && next_default.is_none()
+                    && text_label.is_none()
+                    && !native_child
+                    && !resume_op
+                    && delegate_mode.is_none();
+                if plain_return {
+                    let tag = match &value {
+                        Value::None => Some(crate::TaggedValue::none()),
+                        Value::Bool(flag) => Some(crate::TaggedValue::bool(*flag)),
+                        Value::Int(number) => crate::TaggedValue::try_small_int(*number),
+                        Value::Object(_) => None,
+                    };
+                    if let Some(tag) = tag {
+                        drop(child);
+                        let parent = stack.last_mut().expect("父帧存在");
+                        parent.frame.get().push_tagged(tag)?;
+                        continue;
+                    }
+                }
+                // 对象返回值可能借用子帧值栈 ⇒ 物化后再丢子帧。
+                let raw = runtime::value_into_raw(instance, value);
                 drop(child);
                 let parent = stack.last_mut().expect("父帧存在");
                 if let Some(overridden) = override_result {
@@ -3749,10 +3772,15 @@ fn execute_stack<'a>(
                     parent.decoder.set_position(ip);
                     continue;
                 }
-                // **接管语义**（与 `CALL` 指令同款）：`raw` 是 `value_into_raw` 交出的**新引用**，
-                // `Frame::push` 直接接手；不能用借用语义的 `runtime::push`（那会再加一份 ⇒ 每次
-                // 脚本调用漏一个返回值引用——`bad_exit_does_not_leak` 实测抓到的就是这个）。
-                parent.frame.get().push(raw)?;
+                // **接管语义**（与 `CALL` 指令同款）：`raw` 是 `value_into_raw` 交出的**新引用**。
+                // 非 plain 路径仍可能物化出小整数单例 ⇒ 折回标签。
+                if let Some(tag) = crate::TaggedValue::try_tag_borrowed(instance, raw) {
+                    // SAFETY: 标签不持有 raw 那份引用 ⇒ 归还。
+                    unsafe { instance.release_object(raw.as_ptr()) };
+                    parent.frame.get().push_tagged(tag)?;
+                } else {
+                    parent.frame.get().push(raw)?;
+                }
                 continue;
             }
             Ok(FrameEvent::Yield(value)) => {

@@ -8,7 +8,7 @@
 //! 指令的**语义**由执行器（下一步）按 `BC-49` 的起步指令集实现。
 
 use crate::HotId;
-use core::cell::{Cell, RefCell};
+use core::cell::{Cell, RefCell, UnsafeCell};
 use core::ptr::NonNull;
 
 use crate::builtin_objects::{BuiltinFunctionObject, MethodObject};
@@ -244,7 +244,7 @@ py_object! {
         /// 本帧执行的 code object：**帧持有它的一份引用**（`OM-16`）。
         code: RefCell<Option<NonNull<Header>>>,
         /// **BC-42**／**BC-44**：局部槽数组，长度 = `co_nlocals`。
-        locals: RefCell<Vec<Option<NonNull<Header>>>>,
+        locals: UnsafeCell<Vec<Option<NonNull<Header>>>>,
         /// **W3a**：按指令偏移缓存属性安全形状（不改字节码/ABI）。
         attr_cache: RefCell<Vec<AttrCacheEntry>>,
         /// **`LOAD_NAME`／`STORE_NAME` 的落点**：类体／模块帧的"局部变量"是一个**映射**
@@ -254,7 +254,7 @@ py_object! {
         /// 类体帧取定义处那一层，模块体没有单独的一层（此时就是它的命名空间）。
         globals: RefCell<Option<NonNull<Header>>>,
         /// **BC-42**／**BC-43**：值栈，深度上界 = `co_stacksize`（B：`TaggedValue`）。
-        stack: RefCell<Vec<TaggedValue>>,
+        stack: UnsafeCell<Vec<TaggedValue>>,
         /// **BC-45** ＋ **localsplus 统一索引**（第 82 轮）：cell 槽数组，**下标是 cell 序号**
         /// （`cellvars` 在前、`freevars` 在后），由 `slot_to_cell` 把**槽号**翻过来。
         /// 也就是说：`locals` 按槽号、`cells` 按 cell 序号 —— 两套编号的桥就是这个映射。
@@ -314,10 +314,37 @@ py_object! {
 }
 
 impl Frame {
+    /// 热路径读局部槽（无 `RefCell` 借用旗；GIL 下单线程执行保证不别名）。
+    #[inline]
+    fn locals_ref(&self) -> &Vec<Option<NonNull<Header>>> {
+        // SAFETY: 执行器持有帧时不与其它 `&mut` 局部别名重叠。
+        unsafe { &*self.locals.get() }
+    }
+
+    /// 热路径写局部槽。
+    #[inline]
+    fn locals_mut(&self) -> &mut Vec<Option<NonNull<Header>>> {
+        // SAFETY: 同上。
+        unsafe { &mut *self.locals.get() }
+    }
+
+    /// 热路径读值栈。
+    #[inline]
+    fn stack_ref(&self) -> &Vec<TaggedValue> {
+        // SAFETY: 同上。
+        unsafe { &*self.stack.get() }
+    }
+
+    /// 热路径写值栈。
+    #[inline]
+    fn stack_mut(&self) -> &mut Vec<TaggedValue> {
+        // SAFETY: 同上。
+        unsafe { &mut *self.stack.get() }
+    }
+
     /// **临时插桩**（第 171／172 轮）：看一眼值栈（底在前 ✓）；**借用**身份指针（不 incref）。
     pub fn stack_snapshot(&self, instance: &Instance) -> Vec<NonNull<Header>> {
-        self.stack
-            .borrow()
+        self.stack_ref()
             .iter()
             .copied()
             .filter_map(|slot| slot.identity_ptr(instance))
@@ -326,7 +353,7 @@ impl Frame {
     /// **`frame.clear()` 的实现**（round 126）：释放局部槽（含形参 ✓）、值栈、cell、恢复点、
     /// 回溯挂起与 `f_back`；**保留** `code`／`globals`／`namespace`／`f_builtins` ✓。
     pub fn clear_for_python(&self, instance: &Instance) {
-        for (index, slot) in self.locals.borrow_mut().iter_mut().enumerate() {
+        for (index, slot) in self.locals_mut().iter_mut().enumerate() {
             if let Some(value) = slot.take() {
                 if crate::diag::dangling_mode() {
                     instance.assert_live(value, &format!("clear 局部槽 {index}"));
@@ -335,7 +362,7 @@ impl Frame {
                 unsafe { instance.release_object(value.as_ptr()) };
             }
         }
-        for value in core::mem::take(&mut *self.stack.borrow_mut()) {
+        for value in core::mem::take(&mut *self.stack_mut()) {
             value.drop_owned(instance);
         }
         for cell in self.cells.borrow_mut().iter_mut() {
@@ -380,7 +407,7 @@ impl Frame {
     /// （`BC-54`／`decode.rs` 的注释就写着「`depth` 是进入处理块时要弹到的栈深」✓，而派发器**漏了这一步** ✗）。
     /// 返回被弹下来的值 ✓（**调用方负责归还引用** ✓）；标签槽在此物化。
     pub fn truncate_stack(&self, instance: &Instance, depth: usize) -> Vec<NonNull<Header>> {
-        let mut stack = self.stack.borrow_mut();
+        let stack = self.stack_mut();
         let mut removed = Vec::new();
         while stack.len() > depth {
             match stack.pop() {
@@ -451,11 +478,11 @@ impl Frame {
             header: Header::new(ty),
             code: RefCell::new(Some(code_reference)),
             f_back: RefCell::new(None),
-            locals: RefCell::new(locals),
+            locals: UnsafeCell::new(locals),
             attr_cache: RefCell::new(Vec::new()),
             namespace: RefCell::new(None),
             globals: RefCell::new(None),
-            stack: RefCell::new(info.take_frame_stack(info.stacksize())),
+            stack: UnsafeCell::new(info.take_frame_stack(info.stacksize())),
             cells: RefCell::new(info.take_frame_cells(info.ncellvars() + info.nfreevars())),
             layout: info.layout_ptr(),
             instruction_pointer: Cell::new(0),
@@ -474,6 +501,47 @@ impl Frame {
             call_completion: RefCell::new(None),
             native_plan_armed: Cell::new(false),
         }
+    }
+
+    /// 池中已 `frame_clear` 的帧：原地装入 code／locals（保留 header／GC 链，免整帧
+    /// `drop_in_place`＋临时 `Frame` 构造）。`code_header` 须为**新引用**（本帧接手）。
+    ///
+    /// # Safety
+    /// `ptr` 必须指向本实例帧池里、已 clear、仍挂 live／GC 链的 `Frame`。
+    pub(crate) unsafe fn reinit_cleared(
+        ptr: NonNull<Self>,
+        code_header: NonNull<Header>,
+        locals: Vec<Option<NonNull<Header>>>,
+    ) {
+        // SAFETY: 调用方保证 ptr 为已 clear 的存活帧。
+        let frame = unsafe { &mut *ptr.as_ptr() };
+        // SAFETY: code_header 为新引用，且为 CodeObject。
+        let info = unsafe { &*code_header.as_ptr().cast::<crate::code::CodeObject>() };
+        *frame.code.borrow_mut() = Some(code_header);
+        *frame.f_back.borrow_mut() = None;
+        *frame.locals_mut() = locals;
+        frame.attr_cache.borrow_mut().clear();
+        *frame.namespace.borrow_mut() = None;
+        *frame.globals.borrow_mut() = None;
+        *frame.stack_mut() = info.take_frame_stack(info.stacksize());
+        *frame.cells
+            .borrow_mut() = info.take_frame_cells(info.ncellvars() + info.nfreevars());
+        frame.layout = info.layout_ptr();
+        frame.instruction_pointer.set(0);
+        frame.exception_cursor.set(0);
+        *frame.pending_raise.borrow_mut() = None;
+        frame.trace_active.set(false);
+        frame.trace_last_line.set(-1);
+        *frame.resume.borrow_mut() = None;
+        frame.stacksize = info.stacksize();
+        frame.suspended.set(false);
+        *frame.generator.borrow_mut() = None;
+        frame.suspended_yield_from.set(false);
+        frame.yield_from_return_target.set(0);
+        *frame.suspension.borrow_mut() = None;
+        frame.deferred_target.set(None);
+        *frame.call_completion.borrow_mut() = None;
+        frame.native_plan_armed.set(false);
     }
 
     /// **`__build_class__`**：造一个把局部变量放在**映射**里的帧（类体／模块级代码用）。
@@ -551,7 +619,7 @@ impl Frame {
 
     /// 值栈当前深度。
     pub fn depth(&self) -> usize {
-        self.stack.borrow().len()
+        self.stack_ref().len()
     }
 
     /// **BC-43**：入栈。`value` 是**新引用**（`OM-16`），成功后由帧托管；
@@ -578,7 +646,7 @@ impl Frame {
     /// 压入标签槽或指针槽（B Phase1）。
     #[inline]
     pub fn push_tagged(&self, value: TaggedValue) -> Result<(), FrameError> {
-        let mut stack = self.stack.borrow_mut();
+        let stack = self.stack_mut();
         if stack.len() >= self.stacksize {
             return Err(FrameError::StackOverflow { capacity: self.stacksize });
         }
@@ -598,7 +666,7 @@ impl Frame {
     }
 
     pub fn swap_from_top(&self, index: usize) -> Result<(), FrameError> {
-        let mut stack = self.stack.borrow_mut();
+        let stack = self.stack_mut();
         let length = stack.len();
         if index == 0 || index > length {
             if Self::stack_debug() {
@@ -618,11 +686,12 @@ impl Frame {
     /// 出栈为标签字（调用方按槽类型 `drop_owned`／`into_owned_ptr`）。
     #[inline]
     pub fn pop_tagged(&self) -> Result<TaggedValue, FrameError> {
-        if Self::stack_debug() {
-            eprintln!("[pop] 弹前深={}", self.stack.borrow().len());
-        }
-        let popped = self.stack.borrow_mut().pop();
+        let stack = self.stack_mut();
+        let depth = stack.len();
+        let popped = stack.pop();
+        // 诊断开关只在**失败**时查（正常路径不再每弹一次读 `OnceLock`）。
         if popped.is_none() && Self::stack_debug() {
+            eprintln!("[pop] 弹前深={depth}");
             eprintln!("[stack_underflow] pop() 空栈；回溯：\n{}", std::backtrace::Backtrace::force_capture());
         }
         popped.ok_or(FrameError::StackUnderflow)
@@ -637,7 +706,7 @@ impl Frame {
     /// **W3c**：热路径出栈为标签字。
     #[inline]
     pub(crate) fn pop_tagged_fast(&self) -> TaggedValue {
-        self.stack.borrow_mut().pop().expect("有效字节码的值栈不会下溢")
+        self.stack_mut().pop().expect("有效字节码的值栈不会下溢")
     }
 
     /// **W3c**：热路径顶读身份指针（不转移所有权、标签不 incref）。
@@ -651,7 +720,7 @@ impl Frame {
     /// **W3c**：热路径顶读标签字（不转移所有权、不物化）。
     #[inline]
     pub(crate) fn peek_tagged_fast(&self) -> TaggedValue {
-        *self.stack.borrow().last().expect("有效字节码的值栈不会空读")
+        *self.stack_ref().last().expect("有效字节码的值栈不会空读")
     }
 
     /// 只看栈顶身份指针（**借用**，不转移所有权）。
@@ -663,7 +732,7 @@ impl Frame {
 
     /// 只看栈顶标签字（不转移所有权）。
     pub fn peek_tagged(&self) -> Result<TaggedValue, FrameError> {
-        let top = self.stack.borrow().last().copied();
+        let top = self.stack_ref().last().copied();
         if top.is_none() && Self::stack_debug() {
             eprintln!("[stack_underflow] peek() 空栈；回溯：\n{}", std::backtrace::Backtrace::force_capture());
         }
@@ -679,7 +748,7 @@ impl Frame {
 
     /// 从栈顶往下第 `index` 项的标签字（**1 起数**，不转移所有权）。
     pub fn peek_tagged_from_top(&self, index: usize) -> Result<TaggedValue, FrameError> {
-        let stack = self.stack.borrow();
+        let stack = self.stack_ref();
         if index == 0 || index > stack.len() {
             if Self::stack_debug() {
                 eprintln!("[stack_underflow] peek_from_top index={index} len={}；回溯：\n{}", stack.len(), std::backtrace::Backtrace::force_capture());
@@ -691,7 +760,7 @@ impl Frame {
 
     /// **BC-44**：局部槽数。
     pub fn local_count(&self) -> usize {
-        self.locals.borrow().len()
+        self.locals_ref().len()
     }
 
     /// **W3c**：无 cell/free 槽时直读 locals（热路径）。
@@ -702,7 +771,7 @@ impl Frame {
 
     #[inline]
     pub(crate) fn local_plain(&self, slot: usize) -> Option<NonNull<Header>> {
-        self.locals.borrow().get(slot).copied().flatten()
+        self.locals_ref().get(slot).copied().flatten()
     }
 
     /// 读**槽**（**借用**）。cell／free 槽给的是**那个 cell 对象**（闭包元组要的正是它，
@@ -713,7 +782,7 @@ impl Frame {
         if let Some(cell) = self.cell_index(slot) {
             return self.cell_at(cell);
         }
-        let locals = self.locals.borrow();
+        let locals = self.locals_ref();
         locals
             .get(slot)
             .copied()
@@ -752,11 +821,11 @@ impl Frame {
         if self.slot_kind(slot) != SlotKind::Local {
             return Err(FrameError::SlotOutOfRange {
                 slot,
-                count: self.locals.borrow().len(),
+                count: self.locals_ref().len(),
                 site: "replace_local_same",
             });
         }
-        let mut locals = self.locals.borrow_mut();
+        let locals = self.locals_mut();
         match locals.get_mut(slot) {
             Some(cell) => {
                 *cell = Some(value);
@@ -772,7 +841,7 @@ impl Frame {
 
     /// **`MAKE_CELL` 的初值来源**：读**原样的**局部槽（此时它还可能是参数值，不是 cell）。
     pub fn raw_local(&self, slot: usize) -> Option<NonNull<Header>> {
-        self.locals.borrow().get(slot).copied().flatten()
+        self.locals_ref().get(slot).copied().flatten()
     }
 
     /// 这个槽是不是 cell／free（`MAKE_CELL` 与调试用）。
@@ -805,13 +874,13 @@ impl Frame {
         // 先前只认 `SlotKind::Free` ✗ ⇒ **`Cell` 槽**（尤其追加的那些 ✓）直接落进 `locals` ✗ ⇒ 越界 ✗
         // —— 实测 `import os` 的 `SlotOutOfRange { slot: 5, count: 5, site: "set_local" }` 正是它 ✓。
         if self.slot_kind(slot) != SlotKind::Local
-            && slot >= self.locals.borrow().len()
+            && slot >= self.locals_ref().len()
             && self.cell_index(slot).is_some()
         {
             let cell = self.cell_index(slot).expect("刚查过 ✓");
             return self.set_cell_at(cell, value);
         }
-        let mut locals = self.locals.borrow_mut();
+        let locals = self.locals_mut();
         let count = locals.len();
         match locals.get_mut(slot) {
             Some(slot) => Ok(core::mem::replace(slot, value)),
@@ -1206,7 +1275,7 @@ impl Frame {
         if self.suspended.get() {
             return Err(FrameError::WrongSuspendState { suspended: true });
         }
-        let stack = core::mem::take(&mut *self.stack.borrow_mut());
+        let stack = core::mem::take(&mut *self.stack_mut());
         *self.resume.borrow_mut() = Some(ResumePoint {
             instruction_pointer: self.instruction_pointer.get(),
             exception_cursor: self.exception_cursor.get(),
@@ -1260,7 +1329,7 @@ impl Frame {
         if let Some(point) = self.resume.borrow_mut().take() {
             self.instruction_pointer.set(point.instruction_pointer);
             self.exception_cursor.set(point.exception_cursor);
-            *self.stack.borrow_mut() = point.stack;
+            *self.stack_mut() = point.stack;
         }
         self.suspended.set(false);
         // **A-2b**：「挂起于 `yield from`」只在**挂起态**有意义；恢复执行后立刻清掉，
@@ -1308,12 +1377,12 @@ unsafe fn frame_traverse(ptr: *mut Header, visit: &mut dyn FnMut(*mut Header)) {
     if let Some(parent) = *frame.f_back.borrow() {
         visit(parent.as_ptr());
     }
-    for slot in frame.locals.borrow().iter() {
+    for slot in frame.locals_ref().iter() {
         if let Some(value) = slot {
             visit(value.as_ptr());
         }
     }
-    for value in frame.stack.borrow().iter() {
+    for value in frame.stack_ref().iter() {
         if let Some(ptr) = value.as_ptr() {
             visit(ptr.as_ptr());
         }
@@ -1388,7 +1457,7 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
     // **形参所有权**（round 98 起默认）：帧拥有前 `argcount` 个槽 ⇒ 全部释放 ✓；
     // 应急回退 `PYAWA_FRAME_OWN=0` ⇒ 维持旧模型（形参槽只清空、不释放 ✓）。
     let own_params = crate::instance::frame_own_params();
-    for (index, slot) in frame.locals.borrow_mut().iter_mut().enumerate() {
+    for (index, slot) in frame.locals_mut().iter_mut().enumerate() {
         if index < param_slots && !own_params {
             // 形参槽：所有权在调用方（`CALL`）一侧 ✓ ⇒ 这里只清空、不释放 ✓。
             *slot = None;
@@ -1403,8 +1472,8 @@ unsafe fn frame_clear(ptr: *mut Header, instance: &Instance) {
             unsafe { instance.release_object(value.as_ptr()) };
         }
     }
-    let locals_buffer = core::mem::take(&mut *frame.locals.borrow_mut());
-    let mut stack_buffer = core::mem::take(&mut *frame.stack.borrow_mut());
+    let locals_buffer = core::mem::take(frame.locals_mut());
+    let mut stack_buffer = core::mem::take(frame.stack_mut());
     for value in &stack_buffer {
         value.drop_owned(instance);
     }

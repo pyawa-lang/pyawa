@@ -23,6 +23,16 @@ fn const_amount(
     None
 }
 
+/// `BINARY_OP` 的 `oparg` → `Some(true)`＝减法、`Some(false)`＝加法（其余运算给 `None`）。
+fn binop_is_add_sub(oparg: u32) -> Option<bool> {
+    let (name, _) = crate::opcode::get_nb_ops().get(oparg as usize)?;
+    match *name {
+        "NB_SUBTRACT" => Some(true),
+        "NB_ADD" => Some(false),
+        _ => None,
+    }
+}
+
 enum Added { New(NonNull<Header>), InPlace(NonNull<Header>) }
 
 fn is_exact_int(instance: &Instance, value: core::ptr::NonNull<crate::Header>) -> Option<i64> {
@@ -618,6 +628,87 @@ pub(crate) fn ensure(instance: &Instance, code: &CodeObject) {
             next_offset,
             discard,
         });
+    }
+    // **B2**：`LOAD_FAST[_BORROW] x; const; BINARY_OP add|sub | COMPARE_OP` 三段融合；
+    // `LOAD_GLOBAL fn|; LOAD_FAST[_BORROW] x; const; BINARY_OP; CALL 1` 五段融合。
+    // 只命中"实参两侧都是精确 int"的形态（探针失败回落原指令 ⇒ 语义只在通用处理里）。
+    let compare_op = crate::opcode::opcode("COMPARE_OP").map(|op| op as u8);
+    let mut jump_targets: Vec<usize> = instructions
+        .iter()
+        .filter_map(|probe| probe.jump_target())
+        .collect();
+    jump_targets.sort_unstable();
+    let is_target = |offset: usize| jump_targets.binary_search(&offset).is_ok();
+    for index in 0..instructions.len().saturating_sub(4) {
+        let (a, b, c, d, e) = (
+            &instructions[index],
+            &instructions[index + 1],
+            &instructions[index + 2],
+            &instructions[index + 3],
+            &instructions[index + 4],
+        );
+        if Some(a.opcode) != load_global
+            || a.oparg & 1 == 0
+            || (Some(b.opcode) != load_fast && Some(b.opcode) != load_fast_borrow)
+            || (Some(c.opcode) != load_small && Some(c.opcode) != load_const)
+            || Some(d.opcode) != binary
+            || Some(e.opcode) != call_op
+            || e.oparg != 1
+            || entries[a.offset].is_some()
+        {
+            continue;
+        }
+        if is_target(b.offset) || is_target(c.offset) || is_target(d.offset) || is_target(e.offset) {
+            continue;
+        }
+        let Some(amount) = const_amount(instance, code, c, load_small, load_const) else { continue; };
+        let Some(subtract) = binop_is_add_sub(d.oparg) else { continue; };
+        entries[a.offset] = Some(QuickFused::CallGlobalLocalConst {
+            global_index: a.oparg >> 1,
+            local: b.oparg,
+            amount,
+            subtract,
+            call_opcode: e.opcode,
+            next_offset: e.offset + e.size,
+        });
+    }
+    for index in 0..instructions.len().saturating_sub(2) {
+        let (a, b, c) = (
+            &instructions[index],
+            &instructions[index + 1],
+            &instructions[index + 2],
+        );
+        if (Some(a.opcode) != load_fast && Some(a.opcode) != load_fast_borrow)
+            || (Some(b.opcode) != load_small && Some(b.opcode) != load_const)
+            || entries[a.offset].is_some()
+        {
+            continue;
+        }
+        if is_target(b.offset) || is_target(c.offset) {
+            continue;
+        }
+        let Some(amount) = const_amount(instance, code, b, load_small, load_const) else { continue; };
+        let next_offset = c.offset + c.size;
+        if Some(c.opcode) == binary {
+            let Some(subtract) = binop_is_add_sub(c.oparg) else { continue; };
+            entries[a.offset] = Some(QuickFused::LocalBinConst {
+                local: a.oparg,
+                amount,
+                subtract,
+                next_offset,
+            });
+        } else if Some(c.opcode) == compare_op {
+            let cmp_index = c.oparg >> 5;
+            if cmp_index as usize >= crate::opcode::get_cmp_op().len() {
+                continue;
+            }
+            entries[a.offset] = Some(QuickFused::CompareLocalConst {
+                local: a.oparg,
+                amount,
+                cmp_index,
+                next_offset,
+            });
+        }
     }
     let has_any = entries.iter().any(Option::is_some) || blocks.iter().any(Option::is_some);
     let attr_slots = (0..words).map(|_| core::cell::Cell::new(None)).collect();
@@ -1627,6 +1718,82 @@ pub(crate) fn try_execute(
         Some(QuickFused::AddConstLocal { local, amount, next_offset }) => {
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
             finish_quick(instance, frame, plan, local, result, next_offset, decoder)
+        }
+        Some(QuickFused::LocalBinConst { local, amount, subtract, next_offset }) => {
+            let Some(pointer) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(current) = is_exact_int(instance, pointer) else { return Ok(false); };
+            let value = if subtract {
+                current.checked_sub(amount)
+            } else {
+                current.checked_add(amount)
+            };
+            let Some(value) = value else { return Ok(false); };
+            match crate::TaggedValue::try_small_int(value) {
+                Some(tag) => frame.push_tagged(tag)?,
+                None => frame.push(instance.new_int(value))?,
+            }
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(next_offset);
+            Ok(true)
+        }
+        Some(QuickFused::CompareLocalConst { local, amount, cmp_index, next_offset }) => {
+            let Some(pointer) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(left) = is_exact_int(instance, pointer) else { return Ok(false); };
+            let Some(operator) = crate::opcode::get_cmp_op().get(cmp_index as usize).copied() else {
+                return Ok(false);
+            };
+            let truth = match operator {
+                "==" => left == amount,
+                "!=" => left != amount,
+                "<" => left < amount,
+                "<=" => left <= amount,
+                ">" => left > amount,
+                ">=" => left >= amount,
+                _ => return Ok(false),
+            };
+            frame.push_tagged(crate::TaggedValue::bool(truth))?;
+            plan.hits.set(plan.hits.get() + 1);
+            decoder.set_position(next_offset);
+            Ok(true)
+        }
+        Some(QuickFused::CallGlobalLocalConst {
+            global_index,
+            local,
+            amount,
+            subtract,
+            call_opcode,
+            next_offset,
+        }) => {
+            let Some(pointer) = frame.local_plain(local as usize) else { return Ok(false); };
+            let Some(current) = is_exact_int(instance, pointer) else { return Ok(false); };
+            let value = if subtract {
+                current.checked_sub(amount)
+            } else {
+                current.checked_add(amount)
+            };
+            let Some(value) = value else { return Ok(false); };
+            let Some(callable) = global_load(instance, frame, code, plan, global_index as usize) else {
+                return Ok(false);
+            };
+            // 调用期间全局名可能被改／删 ⇒ 先持一份引用（与被弹栈的实参一样是"新引用"）。
+            unsafe { instance.incref_object(callable.as_ptr()) };
+            let argument = instance.new_int(value);
+            // **先推进解码位置**：被调方是脚本帧时这里返回 `DeferredScriptCall`，驱动压子帧后
+            // 回到本帧续跑；位置必须已经指向 CALL 之后（与通用 `CALL` 指令同口径）。
+            decoder.set_position(next_offset);
+            let result = crate::executor::call::call_from_bytecode(
+                instance,
+                frame,
+                callable,
+                None,
+                &[argument],
+                Vec::new(),
+                call_opcode,
+            );
+            unsafe { instance.release_object(callable.as_ptr()) };
+            frame.push(result?)?;
+            plan.hits.set(plan.hits.get() + 1);
+            Ok(true)
         }
         Some(QuickFused::AddConstLocalFromStoreLoad { store_slot, local, amount, next_offset }) => {
             let Some(result) = apply_add(local, amount) else { return Ok(false); };
