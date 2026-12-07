@@ -1,6 +1,6 @@
 # NEXT（2026-12-07 · 调用路径提速战役收尾）
 
-- **HEAD**：`2920f95`（代码轮未提交内容见 `docs/rounds/04-post-m6-01.md` round 334）
+- **HEAD**：`afc1a4d`（round 334 已提交，详见 `docs/rounds/04-post-m6-01.md` round 334）
 - **分支**：`perf/b-struct`（`archive/pre-call-fast`＝战役起点 tip；`archive/pre-b-struct`＝`fa9b4c85`）
 - **上一战役**：`bench_general` 几何 1.12×（≤6×）
 - **本战役**：通用 CALL／帧路径（少参数栈上参数、帧池重入、标签值穿透、超指令融合、GC 退避）
