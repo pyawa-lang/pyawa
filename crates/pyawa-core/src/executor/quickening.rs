@@ -1135,10 +1135,11 @@ pub(crate) fn try_block(
     finish_quick(instance, frame, plan, local, added, offset, decoder)
 }
 
-/// **B**：`for` + 极简方法／全局调用的原生整段推进。
+/// **B**：`for` + 极简方法／全局调用的原生推进。
 ///
-/// 在无 trace／无挂起／无内存配额／无用户代码的前提下，丢弃的 AttrGet 无副作用可整段跳过；
-/// AttrSet(循环变量) 只写最后一次；GlobalAdd1 一次加上 remaining。
+/// 每轮核对类型版本和函数指针；中途换方法或全局就停，把剩余迭代交回解释器。
+/// 丢弃的 AttrGet 先调用一次确认无副作用，其后只推进迭代器。
+/// AttrSet(循环变量) 与 GlobalAdd1 每一轮都真调用。
 fn try_native_simple_call_block(
     instance: &Instance,
     frame: &Frame,

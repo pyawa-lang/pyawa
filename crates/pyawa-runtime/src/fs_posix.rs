@@ -67,7 +67,7 @@ impl PosixFs {
             open: Some(fs_open),
             stat: Some(fs_stat),
             fstat: Some(fs_fstat),
-            // P3-38 S3b-2：目录句柄列表（`/proc/self/fd` 变体）与符号链接创建接上。
+            // P3-38 S3b-2：目录句柄列表（句柄 → 路径再 `read_dir`）与符号链接创建接上。
             listdir: Some(fs_listdir),
             mkdir: Some(fs_mkdir),
             rmdir: Some(fs_rmdir),
@@ -147,10 +147,50 @@ fn path_of(name: *const u8, len: usize) -> Result<std::path::PathBuf, i32> {
     Ok(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(bytes)))
 }
 
+/// 把打开着的目录句柄还原成可 `read_dir` 的路径。
+///
+/// Linux／Android 走 `/proc/self/fd/<fd>`；Darwin 没有该伪目录，改用 `fcntl(F_GETPATH)`。
+#[allow(unsafe_code)]
+fn path_for_open_fd(fd: i32) -> Result<std::path::PathBuf, i32> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        Ok(std::path::PathBuf::from(format!("/proc/self/fd/{fd}")))
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        // Darwin `F_GETPATH`＝50；缓冲按 `PATH_MAX`（1024）留足。
+        const F_GETPATH: i32 = 50;
+        let mut buf = [0u8; 1024];
+        unsafe extern "C" {
+            fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+        }
+        // SAFETY: `buf` 是可写 PATH_MAX 缓冲；`F_GETPATH` 把绝对路径以 NUL 结尾写进去。
+        let rc = unsafe { fcntl(fd, F_GETPATH, buf.as_mut_ptr()) };
+        if rc != 0 {
+            return Err(unsafe { *errno_ptr() });
+        }
+        let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        Ok(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..len])))
+    }
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "tvos",
+        target_os = "watchos"
+    )))]
+    {
+        let _ = fd;
+        Err(fallback_errno("ENOTSUP"))
+    }
+}
+
 /// **目录名列表**（`listdir` 槽的共用实现）：`NUL` 分隔的两段式出参（`out_len` 回**总字节数**）。
 ///
-/// `listdir` 的 ABI 收**句柄**（`open` 过的目录）⇒ 用 `/proc/self/fd/<fd>` 把句柄重新变成
-/// 可读目录（Linux 平台集中点；`std` 的 `read_dir` 给 `OsStr` ⇒ 名字字节原样 ✓）。
+/// `listdir` 的 ABI 收**句柄**（`open` 过的目录）⇒ 先还原成路径，再 `read_dir`
+/// （`std` 的 `file_name()` 是 `OsStr` ⇒ 名字字节原样 ✓）。
 #[allow(unsafe_code)]
 fn listdir_names(state: *mut c_void, handle: Handle) -> Result<Vec<Vec<u8>>, i32> {
     use std::os::fd::AsRawFd;
@@ -164,7 +204,7 @@ fn listdir_names(state: *mut c_void, handle: Handle) -> Result<Vec<Vec<u8>>, i32
             None => return Err(fallback_errno("EBADF")),
         }
     };
-    let directory = format!("/proc/self/fd/{fd}");
+    let directory = path_for_open_fd(fd)?;
     let entries = std::fs::read_dir(&directory).map_err(|error| errno_of(&error))?;
     let mut names = Vec::new();
     for entry in entries {
@@ -342,7 +382,15 @@ fn utimensat_path(path: &std::path::Path, atime_ns: i64, mtime_ns: i64, nofollow
             flags: i32,
         ) -> i32;
     }
+    // Darwin：`AT_FDCWD=-2`，`AT_SYMLINK_NOFOLLOW=0x20`。
+    // 其它 Unix（含 Linux／Android）：`AT_FDCWD=-100`，`AT_SYMLINK_NOFOLLOW=0x100`。
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos"))]
+    const AT_FDCWD: i32 = -2;
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos"))]
+    const AT_SYMLINK_NOFOLLOW: i32 = 0x20;
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos")))]
     const AT_FDCWD: i32 = -100;
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos")))]
     const AT_SYMLINK_NOFOLLOW: i32 = 0x100;
     let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return fallback_errno("EINVAL");

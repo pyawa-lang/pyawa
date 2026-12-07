@@ -48,7 +48,10 @@ if [ "$ALLOW_STALE" = "0" ]; then
   fi
 fi
 
-PROBE=$(mktemp /tmp/hotprobe.XXXX.py)
+# macOS `mktemp` 要求模板以 ≥6 个 X 结尾；CLI 又只收 `.py`／`.pyawa`。
+PROBE=$(mktemp "${TMPDIR:-/tmp}/pyawa-hotprobe.XXXXXX")
+mv "$PROBE" "$PROBE.py"
+PROBE="$PROBE.py"
 python3 "$ROOT/tools/bench_hot.py" --emit | sed "s/2000000/$ITERS/g" > "$PROBE"
 if [ -n "$TIER" ]; then
   python3 - "$PROBE" "$TIER" <<'PY'
@@ -60,7 +63,7 @@ for line in p.read_text().splitlines():
 p.write_text("\n".join(lines) + "\n")
 PY
 fi
-echo "  探针：$ITERS 次／档 ${TIER:+（只跑 $TIER）}"
+echo "  探针：$ITERS 次／档 ${TIER:+（只跑 ${TIER}）}"
 
 OUT="$ROOT/target/hotprofile.txt"
 PERF_DATA="$ROOT/target/hot.data"
@@ -81,15 +84,65 @@ if [ "$MODE" != "callgrind" ] && command -v perf >/dev/null 2>&1 \
   rm -f "$PROBE"; exit 0
 fi
 
-# ② 退回 callgrind —— 明确告知这是降级 ✗
+# ② Darwin：没有 perf／valgrind ⇒ 用系统 `sample`（符号采样；不是 callgrind 指令级）。
+if [ "$(uname -s)" = "Darwin" ] && [ "$MODE" != "callgrind" ] && command -v sample >/dev/null 2>&1; then
+  SAMPLE_OUT="$ROOT/target/hot.sample.txt"
+  rm -f "$SAMPLE_OUT"
+  # B 战役后普通探针可能 <0.3 s；抬到 ≥8e7 次才够盖住 sample 的 3 s 窗口。
+  SAMPLE_ITERS="$ITERS"
+  if [ "$SAMPLE_ITERS" -lt 80000000 ]; then
+    SAMPLE_ITERS=80000000
+  fi
+  SAMPLE_PROBE=$(mktemp "${TMPDIR:-/tmp}/pyawa-hotsample.XXXXXX")
+  mv "$SAMPLE_PROBE" "$SAMPLE_PROBE.py"
+  SAMPLE_PROBE="$SAMPLE_PROBE.py"
+  python3 "$ROOT/tools/bench_hot.py" --emit | sed "s/2000000/$SAMPLE_ITERS/g" > "$SAMPLE_PROBE"
+  if [ -n "$TIER" ]; then
+    python3 - "$SAMPLE_PROBE" "$TIER" <<'PY'
+import sys, pathlib
+p = pathlib.Path(sys.argv[1]); tier = sys.argv[2]
+lines = []
+for line in p.read_text().splitlines():
+    lines.append(("# " + line) if (line.startswith("measure(") and tier not in line) else line)
+p.write_text("\n".join(lines) + "\n")
+PY
+  fi
+  echo "  [sample] Darwin 采样中（无 perf／valgrind；单次探针 ${SAMPLE_ITERS} 次，采样 3 s）"
+  "$BIN" "$SAMPLE_PROBE" >/dev/null 2>&1 &
+  TARGET_PID=$!
+  sample "$TARGET_PID" 3 1 -mayDie -file "$SAMPLE_OUT" >/dev/null 2>&1 || true
+  wait "$TARGET_PID" 2>/dev/null || true
+  rm -f "$SAMPLE_PROBE"
+  {
+    echo "# hotprofile —— Darwin sample（$ITERS 次/档 ${TIER:+;${TIER}}）$("$BIN" --version 2>/dev/null | head -1)"
+    echo "# 读法：Call graph 里计数最高的帧＝病态成本候选"
+    awk '
+      /^Binary Images:/ { exit }
+      /^Call graph:/ { show=1; next }
+      show && /^[[:space:]]+[0-9]+ / { print; n++; if (n >= '"$TOP"') exit }
+    ' "$SAMPLE_OUT" 2>/dev/null
+  } > "$OUT"
+  echo "  报告 → $OUT"; sed -n '1,18p' "$OUT" | cut -c1-120
+  rm -f "$PROBE"
+  exit 0
+fi
+
+# ③ 退回 callgrind —— 明确告知这是降级 ✗
 VG="$(command -v valgrind || echo "$ROOT/target/valgrind/extract/usr/bin/valgrind")"
 ANNOTATE="$(command -v callgrind_annotate || echo "$ROOT/target/valgrind/extract/usr/bin/callgrind_annotate")"
-[ -x "$VG" ] || { echo "既没有 perf 权限也没有 valgrind ✗ —— 先跑 tools/memcheck.sh --setup 或请用户装包" >&2; exit 2; }
+if [ ! -x "$VG" ]; then
+  if [ "$(uname -s)" = "Darwin" ]; then
+    echo "Darwin 没有 perf／valgrind／sample ✗。内存闸用 tools/memcheck.sh（Guard Malloc）。" >&2
+  else
+    echo "既没有 perf 也没有 valgrind ✗ —— Linux 可先跑 tools/memcheck.sh --setup" >&2
+  fi
+  exit 2
+fi
 echo "  ⚠ 降级提示：perf 不可用 ⇒ 改用 callgrind（指令级、慢 ~50×）✗"
 "$VG" --tool=callgrind --callgrind-out-file="$CG_DATA" --cache-sim=no --branch-sim=no \
       "$BIN" "$PROBE" >/dev/null 2>"$CG_DATA.log"
 {
-  echo "# hotprofile —— callgrind（降级；$ITERS 次/档 ${TIER:+；$TIER}）"
+  echo "# hotprofile —— callgrind（降级；$ITERS 次/档 ${TIER:+;${TIER}}）"
   echo "# 读法：Ir 占比最高的函数＝病态成本候选"
   "$ANNOTATE" --threshold=99 "$CG_DATA" 2>/dev/null | grep -E '^\s*[0-9,]+ \(' | head -"$TOP"
 } > "$OUT"
