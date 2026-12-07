@@ -19,8 +19,19 @@ fn undefined_symbols(object: &Path) -> Vec<String> {
     assert!(output.status.success(), "nm 失败：{:?}", output);
     String::from_utf8_lossy(&output.stdout)
         .lines()
-        .map(|line| line.trim().to_owned())
+        .map(|line| line.trim())
         .filter(|line| !line.is_empty())
+        // **目标格式差异**（`AB-46`）：Mach-O（Darwin）给每个 C 符号加一个前导 `_`
+        // （`pa_create` → `_pa_create`），ELF 不加 ⇒ 只在 Mach-O 上剥一个，让两条断言
+        // 在两种格式下同一口径。剥完 Itanium 的 C++ mangle 名仍是 `_Z…`
+        // （Mach-O 里原来是 `__Z…`）⇒ 下面"不该出现 mangle"的判据照样生效。
+        .map(|symbol| {
+            if cfg!(target_os = "macos") {
+                symbol.strip_prefix('_').unwrap_or(symbol).to_owned()
+            } else {
+                symbol.to_owned()
+            }
+        })
         .collect()
 }
 

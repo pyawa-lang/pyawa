@@ -214,7 +214,9 @@ fn code_objects_own_their_constant_table() {
     let vm = Vm::new();
     let base_live = vm.instance.live_objects();
 
-    let constant = vm.constant(42); // 那份新引用直接交给常量表
+    // **单例区间外**的值（`1000`）：小整数常量会落到 `OM-23` 单例、不产生新活对象，
+    // 那样就量不到"常量表持有引用"这件本用例要钉的事（round 335）。
+    let constant = vm.constant(1000); // 那份新引用直接交给常量表
     let code = vm.code(1, 0, emit(&[(op("RETURN_VALUE"), 0)]), vec![Some(constant)]);
 
     assert_eq!(
