@@ -311,7 +311,11 @@ py_object! {
             /// `throw`／`close` 链路由在"内层返回"把父帧送到 `END_SEND` 时用它。
             yield_from_return_target: Cell<usize>,
             /// **A-4 P0**：挂起内核续点（`None` ⇒ 本帧没有挂起的 opcode）。
-            suspension: RefCell<Option<Suspension>>,
+            ///
+            /// **round 339**：`Suspension` 自身 368B（`Option<Suspension>` 无 niche ⇒ 也是 368B），
+            /// 内联进 `Frame` 会把每个帧的构造／首触碰放大到 784B —— 递归冷启动的成本几乎全在这。
+            /// 改为 `Box`：热帧只带 16B 的 `RefCell<Option<Box<..>>>`，真正挂起时才分配。
+            suspension: RefCell<Option<Box<Suspension>>>,
             /// **S2（P0 起按帧）**：本帧"下一次字节码 CALL"的延迟目标（**借用**指针；
             /// `call_from_bytecode` 在调用前置位、返回前清空；只在一步之内有效）。
             deferred_target: Cell<Option<NonNull<Header>>>,
@@ -1036,7 +1040,7 @@ impl Frame {
         }) {
             return;
         }
-        *slot = Some(Suspension {
+        *slot = Some(Box::new(Suspension {
             opcode,
             instruction_pointer,
             operand_slots,
@@ -1047,7 +1051,7 @@ impl Frame {
             pending_exception: None,
             native_plan: None,
             chain_plan: None,
-        });
+        }));
     }
 
     /// 允许／禁止把脚本调用交回驱动（只在可能回调用户代码的区间置位）。
@@ -1118,7 +1122,7 @@ impl Frame {
     pub(crate) fn set_native_plan(&self, plan: NativePlan) {
         let mut slot = self.suspension.borrow_mut();
         if slot.is_none() {
-            *slot = Some(Suspension {
+            *slot = Some(Box::new(Suspension {
                 opcode: 0,
                 instruction_pointer: self.instruction_pointer.get(),
                 operand_slots: 0,
@@ -1129,7 +1133,7 @@ impl Frame {
                 pending_exception: None,
                 native_plan: None,
                 chain_plan: None,
-            });
+            }));
         }
         slot.as_mut().expect("刚建好").native_plan = Some(plan);
     }
@@ -1153,7 +1157,7 @@ impl Frame {
     pub(crate) fn set_chain_plan(&self, plan: crate::builtin_objects::chain_plan::ChainPlan) {
         let mut slot = self.suspension.borrow_mut();
         if slot.is_none() {
-            *slot = Some(Suspension {
+            *slot = Some(Box::new(Suspension {
                 opcode: 0,
                 instruction_pointer: self.instruction_pointer.get(),
                 operand_slots: 0,
@@ -1164,7 +1168,7 @@ impl Frame {
                 pending_exception: None,
                 native_plan: None,
                 chain_plan: None,
-            });
+            }));
         }
         slot.as_mut().expect("刚建好").chain_plan = Some(plan);
     }
