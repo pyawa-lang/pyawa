@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # **热点剖析仪器**（优先 `perf`；无 `perf` 权限时退回 callgrind —— **退回会明说**，不静默降级 ✗）
 #
-# 背景：`tools/bench_hot.py` 实测 pyawa 比 CPython 3.14.4 慢 **135–226×** ✗；
+# 背景：`tools/bench_hot.py` 起点实测 pyawa 比 CPython 3.14.4 慢 **135–226×** ✗（round 321 之前；
+#   当前 `bench_hot` 几何已到 **0.56×**，口径与出处见 `NEXT.md` 与 `docs/rounds/`）；
 #   本工具给出函数级热点，用于定位"每条指令都付的病态成本"。
 #
 # 2026-11-12 首次运行（callgrind，baseline 10 万次）已定位：
