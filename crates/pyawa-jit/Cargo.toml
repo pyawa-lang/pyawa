@@ -1,6 +1,6 @@
 [package]
 name = "pyawa-jit"
-description = "可选 JIT 加速器（`ADR-006`）：阶段 2 只做热点计数与可编译谓词判定，不生成机器码"
+description = "可选 JIT 加速器（`ADR-006`）：整帧整数机器码 ＋ 热点计数与可编译谓词判定，守卫失败一律回落解释器"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,5 +9,17 @@ publish.workspace = true
 # `ADR-006`：依赖方向**单向** `pyawa-jit → pyawa-core`；core 的 `Cargo.toml` 永远不出现本 crate。
 pyawa-core = { path = "../pyawa-core" }
 
+# **`U4`（2026-12-09 用户拍）**：锁 Cranelift `0.138.0`（最近稳定版；`0.139.0-rc.1` 是 RC，
+# 不跟）。五件套都显式写出版本，避免 `cranelift` 的再导出把我们带到另一条 minor 线上。
+# `cranelift-module` 只能显式依赖：umbrella 的 `module` feature 默认不开。
+# `ADR-006`：**只**用 `cranelift-jit` 管可执行内存，不自己 mmap／不自己写 `region`。
+# 许可＝Apache-2.0 WITH LLVM-exception（宽松，可商用，保留声明；不复制源码进仓库）。
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cranelift = "0.138.0"
+cranelift-jit = "0.138.0"
+cranelift-module = "0.138.0"
+cranelift-frontend = "0.138.0"
+cranelift-native = "0.138.0"
+
 [dev-dependencies]
-# 阶段 2 的验收跑真实帧（`pyawa_core::execute`），不需要额外依赖。
+# 阶段 2／3 的验收跑真实帧（`pyawa_core::execute`），不需要额外依赖。

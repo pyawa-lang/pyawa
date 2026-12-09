@@ -347,6 +347,10 @@ CPython 都是 40 ns 上下）——**只有 8 个键也一样慢** ⇒ 成本�
 > **同源风险（不属 U1，登记备查）**：`loop_sum` 的门是 ≤1.6×，而它的每轮固定底盘现在
 > 是 4.36× ⇒ **JIT v1 若只把循环体机器码化、不改每轮进出成本，同样够不着 1.6×**。
 > 这会在阶段 3 收口时撞上，届时按同一套「结构下界派生」办法单独拍板，不预先改门。
+>
+> **已在 round 346 解除**：整帧 JIT 把**整帧**（含每轮的控制流与算术，不只是循环体）编成
+> 机器码，`loop_sum` 实测 **0.11×**（4.34× → 0.11×），门 ≤1.6× 无需重定。其余四项仍
+> 未覆盖（帧含调用／属性／下标 ⇒ 整帧拒绝），倍数不变口径见 `NEXT.md`。
 
 ### 6.2 仪器前置（阶段 3 的开工条件）
 
@@ -387,13 +391,57 @@ CPython 都是 40 ns 上下）——**只有 8 个键也一样慢** ⇒ 成本�
 
 ### 7.3 第一批能拿多少（预期管理）
 
-v1 机器码只含**控制流骨架 ＋ 整数算术**，对象操作用一律回调 `pyawa-core` 的既有安全入口
-（`OM-6` 不允许 JIT 直接摸 `Header` 布局）。所以：
+v1 机器码只含**控制流骨架 ＋ 整数算术**；含对象操作（调用／属性／容器／异常／生成器）的帧
+在编译期就被整帧拒绝（§7.4 的白名单），**没有** core 回调——唯一的 Rust 回调是回边上的
+中断轮询（`Instance::interrupted()`，`OM-6`：生成代码手里只有一个不透明指针）。所以：
 
 - 乐观但现实的预期是 `loop_sum` 从现状降到「Lua 的 2–4×」量级（即对 CPython 约 0.3–0.7×）；
 - `fib26`／`sumr900`／`method_call` 要进门前，还依赖**阶段 3b 的热循环块**或
   core 侧暴露一组 `#[inline]` 的稳定 ABI 子集给 JIT 内联——这是**重大设计取舍**（未决项 U3）。
 - 在 U3 拍板前，**不要承诺**「五探针全绿」这一整张表。
+
+### 7.4 v1 实现要点（阶段 3 已落地，2026-12-09）
+
+**投机整帧 ＋ 零副作用**。机器码只在**寄存器／影子局部数组**里算：不写 `Frame` 的 locals、
+不压值栈、不改 `ip`。任何守卫失败都返回 `0`，Rust 侧据此交出 `JitOutcome::Fallback`，
+解释器从 `ip = 0` 原样重跑整帧。于是 `ADR-006` 的两态契约不需要第三态，`G4`（不留脏状态）
+由构造保证；代价只是回落时那一帧重算一遍（只发生在溢出／未绑定／非精确 int／中断）。
+
+**ABI**（`crates/pyawa-jit/src/codegen.rs` 与 `execute.rs` 各一半，签名只写在这一处）：
+
+```rust
+/// 0 = Fallback，1 = Int(out)，2 = Bool(out)。`context` 只给中断回调当不透明指针。
+type CompiledFn =
+    unsafe extern "C" fn(locals: *mut i64, kinds: *mut i64, out: *mut i64,
+                         context: *const (), interrupt: *const ()) -> u64;
+```
+
+- `locals`／`kinds` 是**影子数组**：每个槽两份 `i64`（载荷 ＋ 种类字
+  `0=int／1=bool／2=未绑定`）。种类字是**运行时数据**，`bool` 与 `int` 经 `STORE_FAST`／
+  `LOAD_FAST` 往返也不会串成同一个标签；`RETURN_VALUE` 按它分 `Int`／`Bool` 两个出口。
+- 进帧只接受**精确 `int`** 的局部槽（`type_of == int_type` 且 `int_value` 能取成 `i64`）；
+  `bool`／int 子类／大整数 ⇒ 直接 `Fallback`。非参数槽可保持「未绑定」，机器码读到就回落。
+- 结果是 `Int` 时：单例区间内用 `Value::small_int`，区间外 `new_int` ＋ `PyRef::from_raw`
+  （`OM-39`）；`Bool` 用现有单例。
+
+**编译期拒绝**（`predicate.rs`）：异常表非空、含 `CALL*/SEND/YIELD_VALUE/RETURN_GENERATOR`、
+含 `RAISE_VARARGS`、`CO_GENERATOR` 位、`cellvars()`／`freevars()` 非空、无回边、码元
+`> 512`、白名单外指令、`LOAD_CONST` 非精确 int、字节码形状不合法（解码失败／跳转目标不是
+指令边界／槽号越界／栈深自相矛盾）。栈深数据流与跳转目标一律取 `pyawa_core::opcode::
+stack_effect` 与 `Instruction::jump_target()`（`BC-55` 唯一口径），不自己算。
+
+**循环期守卫**（都跳到共享 `bail` 块）：未绑定局部读取、`sadd_overflow`／`ssub_overflow`／
+`smul_overflow` 溢出、真值操作数非 int／bool、**每条回边轮询一次中断**（对齐解释器的
+「每条指令查一次」：中断 ⇒ 回落 ⇒ 解释器立刻抛 `Interrupted`）。
+
+**预算**（`cache.rs`）：每线程一个惰性 `JITModule`，`jit_token → FuncId`；累加
+`compiled_code().code_buffer().len()`，上限 **8 MB**，超限**停止编译**（已编译的照用；
+`U5` 的 LRU 仍开放）。
+
+**`G1` 双模式怎么跑**：`pyawa-abi` 的 dev-dependency 只为测试装配——语料 harness 在
+`pa_create` 之后与 CLI 同款调用 `pyawa_jit::install`，于是
+`PYAWA_JIT=1 cargo test -p pyawa-abi --test conformance` 跑的是**同一份语料 ＋ 装了 JIT**
+的实例；`tools/slowcheck.sh` 第 ⑨ 项把关态与 `PYAWA_JIT=1` 两次串在同一条命令里。
 
 ---
 
@@ -413,15 +461,19 @@ v1 机器码只含**控制流骨架 ＋ 整数算术**，对象操作用一律�
 **阶段 0 与 1 完全不依赖 Cranelift**，也可以完全不依赖 JIT 这条线——它们是净收益。
 阶段 0 与 JIT 解耦，可以先单独做、单独发。
 
-> **落地状态（round 341／342／344／345）**：**阶段 0**、**阶段 1**、**阶段 2** 已落地，
-> 闸门与实测读数见 `NEXT.md`（本文件不抄数字）。**阶段 3 起未开工**（Cranelift 还没碰）。
+> **落地状态（round 341／342／344／345／346）**：**阶段 0**、**阶段 1**、**阶段 2**、
+> **阶段 3（v1 整帧整数 JIT）** 已落地，闸门与实测读数见 `NEXT.md`（本文件不抄数字）。
 > 阶段 0 的 `dict_lookup` 门已按 U1 **重定为 ≤8×并达标**（§6.1(b)）；「≤0.5×」降为阶段
 > 3b／4 的终局目标。
 >
-> 阶段 2 的落点：`crates/pyawa-jit/`（零第三方依赖，单向依赖 core）。入口恒 `Fallback`，
+> 阶段 2 的落点：`crates/pyawa-jit/`（单向依赖 core）。入口恒 `Fallback`，
 > 只记「哪个 `CodeObject` 进了几帧、第一个拦下它的是哪条谓词」；台账是 crate 内
 > `thread_local!`（§4.6 方案 A），只在 `PYAWA_JIT_TRACE=1` 时打到 `stderr`（`U7`）。
 > 组合根装配点在 `pyawa-runtime`：`PYAWA_JIT=1` 才装，`PYAWA_NO_JIT=1` 压过它（`G6`）。
+>
+> 阶段 3 的落点：同一 crate 内新增 `codegen.rs`／`cache.rs`／`execute.rs`，依赖只加
+> Cranelift 五件套（锁 `0.138.0`，许可与版本见 `crates/pyawa-jit/README.md`）；实现要点见
+> §7.4。`pyawa-core` **零改动**（`T-CX-17` 仍绿），§4.5 的「没有新开面」继续成立。
 
 ---
 
@@ -430,9 +482,9 @@ v1 机器码只含**控制流骨架 ＋ 整数算术**，对象操作用一律�
 | # | 未决 | 影响 | 建议 |
 |---|---|---|---|
 | U1 | ~~阶段 0 收口后 `dict_lookup` 若停在 ≈1.0×，「≤5× Lua」这条门是否重定~~ | —— | **已拍板（2026-12-09）**：门改为 §6.1(b) 的「结构下界 × 1.3」派生值（当前 ≤8×），「≤5× Lua」降为阶段 3b／4 终局目标；反凑门约束见 §6.1(b) |
-| U2 | 热点阈值 N 取多少 | 启动开销 vs 覆盖率 | 提议 100 次同 `CodeObject`，实测调 |
+| U2 | ~~热点阈值 N 取多少~~ | 启动开销 vs 覆盖率 | **已拍板（2026-12-09）**：不设阈值 —— 首次进帧即编译，但只对「含回边且码元 ≤512」的 code；总编译数／字节有上限（§7.4） |
 | U3 | 是否给 JIT 开 `#[inline]` 安全 ABI 子集 | 决定能否进 §6 的 `fib26`／`method_call` 门 | 阶段 3 之后再议，先只做骨架 |
-| U4 | Cranelift 版本与 `cranelift-jit` vs 手写 `region` | 依赖面大小 | 锁定 `cranelift-jit`，不自己管可执行内存 |
+| U4 | ~~Cranelift 版本与 `cranelift-jit` vs 手写 `region`~~ | 依赖面大小 | **已拍板（2026-12-09）**：锁 `0.138.0`（不跟 `0.139.0-rc.1`），用 `cranelift-jit` 管可执行内存（§7.4） |
 | U5 | JIT 代码缓存淘汰策略 | RSS 红线 | 提议 LRU ＋ 8 MB 上限 |
 | U6 | wasm 目标下的编译条件 | `pyawa-runtime` 能否跨 wasm | `pyawa-jit` 在 wasm 上**不编译**（条件写在 `pyawa-runtime` 的依赖边与 crate 内，core 不受影响） |
 | U7 | 阶段 2 的 trace 数据是否入库 | 调试价值 vs 仓库体积 | 只在 `PYAWA_JIT_TRACE` 时输出，不入库 |

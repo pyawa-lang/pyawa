@@ -1,0 +1,118 @@
+//! 机器码缓存：每线程一个 [`JITModule`] ＋ `jit_token → 编译结果`（`DESIGN-JIT` §7）。
+//!
+//! 落点与台账同口径（§4.6 方案 A）：`Instance` 是 `!Sync`，同一实例的执行都在一个线程上，
+//! 所以**不需要锁**，每线程一份就够。`U2` 的预算也按线程记：累加机器码字节数，超过
+//! [`CODE_BUDGET`] 就**停止编译**（不淘汰；`U5` 的 LRU 仍开放）。
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use cranelift::prelude::{settings, Configurable};
+use cranelift_jit::{JITBuilder, JITModule};
+use cranelift_module::default_libcall_names;
+
+use pyawa_core::{CodeObject, Instance};
+
+use crate::codegen;
+use crate::predicate::{self, BlockReason};
+
+/// 本线程的机器码预算上限（`U2`：8 MB）。
+pub const CODE_BUDGET: usize = 8 * 1024 * 1024;
+
+/// 一份可以直接调的机器码。
+#[derive(Clone, Copy, Debug)]
+pub struct MachineCode {
+    /// 函数入口（由 `cranelift-jit` 的可执行内存持有，生命周期同 [`JITModule`]）。
+    pub entry: *const u8,
+    /// 这份机器码假定的局部槽数（进帧时与 `frame.local_count()` 对不上就回落）。
+    pub nlocals: usize,
+}
+
+/// 一个 token 的编译结论（只判一次，结论固定）。
+#[derive(Clone, Copy)]
+enum Entry {
+    /// 已经编译好。
+    Compiled(MachineCode),
+    /// 编译期拒绝（原因固定）。
+    Rejected(BlockReason),
+}
+
+struct Cache {
+    module: JITModule,
+    entries: HashMap<u32, Entry>,
+    /// 已编译机器码的累计字节数。
+    code_bytes: usize,
+    /// 预算用尽 ⇒ 之后不再编译（已编译的照用）。
+    exhausted: bool,
+}
+
+thread_local! {
+    /// 惰性建（关态根本不装入口，见 `lib.rs`；这里只在真的进编译路径时才碰）。
+    static CACHE: RefCell<Option<Cache>> = const { RefCell::new(None) };
+}
+
+/// 取（必要时编译）这个 token 的机器码。
+///
+/// 失败返回**固定**的拒绝原因，调用方只把它记进台账一次。
+pub fn machine_code(
+    instance: &Instance,
+    code: &CodeObject,
+    token: u32,
+) -> Result<MachineCode, BlockReason> {
+    CACHE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = build_cache();
+        }
+        let Some(cache) = slot.as_mut() else {
+            return Err(BlockReason::UnsupportedTarget);
+        };
+        if let Some(entry) = cache.entries.get(&token) {
+            return match entry {
+                Entry::Compiled(machine) => Ok(*machine),
+                Entry::Rejected(reason) => Err(*reason),
+            };
+        }
+        if cache.exhausted {
+            cache.entries.insert(token, Entry::Rejected(BlockReason::BudgetExhausted));
+            return Err(BlockReason::BudgetExhausted);
+        }
+        let entry = compile(instance, code, token, cache);
+        cache.entries.insert(token, entry);
+        match entry {
+            Entry::Compiled(machine) => Ok(machine),
+            Entry::Rejected(reason) => Err(reason),
+        }
+    })
+}
+
+/// 真正走一次「形状判定 → 生成代码 → 记账」。
+fn compile(instance: &Instance, code: &CodeObject, token: u32, cache: &mut Cache) -> Entry {
+    let plan = match predicate::compile_plan(instance, code) {
+        Ok(plan) => plan,
+        Err(reason) => return Entry::Rejected(reason),
+    };
+    match codegen::compile(&mut cache.module, &plan, token) {
+        Ok((function, size)) => {
+            cache.code_bytes += size;
+            if cache.code_bytes >= CODE_BUDGET {
+                cache.exhausted = true;
+            }
+            let entry = cache.module.get_finalized_function(function);
+            Entry::Compiled(MachineCode { entry, nlocals: plan.nlocals })
+        }
+        Err(reason) => Entry::Rejected(reason),
+    }
+}
+
+/// 建模块：宿主 ISA ＋「不做 colocated libcalls／不是 PIC」（与 `cranelift-jit` 的例子同口径）。
+///
+/// 宿主没有 Cranelift 后端时返回 `None`（调用方记 [`BlockReason::UnsupportedTarget`]）。
+fn build_cache() -> Option<Cache> {
+    let mut flags = settings::builder();
+    flags.set("use_colocated_libcalls", "false").ok()?;
+    flags.set("is_pic", "false").ok()?;
+    let isa = cranelift_native::builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
+    let module = JITModule::new(JITBuilder::with_isa(isa, default_libcall_names()));
+    Some(Cache { module, entries: HashMap::new(), code_bytes: 0, exhausted: false })
+}

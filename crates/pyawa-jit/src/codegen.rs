@@ -1,0 +1,607 @@
+//! 解码好的 [`Plan`] → Cranelift IR → 机器码函数（`docs/DESIGN-JIT.md` §7）。
+//!
+//! **投机整帧、零副作用**：生成代码只在寄存器／影子数组里算，**从不写 `Frame`**
+//! （不写 locals、不压值栈、不改 ip）。守卫失败一律 `return 0`（[`TAG_FALLBACK`]），
+//! Rust 侧看到 0 就让解释器从 `ip = 0` 原样重跑（`ADR-006` 两态契约 + `G4`）。
+//!
+//! 影子数组布局（每个槽两份 `i64`）：
+//!
+//! | 数组 | 内容 |
+//! |---|---|
+//! | `locals` | 局部槽的**载荷** |
+//! | `kinds` | 局部槽的**种类字**：`0`＝int，`1`＝bool，`2`＝**未绑定** |
+//!
+//! 操作数栈同理：每个槽在生成代码里是一对 `(载荷, 种类字)` 的 SSA 变量。种类字是**数据**
+//! 而不是编译期常量——这样 `STORE_FAST` 存一个局部、`LOAD_FAST` 再读回来时，`bool` 与 `int`
+//! 的身份不会在半路丢掉（`True` 与 `1` 在参照里是**不同对象**，返回时必须还原）。
+//!
+//! 循环回边会调一次 Rust 侧的不透明回调（唯一用途是问 `Instance::interrupted()`）；
+//! 生成代码手里只有一个**不透明指针**，不碰 `Instance`／`Header` 的任何布局（`OM-6`）。
+
+use std::collections::{HashMap, HashSet};
+
+use cranelift::codegen::ir::{MemFlagsData, SigRef, UserFuncName};
+use cranelift::prelude::*;
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use cranelift_jit::JITModule;
+use cranelift_module::{FuncId, Linkage, Module};
+
+use pyawa_core::decode::Instruction;
+use pyawa_core::opcode::{self, get_cmp_op, get_nb_ops};
+
+use crate::predicate::{BlockReason, Plan};
+
+/// ABI：返回 0 ＝ **回落**（解释器从 `ip = 0` 重跑整帧；帧上一个字节都没动）。
+pub const TAG_FALLBACK: u64 = 0;
+/// ABI：返回 1 ＝ 结果是 `int`，载荷写在 `out[0]`。
+pub const TAG_INT: u64 = 1;
+/// ABI：返回 2 ＝ 结果是 `bool`，载荷（`0`／`1`）写在 `out[0]`。
+pub const TAG_BOOL: u64 = 2;
+
+/// 种类字：精确 `int`。
+const KIND_INT: i64 = 0;
+/// 种类字：`bool`。
+const KIND_BOOL: i64 = 1;
+/// 种类字：这个局部槽**还没绑定**（读它 ⇒ 回落，让解释器抛 `UnboundLocalError`）。
+const KIND_UNBOUND: i64 = 2;
+
+/// 编译一份 [`Plan`]：成功返回函数号与机器码字节数。
+///
+/// `token` 只用来给函数起唯一名字（同一 `code object` 只编译一次）。
+pub fn compile(
+    module: &mut JITModule,
+    plan: &Plan,
+    token: u32,
+) -> Result<(FuncId, usize), BlockReason> {
+    let target = module.target_config();
+    let pointer = target.pointer_type();
+
+    let mut signature = module.make_signature();
+    signature.params.push(AbiParam::new(pointer)); // locals（载荷数组）
+    signature.params.push(AbiParam::new(pointer)); // kinds（种类字数组）
+    signature.params.push(AbiParam::new(pointer)); // out（返回值载荷）
+    signature.params.push(AbiParam::new(pointer)); // 回调上下文（不透明的 Instance 指针）
+    signature.params.push(AbiParam::new(pointer)); // 回调函数指针
+    signature.returns.push(AbiParam::new(types::I64));
+
+    let name = format!("pyawa_jit_{token}");
+    let func = module
+        .declare_function(&name, Linkage::Local, &signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
+
+    let analysis = analyze(plan)?;
+
+    let mut context = module.make_context();
+    context.func.signature = signature;
+    context.func.name = UserFuncName::user(0, func.as_u32());
+    let mut builder_context = FunctionBuilderContext::new();
+    build_function(&mut context.func, &mut builder_context, target, plan, &analysis)?;
+
+    module.define_function(func, &mut context).map_err(|_| BlockReason::UnsupportedTarget)?;
+    let size = context.compiled_code().map(|code| code.code_buffer().len()).unwrap_or(0);
+    module.clear_context(&mut context);
+    module.finalize_definitions().map_err(|_| BlockReason::UnsupportedTarget)?;
+    Ok((func, size))
+}
+
+/// 控制流分析的结果：每个可达指令的**进入栈深**、块起点、偏移 → 下标。
+struct Analysis {
+    /// 指令偏移 → 执行它**之前**的操作数栈深度。
+    sp_before: HashMap<usize, usize>,
+    /// 块起点偏移（升序）：帧入口、跳转目标、终结指令之后。
+    starts: Vec<usize>,
+    /// 指令偏移 → 指令表下标。
+    index_of: HashMap<usize, usize>,
+}
+
+/// 用 `pyawa_core::opcode::stack_effect`（`BC` 的唯一口径）做一次栈深数据流。
+///
+/// 任一处栈深不自洽、为负、超过 `co_stacksize` ⇒ [`BlockReason::Malformed`]（不猜）。
+fn analyze(plan: &Plan) -> Result<Analysis, BlockReason> {
+    let instructions = &plan.instructions;
+    let mut index_of = HashMap::with_capacity(instructions.len());
+    for (index, instruction) in instructions.iter().enumerate() {
+        index_of.insert(instruction.offset, index);
+    }
+    let first = instructions.first().ok_or(BlockReason::Malformed)?.offset;
+    let mut sp_before: HashMap<usize, usize> = HashMap::new();
+    sp_before.insert(first, 0);
+    let mut pending = vec![first];
+    while let Some(offset) = pending.pop() {
+        let sp = sp_before[&offset];
+        let index = index_of[&offset];
+        let instruction = instructions[index];
+        let name = opcode::opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
+        let jump = instruction.jump_target();
+        // 条件跳转要分别看「跳过去」与「落下来」两个栈深；普通指令只有一个增量。
+        let taken = match jump {
+            Some(_) => Some(delta(&instruction, Some(true))?),
+            None => None,
+        };
+        let fall = match jump {
+            Some(_) => Some(delta(&instruction, Some(false))?),
+            None => Some(delta(&instruction, None)?),
+        };
+        if let (Some(target), Some(taken)) = (jump, taken) {
+            record(&mut sp_before, &mut pending, plan, target, sp, taken)?;
+        }
+        if let Some(fall) = fall {
+            let continues =
+                !matches!(name, "JUMP_BACKWARD" | "JUMP_BACKWARD_NO_INTERRUPT" | "RETURN_VALUE");
+            if continues {
+                if let Some(next) = instructions.get(index + 1) {
+                    record(&mut sp_before, &mut pending, plan, next.offset, sp, fall)?;
+                }
+            }
+        }
+    }
+
+    // 块起点 = 帧入口 ∪ 跳转目标 ∪ 终结指令之后（都只取**可达**的那些）。
+    let mut starts: Vec<usize> = Vec::new();
+    let mut seen: HashSet<usize> = HashSet::new();
+    let add_start = |offset: usize, starts: &mut Vec<usize>, seen: &mut HashSet<usize>| {
+        if sp_before.contains_key(&offset) && seen.insert(offset) {
+            starts.push(offset);
+        }
+    };
+    add_start(first, &mut starts, &mut seen);
+    for (index, instruction) in instructions.iter().enumerate() {
+        if !sp_before.contains_key(&instruction.offset) {
+            continue;
+        }
+        if let Some(target) = instruction.jump_target() {
+            add_start(target, &mut starts, &mut seen);
+        }
+        let name = opcode::opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
+        if is_terminator(name) {
+            if let Some(next) = instructions.get(index + 1) {
+                add_start(next.offset, &mut starts, &mut seen);
+            }
+        }
+    }
+    starts.sort_unstable();
+    Ok(Analysis { sp_before, starts, index_of })
+}
+
+/// 一条指令的栈深增量（`BC` 的 `stack_effect`；失败即形状不合法）。
+fn delta(instruction: &Instruction, jump: Option<bool>) -> Result<i32, BlockReason> {
+    opcode::stack_effect(
+        u16::from(instruction.opcode),
+        Some(i64::from(instruction.oparg)),
+        jump,
+    )
+    .map_err(|_| BlockReason::Malformed)
+}
+
+/// 记一条 `sp_before`；同一偏移被两条路径以不同栈深到达 ⇒ 形状不合法。
+fn record(
+    sp_before: &mut HashMap<usize, usize>,
+    pending: &mut Vec<usize>,
+    plan: &Plan,
+    offset: usize,
+    sp: usize,
+    delta: i32,
+) -> Result<(), BlockReason> {
+    let depth = usize::try_from(sp as i64 + i64::from(delta)).map_err(|_| BlockReason::Malformed)?;
+    if depth > plan.stacksize {
+        return Err(BlockReason::Malformed);
+    }
+    match sp_before.get(&offset) {
+        Some(existing) if *existing != depth => Err(BlockReason::Malformed),
+        Some(_) => Ok(()),
+        None => {
+            sp_before.insert(offset, depth);
+            pending.push(offset);
+            Ok(())
+        }
+    }
+}
+
+/// 会终结当前块的指令（块翻译到此为止）。
+fn is_terminator(name: &str) -> bool {
+    matches!(
+        name,
+        "POP_JUMP_IF_TRUE"
+            | "POP_JUMP_IF_FALSE"
+            | "JUMP_BACKWARD"
+            | "JUMP_BACKWARD_NO_INTERRUPT"
+            | "RETURN_VALUE"
+    )
+}
+
+/// 生成代码里每个值对：`(载荷, 种类字)`。
+struct Vars {
+    local_payload: Vec<Variable>,
+    local_kind: Vec<Variable>,
+    stack_payload: Vec<Variable>,
+    stack_kind: Vec<Variable>,
+    out: Variable,
+    ctx: Variable,
+    interrupt: Variable,
+}
+
+impl Vars {
+    /// 按 `plan` 的形状声明变量：局部槽 → 操作数栈 → 三个跨块常量。
+    fn declare(builder: &mut FunctionBuilder, plan: &Plan, pointer: Type) -> Self {
+        fn block(builder: &mut FunctionBuilder, count: usize) -> Vec<Variable> {
+            (0..count).map(|_| builder.declare_var(types::I64)).collect()
+        }
+        Vars {
+            local_payload: block(builder, plan.nlocals),
+            local_kind: block(builder, plan.nlocals),
+            stack_payload: block(builder, plan.stacksize),
+            stack_kind: block(builder, plan.stacksize),
+            // 三个跨块变量必须是**目标指针宽度**：`out` 要存一段内存、另两个要当函数指针调。
+            out: builder.declare_var(pointer),
+            ctx: builder.declare_var(pointer),
+            interrupt: builder.declare_var(pointer),
+        }
+    }
+}
+
+/// 生成整函数的 IR。
+fn build_function(
+    func: &mut cranelift::codegen::ir::Function,
+    builder_context: &mut FunctionBuilderContext,
+    target: cranelift::codegen::isa::TargetFrontendConfig,
+    plan: &Plan,
+    analysis: &Analysis,
+) -> Result<(), BlockReason> {
+    let pointer = target.pointer_type();
+    let mut builder = FunctionBuilder::new(func, builder_context);
+    let trusted = MemFlagsData::trusted();
+
+    // 中断回调：`extern "C" fn(不透明上下文) -> i64`（`0` ＝ 没中断）。
+    let mut callback_signature = builder.func.signature.clone();
+    callback_signature.params.clear();
+    callback_signature.returns.clear();
+    callback_signature.params.push(AbiParam::new(pointer));
+    callback_signature.returns.push(AbiParam::new(types::I64));
+    let interrupt_signature = builder.import_signature(callback_signature);
+
+    let vars = Vars::declare(&mut builder, plan, pointer);
+
+    // 帧入口块：函数的五个参数都从这里的块参数上取。
+    let entry = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    let params = builder.block_params(entry).to_vec();
+    let locals_ptr = params[0];
+    let kinds_ptr = params[1];
+
+    builder.def_var(vars.out, params[2]);
+    builder.def_var(vars.ctx, params[3]);
+    builder.def_var(vars.interrupt, params[4]);
+
+    // 影子局部：进场一次性搬到 SSA 变量里（循环体里不再碰内存）。
+    for slot in 0..plan.nlocals {
+        let offset = i32::try_from(slot * 8).map_err(|_| BlockReason::Malformed)?;
+        let payload = builder.ins().load(types::I64, trusted, locals_ptr, offset);
+        let kind = builder.ins().load(types::I64, trusted, kinds_ptr, offset);
+        builder.def_var(vars.local_payload[slot], payload);
+        builder.def_var(vars.local_kind[slot], kind);
+    }
+    // 操作数栈初值：0（合法的字节码不会读到未定义的栈槽）。
+    let zero = builder.ins().iconst(types::I64, 0);
+    for variable in vars.stack_payload.iter().chain(vars.stack_kind.iter()) {
+        builder.def_var(*variable, zero);
+    }
+
+    let mut blocks: HashMap<usize, Block> = HashMap::with_capacity(analysis.starts.len());
+    for &start in &analysis.starts {
+        blocks.insert(start, builder.create_block());
+    }
+    let bail = builder.create_block();
+    let starts: HashSet<usize> = analysis.starts.iter().copied().collect();
+
+    // 帧入口块只负责把参数搬进 SSA 变量，之后跳到第一个真块（块参数只在 `entry` 上）。
+    let first_block = *blocks.get(&analysis.starts[0]).ok_or(BlockReason::Malformed)?;
+    builder.ins().jump(first_block, &[]);
+
+    let mut emitter = Emitter {
+        builder,
+        vars,
+        plan,
+        blocks,
+        bail,
+        interrupt_signature,
+        trusted,
+    };
+
+    for &start in &analysis.starts {
+        let block = emitter.blocks[&start];
+        emitter.builder.switch_to_block(block);
+        let mut index = analysis.index_of[&start];
+        loop {
+            let instruction = emitter.plan.instructions[index];
+            if instruction.offset != start && starts.contains(&instruction.offset) {
+                let next_block = emitter.blocks[&instruction.offset];
+                emitter.builder.ins().jump(next_block, &[]);
+                break;
+            }
+            let name =
+                opcode::opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
+            let sp = analysis.sp_before[&instruction.offset];
+            match name {
+                "POP_JUMP_IF_TRUE" | "POP_JUMP_IF_FALSE" => {
+                    let target = instruction.jump_target().ok_or(BlockReason::Malformed)?;
+                    let next = emitter
+                        .plan
+                        .instructions
+                        .get(index + 1)
+                        .ok_or(BlockReason::Malformed)?;
+                    emitter.emit_conditional(name, sp, target, next.offset)?;
+                    break;
+                }
+                "JUMP_BACKWARD" | "JUMP_BACKWARD_NO_INTERRUPT" => {
+                    let target = instruction.jump_target().ok_or(BlockReason::Malformed)?;
+                    emitter.emit_back_edge(target);
+                    break;
+                }
+                "RETURN_VALUE" => {
+                    emitter.emit_return(sp);
+                    break;
+                }
+                _ => {
+                    emitter.emit_simple(&instruction, sp)?;
+                    index += 1;
+                    if index == emitter.plan.instructions.len() {
+                        // 码元走完还没 `RETURN_VALUE`：尾部不可达，直接回落。
+                        let zero = emitter.builder.ins().iconst(types::I64, TAG_FALLBACK as i64);
+                        emitter.builder.ins().return_(&[zero]);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 共享 bail 块：所有守卫失败都跳到这里，返回 0（Rust 侧让解释器重跑整帧）。
+    emitter.builder.switch_to_block(bail);
+    let zero = emitter.builder.ins().iconst(types::I64, TAG_FALLBACK as i64);
+    emitter.builder.ins().return_(&[zero]);
+
+    emitter.builder.seal_all_blocks();
+    emitter.builder.finalize(target);
+    Ok(())
+}
+
+/// IR 生成器（把 `builder` 与形状数据绑在一起，省掉一长串参数）。
+struct Emitter<'a, 'b> {
+    builder: FunctionBuilder<'a>,
+    vars: Vars,
+    plan: &'b Plan,
+    blocks: HashMap<usize, Block>,
+    bail: Block,
+    interrupt_signature: SigRef,
+    trusted: MemFlagsData,
+}
+
+impl Emitter<'_, '_> {
+    /// 压一个值对到操作数栈的第 `sp` 槽。
+    fn push(&mut self, sp: usize, payload: Value, kind: Value) {
+        self.builder.def_var(self.vars.stack_payload[sp], payload);
+        self.builder.def_var(self.vars.stack_kind[sp], kind);
+    }
+
+    /// 从操作数栈顶（第 `sp - 1` 槽）取一个值对。
+    fn pop(&mut self, sp: usize) -> (Value, Value) {
+        (
+            self.builder.use_var(self.vars.stack_payload[sp - 1]),
+            self.builder.use_var(self.vars.stack_kind[sp - 1]),
+        )
+    }
+
+    /// 种类字常量（`0`／`1`）。
+    fn kind(&mut self, kind: i64) -> Value {
+        self.builder.ins().iconst(types::I64, kind)
+    }
+
+    /// 读局部槽：先查种类字，`2`（未绑定）⇒ 跳到 bail。
+    fn load_local(&mut self, sp: usize, slot: usize) {
+        let kind = self.builder.use_var(self.vars.local_kind[slot]);
+        let unbound = self.kind(KIND_UNBOUND);
+        let is_unbound = self.builder.ins().icmp(IntCC::Equal, kind, unbound);
+        let ok = self.builder.create_block();
+        self.builder.ins().brif(is_unbound, self.bail, &[], ok, &[]);
+        self.builder.switch_to_block(ok);
+        let payload = self.builder.use_var(self.vars.local_payload[slot]);
+        self.push(sp, payload, kind);
+    }
+
+    /// 写局部槽：载荷与种类字一起落。
+    fn store_local(&mut self, sp: usize, slot: usize) {
+        let (payload, kind) = self.pop(sp);
+        self.builder.def_var(self.vars.local_payload[slot], payload);
+        self.builder.def_var(self.vars.local_kind[slot], kind);
+    }
+
+    /// 溢出（`s*_overflow` 的第二返回值非 0）⇒ 跳到 bail。
+    fn guard_overflow(&mut self, overflow: Value) {
+        let zero = self.builder.ins().iconst(types::I8, 0);
+        let overflowed = self.builder.ins().icmp(IntCC::NotEqual, overflow, zero);
+        let ok = self.builder.create_block();
+        self.builder.ins().brif(overflowed, self.bail, &[], ok, &[]);
+        self.builder.switch_to_block(ok);
+    }
+
+    /// 回边中断轮询：调一次不透明回调，非 0 ⇒ 跳到 bail（解释器立刻抛 `Interrupted`）。
+    fn guard_interrupt(&mut self) {
+        let context = self.builder.use_var(self.vars.ctx);
+        let callback = self.builder.use_var(self.vars.interrupt);
+        let call = self.builder.ins().call_indirect(self.interrupt_signature, callback, &[context]);
+        let flag = self.builder.inst_results(call)[0];
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let hit = self.builder.ins().icmp(IntCC::NotEqual, flag, zero);
+        let ok = self.builder.create_block();
+        self.builder.ins().brif(hit, self.bail, &[], ok, &[]);
+        self.builder.switch_to_block(ok);
+    }
+
+    /// 非终结指令。
+    fn emit_simple(&mut self, instruction: &Instruction, sp: usize) -> Result<(), BlockReason> {
+        let name = opcode::opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
+        match name {
+            "RESUME" | "NOP" | "NOT_TAKEN" => {}
+            "LOAD_SMALL_INT" => {
+                let payload = self.builder.ins().iconst(types::I64, i64::from(instruction.oparg));
+                let kind = self.kind(KIND_INT);
+                self.push(sp, payload, kind);
+            }
+            "LOAD_CONST" => {
+                let index = instruction.oparg as usize;
+                let value = *self.plan.constants.get(&index).ok_or(BlockReason::NonIntegerConst)?;
+                let payload = self.builder.ins().iconst(types::I64, value);
+                let kind = self.kind(KIND_INT);
+                self.push(sp, payload, kind);
+            }
+            "LOAD_FAST" | "LOAD_FAST_BORROW" => {
+                self.load_local(sp, instruction.oparg as usize);
+            }
+            "LOAD_FAST_LOAD_FAST" | "LOAD_FAST_BORROW_LOAD_FAST_BORROW" => {
+                // 高 4 位先压，低 4 位后压（解释器同口径）。
+                let high = (instruction.oparg >> 4) as usize;
+                let low = (instruction.oparg & 0x0F) as usize;
+                self.load_local(sp, high);
+                self.load_local(sp + 1, low);
+            }
+            "STORE_FAST" => {
+                self.store_local(sp, instruction.oparg as usize);
+            }
+            "STORE_FAST_LOAD_FAST" => {
+                // 高 4 位收 TOS，低 4 位再压回来（净 0）。
+                let store = (instruction.oparg >> 4) as usize;
+                let load = (instruction.oparg & 0x0F) as usize;
+                self.store_local(sp, store);
+                self.load_local(sp - 1, load);
+            }
+            "STORE_FAST_STORE_FAST" => {
+                // 高 4 位收 TOS，低 4 位收 TOS1（净 −2）。
+                let high = (instruction.oparg >> 4) as usize;
+                let low = (instruction.oparg & 0x0F) as usize;
+                self.store_local(sp, high);
+                self.store_local(sp - 1, low);
+            }
+            "BINARY_OP" => {
+                let index = instruction.oparg as usize;
+                let (binary, _) = get_nb_ops().get(index).ok_or(BlockReason::Malformed)?;
+                let (right, _) = self.pop(sp);
+                let (left, _) = self.pop(sp - 1);
+                let result = match *binary {
+                    "NB_ADD" | "NB_INPLACE_ADD" => {
+                        let (result, overflow) = self.builder.ins().sadd_overflow(left, right);
+                        self.guard_overflow(overflow);
+                        result
+                    }
+                    "NB_SUBTRACT" | "NB_INPLACE_SUBTRACT" => {
+                        let (result, overflow) = self.builder.ins().ssub_overflow(left, right);
+                        self.guard_overflow(overflow);
+                        result
+                    }
+                    "NB_MULTIPLY" | "NB_INPLACE_MULTIPLY" => {
+                        let (result, overflow) = self.builder.ins().smul_overflow(left, right);
+                        self.guard_overflow(overflow);
+                        result
+                    }
+                    _ => return Err(BlockReason::UnsupportedInstruction),
+                };
+                let kind = self.kind(KIND_INT);
+                self.push(sp - 2, result, kind);
+            }
+            "COMPARE_OP" => {
+                let index = (instruction.oparg >> 5) as usize;
+                let condition = match *get_cmp_op().get(index).ok_or(BlockReason::Malformed)? {
+                    "<" => IntCC::SignedLessThan,
+                    "<=" => IntCC::SignedLessThanOrEqual,
+                    "==" => IntCC::Equal,
+                    "!=" => IntCC::NotEqual,
+                    ">" => IntCC::SignedGreaterThan,
+                    ">=" => IntCC::SignedGreaterThanOrEqual,
+                    _ => return Err(BlockReason::Malformed),
+                };
+                let (right, _) = self.pop(sp);
+                let (left, _) = self.pop(sp - 1);
+                let truth = self.builder.ins().icmp(condition, left, right);
+                let payload = self.builder.ins().uextend(types::I64, truth);
+                let kind = self.kind(KIND_BOOL);
+                self.push(sp - 2, payload, kind);
+            }
+            "TO_BOOL" | "UNARY_NOT" => {
+                let (payload, _) = self.pop(sp);
+                let zero = self.builder.ins().iconst(types::I64, 0);
+                let condition = if name == "UNARY_NOT" {
+                    IntCC::Equal
+                } else {
+                    IntCC::NotEqual
+                };
+                let truth = self.builder.ins().icmp(condition, payload, zero);
+                let payload = self.builder.ins().uextend(types::I64, truth);
+                let kind = self.kind(KIND_BOOL);
+                self.push(sp - 1, payload, kind);
+            }
+            "POP_TOP" => {
+                self.pop(sp);
+            }
+            _ => return Err(BlockReason::UnsupportedInstruction),
+        }
+        Ok(())
+    }
+
+    /// `POP_JUMP_IF_TRUE`／`POP_JUMP_IF_FALSE`：弹出真值，按非零分流。
+    fn emit_conditional(
+        &mut self,
+        name: &str,
+        sp: usize,
+        target: usize,
+        fall_through: usize,
+    ) -> Result<(), BlockReason> {
+        let (payload, _) = self.pop(sp);
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let truth = self.builder.ins().icmp(IntCC::NotEqual, payload, zero);
+        let taken = *self.blocks.get(&target).ok_or(BlockReason::Malformed)?;
+        let fall = *self.blocks.get(&fall_through).ok_or(BlockReason::Malformed)?;
+        if name == "POP_JUMP_IF_TRUE" {
+            self.builder.ins().brif(truth, taken, &[], fall, &[]);
+        } else {
+            self.builder.ins().brif(truth, fall, &[], taken, &[]);
+        }
+        Ok(())
+    }
+
+    /// 回边：先轮询中断，再跳回循环头。
+    fn emit_back_edge(&mut self, target: usize) {
+        self.guard_interrupt();
+        let block = self.blocks[&target];
+        self.builder.ins().jump(block, &[]);
+    }
+
+    /// `RETURN_VALUE`：按运行时的种类字把结果分成 `int`／`bool` 两种标签送出。
+    fn emit_return(&mut self, sp: usize) {
+        let (payload, kind) = self.pop(sp);
+        let out = self.builder.use_var(self.vars.out);
+        let is_bool = {
+            let one = self.kind(KIND_BOOL);
+            self.builder.ins().icmp(IntCC::Equal, kind, one)
+        };
+        let int_block = self.builder.create_block();
+        let bool_block = self.builder.create_block();
+        self.builder.ins().brif(is_bool, bool_block, &[], int_block, &[]);
+
+        self.builder.switch_to_block(int_block);
+        let is_int = {
+            let zero = self.kind(KIND_INT);
+            self.builder.ins().icmp(IntCC::Equal, kind, zero)
+        };
+        let int_store = self.builder.create_block();
+        self.builder.ins().brif(is_int, int_store, &[], self.bail, &[]);
+        self.builder.switch_to_block(int_store);
+        self.builder.ins().store(self.trusted, payload, out, 0);
+        let tag = self.builder.ins().iconst(types::I64, TAG_INT as i64);
+        self.builder.ins().return_(&[tag]);
+
+        self.builder.switch_to_block(bool_block);
+        self.builder.ins().store(self.trusted, payload, out, 0);
+        let tag = self.builder.ins().iconst(types::I64, TAG_BOOL as i64);
+        self.builder.ins().return_(&[tag]);
+    }
+}

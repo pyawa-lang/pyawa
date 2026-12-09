@@ -18,6 +18,7 @@
 
     python3 tools/bench_probes.py                  # 只跑 pyawa（target/release/pyawa）
     python3 tools/bench_probes.py --vs-cpython     # 与 CPython 交替跑，出倍数
+    python3 tools/bench_probes.py --vs-cpython --jit   # 只给 pyawa 子进程设 PYAWA_JIT=1
     python3 tools/bench_probes.py --runs 5 --pyawa target/debug/pyawa
     python3 tools/bench_probes.py --select dict_lookup,loop_sum
 
@@ -30,6 +31,7 @@
   只作横向对照，不参与判定。
 """
 import argparse
+import os
 import pathlib
 import statistics
 import subprocess
@@ -126,10 +128,12 @@ def parse(output: str) -> dict[str, float]:
     return found
 
 
-def run_once(binary: str, script: str) -> dict[str, float] | None:
+def run_once(
+    binary: str, script: str, env: dict[str, str] | None = None
+) -> dict[str, float] | None:
     """跑一遍脚本；崩溃或没输出全就返回 `None`（由调用方记为该轮无效）。"""
     done = subprocess.run(
-        [binary, script], capture_output=True, text=True, check=False
+        [binary, script], capture_output=True, text=True, check=False, env=env
     )
     if done.returncode != 0:
         return None
@@ -137,10 +141,12 @@ def run_once(binary: str, script: str) -> dict[str, float] | None:
     return found if len(found) == len(UNITS) else None
 
 
-def measure(binary: str, script: str, runs: int) -> dict[str, list[float]] | None:
+def measure(
+    binary: str, script: str, runs: int, env: dict[str, str] | None = None
+) -> dict[str, list[float]] | None:
     samples: dict[str, list[float]] = {name: [] for name in UNITS}
     for _ in range(runs):
-        found = run_once(binary, script)
+        found = run_once(binary, script, env)
         if found is None:
             return None
         for name, value in found.items():
@@ -154,6 +160,11 @@ def main() -> int:
     parser.add_argument("--python", default="python3")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--vs-cpython", action="store_true", help="与 CPython 交替跑并出倍数")
+    parser.add_argument(
+        "--jit",
+        action="store_true",
+        help="只给 pyawa 子进程设 PYAWA_JIT=1（CPython 不受影响）",
+    )
     parser.add_argument(
         "--select",
         default="",
@@ -169,7 +180,9 @@ def main() -> int:
         handle.write(PROBE)
         script = handle.name
 
-    pyawa = measure(args.pyawa, script, args.runs)
+    # `--jit` 只改 pyawa 子进程的环境：CPython 仍跑同一份脚本（`DESIGN-JIT` §6 的对照口径）。
+    pyawa_env = {**os.environ, "PYAWA_JIT": "1"} if args.jit else None
+    pyawa = measure(args.pyawa, script, args.runs, pyawa_env)
     if pyawa is None:
         print(f"{args.pyawa} 跑五探针失败（退出码非 0 或输出不全）")
         return 2
@@ -184,6 +197,8 @@ def main() -> int:
         print(f"未知探针：{', '.join(unknown)}（可选 {', '.join(ORDER)}）")
         return 2
 
+    if args.jit:
+        print("pyawa 子进程已装 PYAWA_JIT=1（整帧整数 JIT）")
     header = f"{'probe':<13}{'pyawa ns/op':>13}{'pyawa min':>12}"
     if python is not None:
         header += f"{'cpython ns/op':>15}{'ratio':>9}"

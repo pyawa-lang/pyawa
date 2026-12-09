@@ -1,12 +1,12 @@
-//! **`ADR-006`** 的 JIT 线。**阶段 2**：只做热点计数与 `DESIGN-JIT` §4.4 的可编译谓词判定，
-//! **不生成任何机器码** —— 入口恒返回 [`pyawa_core::JitOutcome::Fallback`] ⇒ 装了也与纯解释器
-//! 逐字节相同（`G1`）。
+//! **`ADR-006`** 的 JIT 线。**阶段 3**：含回边的纯整数帧会被编译成整帧机器码，在寄存器／
+//! 影子数组里投机执行；任何守卫失败（溢出／非精确 int／未绑定局部／中断）都直接抛掉寄存器、
+//! 返回 `Fallback`，由解释器从 `ip = 0` 原样重跑。**语义零变化**（`G1`）：JIT 关／开逐字节相同。
 //!
 //! 三条开关（默认全关，`G6`：关态连台账都不建）：
 //!
 //! | 环境变量 | 作用 |
 //! |---|---|
-//! | `PYAWA_JIT=1` | 装入口（开始计数与判定） |
+//! | `PYAWA_JIT=1` | 装入口（开始计数、判定与编译） |
 //! | `PYAWA_NO_JIT=1` | **优先级最高**：不装入口，零 JIT 分配 |
 //! | `PYAWA_JIT_TRACE=1` | 把台账打到 `stderr`（`U7`：不进仓库、不影响被测程序的 stdout） |
 //!
@@ -19,8 +19,15 @@ use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome};
 mod ledger;
 mod predicate;
 
-pub use ledger::{EntryView, clear, entries};
-pub use predicate::BlockReason;
+#[cfg(not(target_arch = "wasm32"))]
+mod cache;
+#[cfg(not(target_arch = "wasm32"))]
+mod codegen;
+#[cfg(not(target_arch = "wasm32"))]
+mod execute;
+
+pub use ledger::{clear, entries, CompileState, EntryView};
+pub use predicate::{BlockReason, MAX_CODE_UNITS};
 
 /// 装 JIT 入口。返回**是否真的装了**（组合根据此决定退出前要不要打台账）。
 ///
@@ -61,13 +68,43 @@ fn env_set(name: &str) -> bool {
     std::env::var_os(name).is_some()
 }
 
-/// JIT 入口：**帧起点**才判一次（`DESIGN-JIT` §4.3）。阶段 2 永远 `Fallback`。
+/// JIT 入口：**帧起点**才判一次（`DESIGN-JIT` §4.3）。
 ///
-/// 判定的两个后果都只落在台账里：能编译的帧计数（热点），不能编译的帧记下**第一个**
-/// 拦下它的原因（§4.4 的顺序）。**不改帧、不改 ip、不动值栈**。
+/// 四步：`P1` → 谓词与热点计数 → 取（必要时编译）机器码 → 试跑整帧。任何一步不成立都
+/// **不改帧**地交回解释器（`G4`）。
+#[cfg(not(target_arch = "wasm32"))]
 fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOutcome<'a> {
     if !predicate::at_frame_start(frame) {
         // `P1` 不满足 ⇒ 连台账都不碰（§4.4 的"不计数"：别把不可编译的帧反复记）。
+        return JitOutcome::Fallback;
+    }
+    let Some(token) = ledger::observe(instance, code, frame) else {
+        return JitOutcome::Fallback;
+    };
+    let machine = match cache::machine_code(instance, code, token) {
+        Ok(machine) => machine,
+        Err(reason) => {
+            ledger::note_rejected(token, reason);
+            return JitOutcome::Fallback;
+        }
+    };
+    ledger::note_compiled(token);
+    match execute::run(instance, frame, machine) {
+        Some(value) => {
+            ledger::note_run(token, true);
+            JitOutcome::Compiled(value)
+        }
+        None => {
+            ledger::note_run(token, false);
+            JitOutcome::Fallback
+        }
+    }
+}
+
+/// `wasm32` 没有 Cranelift 后端：只计数与判定（阶段 2 的行为），入口恒 `Fallback`。
+#[cfg(target_arch = "wasm32")]
+fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOutcome<'a> {
+    if !predicate::at_frame_start(frame) {
         return JitOutcome::Fallback;
     }
     ledger::observe(instance, code, frame);

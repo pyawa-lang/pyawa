@@ -32,6 +32,29 @@ enum Shape {
     Clear,
 }
 
+/// 一个 code object 的**编译状态**（`DESIGN-JIT` §7：阶段 2 的「为什么不能编译」升级成
+/// 「编译好了／为什么被拒」）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompileState {
+    /// 还没有帧走到编译触发点（帧可能都没通过谓词）。
+    Pending,
+    /// 已经编译好机器码（回边可跑）。
+    Compiled,
+    /// 编译期被拒（原因固定，不再重试）。
+    Rejected(BlockReason),
+}
+
+impl CompileState {
+    /// 报告里用的中文短标签（一处真相）。
+    pub fn label(self) -> &'static str {
+        match self {
+            CompileState::Pending => "未编译",
+            CompileState::Compiled => "已编译",
+            CompileState::Rejected(reason) => reason.label(),
+        }
+    }
+}
+
 /// 台账里的一行。
 struct Record {
     /// `co_qualname`（报告里认人用的第一列）。
@@ -46,6 +69,12 @@ struct Record {
     shape: Shape,
     /// 最近一次拦下的原因（`None` ⇒ 这一次全部通过）。
     obstacle: Option<BlockReason>,
+    /// 编译状态（`DESIGN-JIT` §7）。
+    compile: CompileState,
+    /// 机器码跑完整帧的次数。
+    compiled_runs: u64,
+    /// 机器码**中途回落**（守卫失败）的次数。
+    fallbacks: u64,
     /// 是否已经打过 trace 行（首见即打，之后只在退出台账里汇总）。
     seen: bool,
 }
@@ -60,6 +89,9 @@ impl Record {
             executions: 0,
             shape: Shape::Unknown,
             obstacle: None,
+            compile: CompileState::Pending,
+            compiled_runs: 0,
+            fallbacks: 0,
             seen: false,
         }
     }
@@ -73,11 +105,15 @@ impl Record {
             self.first_line,
             self.executions,
             self.obstacle,
+            self.compile,
+            self.compiled_runs,
+            self.fallbacks,
         )
     }
 }
 
 /// 台账一行的**唯一**格式（trace 与退出报告共用；差一个缩进）。
+#[allow(clippy::too_many_arguments)]
 fn render_line(
     token: u32,
     name: &str,
@@ -85,9 +121,18 @@ fn render_line(
     first_line: usize,
     executions: u64,
     obstacle: Option<BlockReason>,
+    compile: CompileState,
+    compiled_runs: u64,
+    fallbacks: u64,
 ) -> String {
     let verdict = match obstacle {
-        None => "可编译（阶段 2 未编译）".to_owned(),
+        None => match compile {
+            CompileState::Pending => "可编译（还没编译）".to_owned(),
+            CompileState::Compiled => {
+                format!("已编译（整帧 {} 次／回落 {} 次）", compiled_runs, fallbacks)
+            }
+            CompileState::Rejected(reason) => format!("编译被拒：{}", reason.label()),
+        },
         Some(reason) => format!("拦下：{}", reason.label()),
     };
     format!(
@@ -109,6 +154,12 @@ pub struct EntryView {
     pub executions: u64,
     /// 最近一次拦下的原因（`None` ⇒ 可编译）。
     pub obstacle: Option<BlockReason>,
+    /// 编译状态（`DESIGN-JIT` §7）。
+    pub compile: CompileState,
+    /// 机器码跑完整帧的次数。
+    pub compiled_runs: u64,
+    /// 守卫失败、回落给解释器的次数。
+    pub fallbacks: u64,
 }
 
 impl EntryView {
@@ -121,17 +172,21 @@ impl EntryView {
             self.first_line,
             self.executions,
             self.obstacle,
+            self.compile,
+            self.compiled_runs,
+            self.fallbacks,
         )
     }
 }
 
 /// 记一帧：分配／取令牌 → 判形状（一次）→ 判运行态（每次）→ 计数或记原因。
 ///
-/// 只在 `P1` 已通过时被调用（见 [`crate::entry`]）。
-pub fn observe(instance: &Instance, code: &CodeObject, frame: &Frame) {
+/// 只在 `P1` 已通过时被调用（见 [`crate::entry`]）。返回 `Some(token)` 表示这一帧**通过了
+/// 全部谓词**（可以进编译路径）；`None` 表示被拦下（已记账）。
+pub fn observe(instance: &Instance, code: &CodeObject, frame: &Frame) -> Option<u32> {
     let Some(token) = token_for(code) else {
         // 令牌空间（2^32-1 个 code object）耗尽 ⇒ 不再记。阶段 2 撞不到；如实少记，不假装。
-        return;
+        return None;
     };
     LEDGER.with(|ledger| {
         let mut ledger = ledger.borrow_mut();
@@ -149,19 +204,59 @@ pub fn observe(instance: &Instance, code: &CodeObject, frame: &Frame) {
             Shape::Clear => None,
         };
         let obstacle = shape.or_else(|| predicate::frame_obstacle(instance, frame));
-        match obstacle {
+        let eligible = match obstacle {
             // §4.4：不能编译的帧**不计数**（热点只统计真的会去编译的帧）。
-            Some(reason) => record.obstacle = Some(reason),
+            Some(reason) => {
+                record.obstacle = Some(reason);
+                None
+            }
             None => {
                 record.executions += 1;
                 record.obstacle = None;
+                Some(token)
             }
-        }
+        };
+        // 首见即打一行 trace（`PYAWA_JIT_TRACE=1`）；之后只在退出台账里汇总。
         if !record.seen {
             record.seen = true;
             if crate::trace_requested() {
                 eprintln!("pyawa-jit: {}", record.render(token));
             }
+        }
+        eligible
+    })
+}
+
+/// 记一次「编译成功」：token 的编译状态置成 [`CompileState::Compiled`]。
+pub fn note_compiled(token: u32) {
+    update(token, |record| record.compile = CompileState::Compiled);
+}
+
+/// 记一次「编译被拒」：原因固定（同一 token 不会再来第二次）。
+pub fn note_rejected(token: u32, reason: BlockReason) {
+    update(token, |record| {
+        if record.compile == CompileState::Pending {
+            record.compile = CompileState::Rejected(reason);
+        }
+    });
+}
+
+/// 记一次结果：`compiled` 为真 ＝ 机器码跑完整帧；否则 ＝ 守卫失败回落。
+pub fn note_run(token: u32, compiled: bool) {
+    update(token, |record| {
+        if compiled {
+            record.compiled_runs += 1;
+        } else {
+            record.fallbacks += 1;
+        }
+    });
+}
+
+/// 改一行（token 不存在时什么也不做：令牌空间耗尽后本来就不记）。
+fn update(token: u32, apply: impl FnOnce(&mut Record)) {
+    LEDGER.with(|ledger| {
+        if let Some(record) = ledger.borrow_mut().get_mut(&token) {
+            apply(record);
         }
     });
 }
@@ -182,6 +277,9 @@ pub fn entries() -> Vec<EntryView> {
                         first_line: record.first_line,
                         executions: record.executions,
                         obstacle: record.obstacle,
+                        compile: record.compile,
+                        compiled_runs: record.compiled_runs,
+                        fallbacks: record.fallbacks,
                     },
                 )
             })
@@ -202,29 +300,43 @@ pub fn clear() {
 /// 写整张台账：每个 code 一行，末行是合计。
 pub fn write_report(out: &mut dyn Write) -> std::io::Result<()> {
     let views = entries();
-    writeln!(out, "pyawa-jit（阶段 2：只计数与判定，不生成代码）")?;
+    writeln!(out, "pyawa-jit（阶段 3：整帧整数机器码，守卫失败回落解释器）")?;
     if views.is_empty() {
         writeln!(out, "  没有帧经过接缝")?;
         return Ok(());
     }
     let mut compilable = 0usize;
     let mut blocked = 0usize;
+    let mut compiled = 0usize;
     let mut executions = 0u64;
+    let mut compiled_runs = 0u64;
+    let mut fallbacks = 0u64;
     for view in &views {
         match view.obstacle {
             None => compilable += 1,
             Some(_) => blocked += 1,
         }
+        if view.compile == CompileState::Compiled {
+            compiled += 1;
+        }
         executions += view.executions;
+        compiled_runs += view.compiled_runs;
+        fallbacks += view.fallbacks;
         writeln!(out, "  {}", view.render())?;
     }
     writeln!(
         out,
-        "  合计 {} 个 code object（可编译 {}／被拦 {}），可编译帧共执行 {} 次",
+        "  合计 {} 个 code object（可编译 {}／被拦 {}，其中已编译 {}），可编译帧共执行 {} 次",
         views.len(),
         compilable,
         blocked,
+        compiled,
         executions
+    )?;
+    writeln!(
+        out,
+        "  机器码跑完整帧 {} 次，守卫失败回落 {} 次",
+        compiled_runs, fallbacks
     )
 }
 

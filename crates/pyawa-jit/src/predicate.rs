@@ -3,13 +3,21 @@
 //! 这里**只判定**：每个函数都只读 `Instance`／`CodeObject`／`Frame` 的**公开面**，
 //! 不碰 `pub(crate)`、不推断任何对象载荷布局（`OM-6`／§4.4 末尾那条）。
 
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use pyawa_core::opcode::{inline_cache_entries, opcode};
+use pyawa_core::decode::{Decoder, Instruction};
+use pyawa_core::opcode::{get_cmp_op, get_nb_ops, inline_cache_entries, opcode, opname};
 use pyawa_core::{CodeObject, Frame, Instance};
 
 /// `CPython` 的 `CO_GENERATOR` 位：置位的 code 属于生成器／协程（`compile.rs` 同口径）。
 const CO_GENERATOR: u32 = 0x20;
+
+/// `U2` 已拍的编译触发上限：码元数（`BC-33`：两字节一码元）超过它就不编译。
+///
+/// 取值理由见 `docs/DESIGN-JIT.md` §7：v1 是**整帧投机**，编译单元越大，一次回落要重跑的
+/// 指令越多；512 码元覆盖「手写整数循环」，又把回落代价压在可控范围。
+pub const MAX_CODE_UNITS: usize = 512;
 
 /// 一条谓词没通过的原因。报告与 trace 都按这个分类（不再细分到单条指令）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +34,22 @@ pub enum BlockReason {
     Tracing,
     /// `P7`：局部变量落在名字空间（dict）上。
     NamespaceLocals,
+    /// **编译期**：`cellvars()`／`freevars()` 非空（v1 只在纯局部槽上算，没有 cell 语义）。
+    Cells,
+    /// **编译期**：没有回边（不含循环 ⇒ 编译不划算，`U2`）。
+    NoBackEdge,
+    /// **编译期**：码元数超过 [`MAX_CODE_UNITS`]。
+    TooLarge,
+    /// **编译期**：含白名单外的指令（调用／容器／生成器一类都落在这一档）。
+    UnsupportedInstruction,
+    /// **编译期**：`LOAD_CONST` 不是**精确 int**（`bool`／int 子类／大整数／非整数）。
+    NonIntegerConst,
+    /// **编译期**：字节码自身不合法（解码失败、跳转目标不是指令边界、槽号越界、栈深不一致）。
+    Malformed,
+    /// **编译期**：本线程的机器码预算（8 MB）用尽（`U2`：只停止编译，不淘汰）。
+    BudgetExhausted,
+    /// **编译期**：目标架构没有 Cranelift 后端（当前只有 `wasm32` 会落到这一档）。
+    UnsupportedTarget,
 }
 
 impl BlockReason {
@@ -38,6 +62,14 @@ impl BlockReason {
             BlockReason::Generator => "生成器／协程帧",
             BlockReason::Tracing => "跟踪／性能分析开着",
             BlockReason::NamespaceLocals => "局部变量在名字空间上",
+            BlockReason::Cells => "有 cell／free 槽",
+            BlockReason::NoBackEdge => "没有回边（不划算编译）",
+            BlockReason::TooLarge => "码元超过上限",
+            BlockReason::UnsupportedInstruction => "含白名单外的指令",
+            BlockReason::NonIntegerConst => "常量不是精确 int",
+            BlockReason::Malformed => "字节码形状不合法",
+            BlockReason::BudgetExhausted => "机器码预算用尽",
+            BlockReason::UnsupportedTarget => "本目标架构没有 Cranelift 后端",
         }
     }
 }
@@ -118,4 +150,181 @@ fn banned_calls() -> &'static [u16] {
 fn banned_raise() -> &'static [u16] {
     static BANNED: OnceLock<Vec<u16>> = OnceLock::new();
     BANNED.get_or_init(|| vec![opcode_id("RAISE_VARARGS")])
+}
+
+/// 可编译单元的**形状计划**：解码一次，`codegen` 直接用（不再解第二遍）。
+#[derive(Clone, Debug)]
+pub struct Plan {
+    /// 解码好的指令表（按码元偏移升序）。
+    pub instructions: Vec<Instruction>,
+    /// 常量表里**精确 int** 的载荷（下标 → 值）；`codegen` 的 `LOAD_CONST` 只查这张表。
+    pub constants: HashMap<usize, i64>,
+    /// 局部槽数（`co_nlocals`）。
+    pub nlocals: usize,
+    /// 操作数栈最大深度（`co_stacksize`）。
+    pub stacksize: usize,
+}
+
+/// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
+///
+/// 通过即返回解码好的 [`Plan`]；不通过返回**固定**的拒绝原因（台账只记一次）。
+/// 这里只读 `CodeObject` 与 `Instance` 的公开面（`OM-6`）。
+pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, BlockReason> {
+    // v1 不支持 cell 槽：`LOAD_FAST` 的槽号与 `cells` 下标是两套编号（`Frame::local` 会转），
+    // 生成代码里不接这套映射。
+    if !code.cellvars().is_empty() || !code.freevars().is_empty() {
+        return Err(BlockReason::Cells);
+    }
+    // `BC-33`：两字节一码元。
+    let code_units = code.code().len() / 2;
+    if code_units > MAX_CODE_UNITS {
+        return Err(BlockReason::TooLarge);
+    }
+    let instructions = decode_all(code).ok_or(BlockReason::Malformed)?;
+    if !has_back_edge(&instructions) {
+        return Err(BlockReason::NoBackEdge);
+    }
+    let boundaries: Vec<usize> = instructions.iter().map(|item| item.offset).collect();
+    let nlocals = code.nlocals();
+    let mut constants: HashMap<usize, i64> = HashMap::new();
+    let mut saw_return = false;
+    for instruction in &instructions {
+        let name = opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
+        if !is_supported(name) {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        // `BC-55`：跳转目标必须是**指令边界**（解出来的偏移集合），且落在这段码元内。
+        if let Some(target) = instruction.jump_target() {
+            if boundaries.binary_search(&target).is_err() {
+                return Err(BlockReason::Malformed);
+            }
+        }
+        match name {
+            "LOAD_FAST" | "LOAD_FAST_BORROW" | "STORE_FAST" => {
+                if instruction.oparg as usize >= nlocals {
+                    return Err(BlockReason::Malformed);
+                }
+            }
+            "LOAD_FAST_LOAD_FAST" | "LOAD_FAST_BORROW_LOAD_FAST_BORROW" => {
+                let high = (instruction.oparg >> 4) as usize;
+                let low = (instruction.oparg & 0x0F) as usize;
+                if high >= nlocals || low >= nlocals {
+                    return Err(BlockReason::Malformed);
+                }
+            }
+            "STORE_FAST_LOAD_FAST" => {
+                let store = (instruction.oparg >> 4) as usize;
+                let load = (instruction.oparg & 0x0F) as usize;
+                if store >= nlocals || load >= nlocals {
+                    return Err(BlockReason::Malformed);
+                }
+            }
+            "STORE_FAST_STORE_FAST" => {
+                let high = (instruction.oparg >> 4) as usize;
+                let low = (instruction.oparg & 0x0F) as usize;
+                if high >= nlocals || low >= nlocals {
+                    return Err(BlockReason::Malformed);
+                }
+            }
+            "LOAD_CONST" => {
+                let index = instruction.oparg as usize;
+                let raw = code.constant(index).ok_or(BlockReason::NonIntegerConst)?;
+                if instance.type_of(raw) != instance.singletons().int_type() {
+                    return Err(BlockReason::NonIntegerConst);
+                }
+                let value = instance.int_value(raw).ok_or(BlockReason::NonIntegerConst)?;
+                constants.insert(index, value);
+            }
+            "BINARY_OP" => {
+                let index = instruction.oparg as usize;
+                let Some((name, _)) = get_nb_ops().get(index) else {
+                    return Err(BlockReason::Malformed);
+                };
+                if !is_supported_binary(name) {
+                    return Err(BlockReason::UnsupportedInstruction);
+                }
+            }
+            "COMPARE_OP" => {
+                if (instruction.oparg >> 5) as usize >= get_cmp_op().len() {
+                    return Err(BlockReason::Malformed);
+                }
+            }
+            "RETURN_VALUE" => saw_return = true,
+            _ => {}
+        }
+    }
+    if !saw_return {
+        return Err(BlockReason::Malformed);
+    }
+    Ok(Plan { instructions, constants, nlocals, stacksize: code.stacksize() })
+}
+
+/// 解出全部指令；任何解码错误都当形状不合法（不猜）。
+fn decode_all(code: &CodeObject) -> Option<Vec<Instruction>> {
+    let mut decoder = Decoder::new(code.code());
+    let mut instructions = Vec::new();
+    loop {
+        match decoder.next_instruction() {
+            Ok(Some(instruction)) => instructions.push(instruction),
+            Ok(None) => break,
+            Err(_) => return None,
+        }
+    }
+    if instructions.is_empty() {
+        return None;
+    }
+    Some(instructions)
+}
+
+/// 含后向跳转（`BC-55` 的口径：`JUMP_BACKWARD*` 且目标在自身之前）＝ 有循环。
+fn has_back_edge(instructions: &[Instruction]) -> bool {
+    instructions.iter().any(|instruction| {
+        let Some(name) = opname(u16::from(instruction.opcode)) else {
+            return false;
+        };
+        matches!(name, "JUMP_BACKWARD" | "JUMP_BACKWARD_NO_INTERRUPT")
+            && instruction.jump_target().is_some_and(|target| target < instruction.offset)
+    })
+}
+
+/// v1 的指令白名单（`DESIGN-JIT` §7「支持的指令」）；表外 ⇒ 整帧拒绝。
+fn is_supported(name: &str) -> bool {
+    matches!(
+        name,
+        "RESUME"
+            | "NOP"
+            | "NOT_TAKEN"
+            | "LOAD_SMALL_INT"
+            | "LOAD_CONST"
+            | "LOAD_FAST"
+            | "LOAD_FAST_BORROW"
+            | "LOAD_FAST_LOAD_FAST"
+            | "LOAD_FAST_BORROW_LOAD_FAST_BORROW"
+            | "STORE_FAST"
+            | "STORE_FAST_LOAD_FAST"
+            | "STORE_FAST_STORE_FAST"
+            | "BINARY_OP"
+            | "COMPARE_OP"
+            | "POP_JUMP_IF_TRUE"
+            | "POP_JUMP_IF_FALSE"
+            | "JUMP_BACKWARD"
+            | "JUMP_BACKWARD_NO_INTERRUPT"
+            | "TO_BOOL"
+            | "UNARY_NOT"
+            | "POP_TOP"
+            | "RETURN_VALUE"
+    )
+}
+
+/// `BINARY_OP` 只接**精确 int 的算术**：三个基运算与三个增强赋值（`BC-39` 的名字口径）。
+fn is_supported_binary(name: &str) -> bool {
+    matches!(
+        name,
+        "NB_ADD"
+            | "NB_SUBTRACT"
+            | "NB_MULTIPLY"
+            | "NB_INPLACE_ADD"
+            | "NB_INPLACE_SUBTRACT"
+            | "NB_INPLACE_MULTIPLY"
+    )
 }

@@ -16,7 +16,11 @@
 #   `pyawa-abi → core ＋ capabilities ＋ stdlib`、`pyawa-lsp → core`、
 #   `pyawa-runtime → 上面各 crate`（组合根）；
 #   `ADR-006` 追加的 `pyawa-jit → pyawa-core`（单向；core 永不回指，组合根按
-#   `cfg(not(target_arch = "wasm32"))` 装配）。`pyawa-jit` 零第三方依赖，与核心五 crate 同律。
+#   `cfg(not(target_arch = "wasm32"))` 装配）。
+#   `pyawa-jit` 是**唯一**带第三方依赖的非核心 crate（Cranelift，锁 `0.138.0`；许可
+#   Apache-2.0 WITH LLVM-exception），核心五 crate 的依赖面不受影响（`T-CX-17`）。
+#   `pyawa-abi` 对 `pyawa-jit` 只有一条 **dev-dependency**（`G1` 双模式对拍 harness 的
+#   测试装配），不进交付依赖图；交付侧仍是 `pyawa-runtime → pyawa-jit` 一条边。
 
 [workspace]
 resolver = "3"
