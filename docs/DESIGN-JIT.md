@@ -1,12 +1,13 @@
-# JIT 引擎的外部化设计（ADR-006，proposed）
+# JIT 引擎的外部化设计（ADR-006，accepted）
 
-**状态**：`proposed`（2026-12-08，用户拍板方向：「core Cargo 不能引入 JIT，JIT 换个 crate 放」）。
+**状态**：`accepted`（2026-12-09，`docs/DECISIONS.md` 的 `ADR-006`）。
 本文件是**方案文档**，不是规格，不占 `SPEC-INDEX.md` §1 的编号族、不引入新 ID 前缀。
-开工前须在 `DECISIONS.md` 领 `ADR-006` 并改成 `accepted`；在那之前**不写产品代码**。
+它是 JIT 这条线的**唯一细节出处**：决策摘要与据守条款在 `ADR-006`，实现细节、护栏、
+性能门、分阶段都在本文件；两处**不重述数字**（`T-CX-1` 一处真相）。
 
 **结论一句话**：JIT 作为**可选加速器**活在独立 crate `crates/pyawa-jit/`，单向依赖
-`pyawa-jit → pyawa-core`；`pyawa-core` 里只留一个**函数指针槽**（形状），不认识 JIT 的存在。
-默认关闭、永远可回落、语义与解释器逐位一致。
+`pyawa-jit → pyawa-core`；`pyawa-core` 里只留**一个函数指针槽**与**一个不透明令牌**，
+不认识 JIT 的存在。默认关闭、永远可回落、语义与解释器逐位一致。
 
 ---
 
@@ -16,10 +17,11 @@
 |---|---|
 | JIT 代码落点 | 新 crate `crates/pyawa-jit/`（**不**进 `pyawa-core`） |
 | 依赖方向 | `pyawa-jit → pyawa-core`；`pyawa-runtime → pyawa-jit`（组合根装配）；**零反向依赖** |
-| core 侧改动 | 只加一个 `Cell<Option<JitEntryFn>>` 形状槽 ＋ 只读访问器，默认 `None` |
-| 后端 | Cranelift（`cranelift-codegen` / `cranelift-module` / `cranelift-jit`） |
+| core 侧改动 | `Cell<Option<JitEntryFn>>` 形状槽 ＋ `CodeObject` 上的 `Cell<u32>` 令牌，默认未登记／0 |
+| 后端 | Cranelift（`cranelift-codegen`／`cranelift-module`／`cranelift-jit`） |
 | 默认开关 | JIT **默认关闭**；`PYAWA_JIT=1` 打开，`PYAWA_NO_JIT=1` 强制关 |
-| 性能门 | 逐探针（见 §6），不设单一几何均值门 |
+| v1 编译单元 | **整个 `CodeObject`**（只在帧起点接缝）；热循环块＝阶段 3b，不在 v1 |
+| 性能门 | 逐探针（见 §6），单位「对 CPython 3.14.4 的倍数」，不设单一几何均值门 |
 | 语义底线 | JIT 开／关结果**逐位相同**；不满足即视为 JIT 的 bug，不是语义分歧 |
 
 ---
@@ -30,7 +32,7 @@
 
 | 约束 | 出处 | JIT 为什么必然撞上 |
 |---|---|---|
-| `CX-4` | `docs/CONSTRAINTS.md:45` | 生成机器码必须分配**可执行内存**（`mmap(PROT_EXEC)` + `mprotect`），且 W^X 策略按平台不同；这条明文禁 libc 与 `#[cfg(target_os)]` |
+| `CX-4` | `docs/CONSTRAINTS.md:45` | 生成机器码必须分配**可执行内存**（`mmap(PROT_EXEC)` ＋ `mprotect`），且 W^X 策略按平台不同；这条明文禁 libc 与 `#[cfg(target_os)]` |
 | `CX-27` | `docs/CONSTRAINTS.md:133` | `pyawa-core` **零第三方**；任何 JIT 后端（Cranelift／dynasm-rs／iced-x86）都是第三方 |
 | `CX-3` | `docs/CONSTRAINTS.md:44` | 禁止全局可变状态；JIT 的代码缓存与热点表天然想做进程级单例 |
 | `T-CX-17` | `docs/CONSTRAINTS.md:64` | 上述依赖边界由 CI 机检（核心五 crate 的 `[dependencies]` 只能指向 workspace 内部） |
@@ -42,6 +44,19 @@ JIT 若进了 core，wasm 目标就直接不可构建。
 **注意**：只把 JIT 换个 crate 还不够。`CX-27` 后半句是「不得被核心反向依赖」——
 所以 `pyawa-core` 的 `Cargo.toml` 里**永远**不会出现 `pyawa-jit`，只能是反过来。
 
+### 2.1 「不写 JIT 能不能到」已有实测答案
+
+这条线不是凭直觉立项的。非 JIT 增量已有两轮实测封顶（`docs/rounds/04-post-m6-01.md`）：
+
+- **round 328**：`W8` 可行性 —— 在既有解释器上加缓存/超指令，**增量到不了 6×**；
+- **round 331**：超指令合计只削 **3–6%**，对 CPython 仍约 13–15×；
+  结论原话是「到 6× 需要值栈/未装箱值模型与执行帧整体重做（或 JIT/AOT）」；
+- **round 329**：轻量帧原型只绕过 live/GC ⇒ 实测**更慢**（净负，已回退）；
+- **round 338／339**：帧布局两条杠杆，一条见底（再缩 128 B 实测慢 4.1%，已撤回）。
+
+⇒ JIT 是「解释器侧增量已封顶」之后的下一档手段，不是并行的替代路线。
+解释器侧的优化**仍要做**（阶段 0 就是），但不再指望它单独达标。
+
 ---
 
 ## 3. crate 拓扑
@@ -50,7 +65,7 @@ JIT 若进了 core，wasm 目标就直接不可构建。
                     ┌──────────────────┐
                     │  pyawa-runtime   │  组合根（CLI / REPL）
                     └────────┬─────────┘
-                             │ 装配：instance.set_jit_entry(pyawa_jit::enter)
+                             │ 装配（非 wasm）：instance.set_jit_entry(pyawa_jit::enter)
               ┌──────────────┼───────────────┐
               ▼              ▼               ▼
     ┌──────────────┐  ┌─────────────┐  ┌──────────────┐
@@ -68,6 +83,8 @@ JIT 若进了 core，wasm 目标就直接不可构建。
 `pyawa-jit` 是 workspace 成员、且**不**被 core 依赖，两条都满足。
 
 `pyawa-jit` 是新成员，`crates/*` 的 workspace glob 会自动收纳，无需改根 `Cargo.toml`。
+`pyawa-runtime` 对它的依赖**只**在非 wasm 目标下生效（`target.cfg(not(target_arch = "wasm32"))`），
+`pyawa-jit` 自身在 wasm 上**不参与构建**。
 
 ---
 
@@ -81,17 +98,27 @@ core 已经用**同一个模式**处理过「core 不能依赖实现」的问题
   （`crates/pyawa-core/src/lib.rs:151`）
 - 槽位：`ast_parser: Cell<Option<crate::AstParserFn>>`（`crates/pyawa-core/src/instance.rs:160`）
 - 登记：`instance.set_ast_parser(parse_signature_ast);`（`crates/pyawa-stdlib/src/ast_module.rs:307`）
+- 读取：`instance.ast_parser()`（`crates/pyawa-core/src/instance/misc.rs`）
 
 `ast_parser` 的注释把这个模式写得很清楚：「core 不能依赖 stdlib（分层）⇒ 由 `_ast` 模块在引导期
 登记一个函数指针；未登记时照旧报未接线」。JIT 槽完全同构。
 
-### 4.2 JIT 槽的形状
+### 4.2 槽的形状（精确签名）
 
 ```rust
 // crates/pyawa-core/src/lib.rs（拟）
-/// **JIT 入口**（`JIT` 设计稿 §4.2）：core 不认识任何后端，只认这个函数指针。
-/// 在 `None` 时执行器走解释器，行为与今天逐位相同。
-pub type JitEntryFn = fn(&Instance, &CodeObject, &Frame) -> JitOutcome;
+/// **JIT 入口**（`docs/DESIGN-JIT.md` §4.2）：core 不认识任何后端，只认这个函数指针。
+/// 未登记（`None`）时执行器走解释器，行为与今天逐位相同。
+pub type JitEntryFn =
+    for<'a> fn(&'a Instance, &crate::CodeObject, &crate::Frame) -> JitOutcome<'a>;
+
+/// JIT 的一次「处理结果」。**只有两态**（§4.3）。
+pub enum JitOutcome<'a> {
+    /// 机器码把这个 `CodeObject` 跑完了，返回值沿用 `RETURN` 的收编路径。
+    Compiled(crate::Value<'a>),
+    /// 未编译／不适用／守卫失败：照旧解释执行，**不留任何状态差异**。
+    Fallback,
+}
 ```
 
 ```rust
@@ -100,41 +127,102 @@ jit_entry: Cell<Option<crate::JitEntryFn>>,
 ```
 
 ```rust
-// crates/pyawa-jit/src/lib.rs（拟）
-pub fn enter(instance: &Instance, code: &CodeObject, frame: &Frame) -> JitOutcome {
-    // 1) 查本 code object 的已编译块；
-    // 2) 命中 ⇒ 跑机器码；
-    // 3) 未命中 ⇒ 计数 +1，返回 JitOutcome::Fallback。
-}
+// crates/pyawa-core/src/code.rs（拟，`CodeObject` 内）
+/// **JIT 侧的不透明令牌**（0 ＝ 未分配）。core **不解释**这个值，只负责存放与清零；
+/// 它的语义（哪个代码块、哪个版本）完全属于 `crates/pyawa-jit/`。
+jit_token: core::cell::Cell<u32>,
 ```
 
-### 4.3 `JitOutcome` 的语义
+为什么返回值是 `Value<'a>` 而不是 `Option<NonNull<Header>>`：解释器的 `RETURN` 走
+`FrameEvent::Return(Value<'a>)`（`crates/pyawa-core/src/executor.rs:2816`），其中
+`None`／`bool`／小整数是**标签内联**、零引用计数。JIT 若只回裸指针，要么被迫把小整数
+装箱（白白付一次分配），要么在 core 侧再写一份 `try_tag` 判定——两样都是第二真相来源。
 
-只有两个变体，**没有第三种**：
+### 4.3 `JitOutcome` 的语义：只有两态
 
 | 变体 | 含义 | 执行器行为 |
 |---|---|---|
-| `Compiled { ret }` | 机器码跑完了这条 `CodeObject` 的一个执行单元 | 把返回值按正常 `RETURN` 路径收编 |
-| `Fallback` | 没编译／不适用／命中守卫失败 | 照旧解释执行，**不记录任何状态差异** |
+| `Compiled(value)` | 机器码跑完了这条 `CodeObject` 的**一次完整执行** | 按正常 `RETURN` 路径收编（异常链、`f_lineno`、`leave_call` 全部照旧） |
+| `Fallback` | 没编译／不适用／守卫失败 | 照旧解释执行，**不记录任何状态差异** |
 
-「部分执行」**不允许**成为第三种变体——否则 `Frame` 的续点、异常表游标、`traceback` 补链
-会出现两套真相（`T-CX-1`）。第一批 JIT 只编译**整个 `CodeObject` 的循环块**，
-块出口一律回到解释器。
+**「部分执行」不允许成为第三种变体**——否则 `Frame` 的续点、异常表游标、`traceback` 补链
+会出现两套真相（`T-CX-1`）。
 
-### 4.4 core 需要新开的只读面
+**v1 为什么能做到两态**：v1 的编译单元是**整个 `CodeObject`**，接缝只在
+`run_frame` 的**帧起点**（`ip == 0` 且不是挂起恢复帧，见 `crates/pyawa-core/src/executor.rs:3373`）。
+机器码要么跑完整个帧体并给出返回值，要么立刻 `Fallback` —— 没有「跑到一半交回」这回事。
 
-JIT 要读字节码，必须走公开访问器（`OM-6` 禁止内部布局外泄）：
+**「热循环块」是阶段 3b，不在 v1**：回边触发、跑若干迭代后交回解释器，**必然**要带
+`ip` ＋ 值栈深度 ＋ 异常游标回来，那就是第三种变体。它可以把 `loop_sum` 这类紧循环
+从「每帧一次入口」提升到「热段常驻机器码」，收益更大，但要重跑 §5 的 `G3`／`G4`。
+本文件只为它**留位置**，不为它预置语义。
 
-| 需要 | 现状 | 要加 |
+### 4.4 v1 的可编译谓词（在 `pyawa-jit` 内实现，core 不认识）
+
+`enter` 拿到 `(&Instance, &CodeObject, &Frame)` 后，先按下面这张表判「这条能不能编译」。
+任一条不满足 ⇒ `Fallback`（**不计数**，避免把不可编译的帧反复判一遍）。
+
+| # | 条件 | 原因 |
 |---|---|---|
-| `co_code` 字节串（每码元 2 字节，`BC-33`） | `code.rs` 的 `code: Vec<u8>` 是私有的 | `pub fn code_bytes(&self) -> &[u8]` |
-| `co_consts`／`co_names` | 私有 | 只读迭代器（JIT 只需**索引**，不需要对象指针） |
-| `co_nlocals`／`co_stacksize` | 私有 | 已有公开读法的，复用；没有的补 `pub fn` |
-| 对象读取 | 已有安全入口 | **不新开**——JIT 一律回调 core 的既有入口 |
+| P1 | 帧起点：`frame.instruction_pointer() == 0` 且 `!frame.is_suspended()` | 中途接缝＝第三种变体（§4.3） |
+| P2 | `code.exceptiontable()` 为空 | 有异常表就要在机器码里复刻游标语义，v1 不做 |
+| P3 | 码元不含 `CALL`／`CALL_KW`／`CALL_FUNCTION_EX`／`SEND`／`YIELD_VALUE`／`RETURN_GENERATOR` | 调用与生成器都走显式帧栈／挂起内核，跨出本节接缝 |
+| P4 | 码元不含 `RAISE_VARARGS` | 异常构造与链补在 core，不在机器码里做 |
+| P5 | 不是生成器／协程帧（`code.flags()` 无 `RETURN_GENERATOR` 位，且帧无 `generator()`） | 生成器帧的生命周期由 `Frame` 的挂起状态机管 |
+| P6 | `instance.global_trace().is_none()` 且 `instance.global_profile().is_none()` 且 `!frame.trace_active()` | 有跟踪时**每一个事件点**都要被看见，机器码会跳过它们 |
+| P7 | 帧的 `locals` 全在「槽数组」形态（无 `namespace()` 映射） | 类体／模块体的局部变量落在 `dict` 上，走的是另一套 `LOAD_NAME` |
 
-`co_consts` 一项要特别小心：`Vec<Option<NonNull<Header>>>` 是**裸引用**（`OM-40`）。
-JIT 只能拿到「下标 → 常量」，**不得**拿到 `NonNull<Header>` 本身，否则 `OM-17`／`OM-18`
-的引用协议会被绕开。
+注：P6 只能用公开的 `global_trace()`／`global_profile()`（返回 `Option<NonNull<Header>>`）；
+`instance/misc.rs` 里的 `global_trace_is_none()` 一族是 `pub(crate)`，**JIT 看不到**——
+这点在实现时要按公开面写，不要顺手把 `pub(crate)` 提成 `pub`（那是无谓的 ABI 面扩大）。
+
+v1 第一批的目标形态就是 `while` 循环 ＋ 整数算术 ＋ 局部变量读写 ＋ 比较跳转
+（`loop_sum` 的形状），**不承诺**覆盖任何含调用的帧。
+
+### 4.5 core 需要新开的只读面：**没有**
+
+草案曾计划给 `CodeObject` 补一组读访问器。核对后**不需要**——它们已经在公开面上了：
+
+| JIT 需要 | 现状 |
+|---|---|
+| `co_code` 字节串（每码元 2 字节，`BC-33`） | `CodeObject::code(&self) -> &[u8]`（`crates/pyawa-core/src/code.rs:464`） |
+| `co_consts` 的取值 | `constant(index) -> Option<NonNull<Header>>`／`const_count()`（同文件 `:540`） |
+| `co_names` | `name_at(index) -> Option<&str>`／`name_count()`（同文件 `:326`） |
+| 局部槽／栈上界 | `nlocals()`／`stacksize()`（同文件 `:301`／`:296`） |
+| 位置表／异常表 | `positions()`／`exceptiontable()`（同文件 `:459`／`:469`） |
+| 对象读写 | 一律回调 core 的既有**安全入口**，**不新开** |
+
+`co_consts` 一项仍要守住 `OM-40` 的边界：`constant()` 交回的是 `NonNull<Header>`，
+JIT **只能把它当句柄转手**，不得借它推断载荷布局（`OM-6`）；引用计数一律走
+`OM-17`／`OM-18` 的既有入口，不得自行 incref／decref。
+
+⇒ 阶段 1 的 core 改动只有**两处新增**：`jit_entry` 槽（＋`set_jit_entry`／`jit_entry` 两个
+访问器，照 `ast_parser` 写）与 `CodeObject::jit_token`（＋两个访问器）。
+
+### 4.6 JIT 私有状态落点
+
+JIT 需要「`CodeObject` → 已编译块」的映射。三个候选：
+
+| 方案 | 落点 | 问题 |
+|---|---|---|
+| **A（采用）** | `pyawa-jit` 内 `thread_local!` 的表，以 `jit_token` 为索引 | 无 —— 见下 |
+| B | `Instance` 上加 `Cell<*mut c_void>` ＋ 一个 `JitReleaseFn` 析构钩子 | 多两个 `unsafe` 面；`Instance` 的 `Drop`（`crates/pyawa-core/src/instance/drop.rs:9`）要新增一路释放顺序约束 |
+| C | 进程级 `static` 表 | 违反 `CX-3`（全局可变状态），且多实例会互相污染 |
+
+**A 为什么成立**：`Instance` 是 `!Sync` 的（内部全是 `Cell`／`RefCell`），
+`SPEC-c-abi.md` 的 `AB-64` 也规定「宿主不得并发进入同一实例」⇒ **同一实例的所有执行都在一个线程上**。
+`thread_local!` 在这种前提下就是「每线程一份」，不需要锁，也不引入跨实例共享。
+
+配套的三条约定：
+
+1. `jit_token` 由 `pyawa-jit` 分配（进程内单调递增，0 保留为「未分配」）；`CodeObject`
+   随实例消亡时**不需要**回收到表里 —— 表项按 token 惰性覆盖，容量上限由 §5.1 的代码缓存
+   预算约束（超限 LRU 淘汰并回落解释器）。
+2. 表本身**只在 `PYAWA_JIT=1` 时分配**；`PYAWA_NO_JIT=1` 或默认关闭时，`jit_entry` 恒 `None`，
+   表一次都不建（`G6`）。
+3. `thread_local!` 与 `static` 的区别必须在实现时守住：`thread_local!` 在 `pyawa-jit` 内是
+   **本 crate 的私有细节**，`CX-3` 的扫描面不含这个 crate（它审的是 core 的
+   `static mut` 与进程级对象堆），但**写法上仍不许**退化成 `static Mutex<HashMap>`。
 
 ---
 
@@ -144,15 +232,18 @@ JIT 是加速器，不是第二个执行器。以下每条都要有测试钉住�
 
 | # | 护栏 | 验收方式 |
 |---|---|---|
-| G1 | JIT 关／开，同一脚本**输出逐字节相同** | 对拍 harness（`MS-14` 的语料跑两遍） |
+| G1 | JIT 关／开，同一脚本**输出逐字节相同** | 对拍 harness 跑两遍：`crates/pyawa-abi/tests/conformance.rs` 的 `run_pyawa` 在给子进程设 `PYAWA_CONFORMANCE_SOURCE` 的同时，**再设 `PYAWA_JIT=1`** 跑一遍全部语料，与关态逐字节比 |
 | G2 | 异常路径一致：`raise`／`finally`／`with`／`traceback` 帧链 | 现有 conformance 语料 × 2 模式 |
-| G3 | `f_lineno`／`sys.settrace`／`sys.monitoring` 事件点不丢 | 现有事件点测试 × 2 模式 |
+| G3 | `f_lineno`／`sys.settrace`／`sys.monitoring` 事件点不丢 | 现有事件点测试 × 2 模式；另加「开 JIT 后 `settrace` 仍能看到每一行」的定点用例 |
 | G4 | 守卫失败必须**回落**且不留脏状态（`Frame` 值栈深度、`ip`、续点） | 注入「类型版本变化」用例 |
-| G5 | 递归深度记账仍走 `enter_native_execute`（`PLAN §12.22` S2） | 900／1200 层探针 × 2 模式 |
-| G6 | `PYAWA_NO_JIT=1` 时**零** JIT 分配（不含可执行内存） | 环境变量测试 + 内存计数 |
+| G5 | 递归深度记账仍走 `enter_native_execute`（`PLAN §12.22` 的 S2） | 900／1200 层探针 × 2 模式 |
+| G6 | `PYAWA_NO_JIT=1` 时**零** JIT 分配（不含可执行内存、不含私有表） | 环境变量测试 ＋ 内存计数 |
 | G7 | 引用计数：JIT 不得绕过 `OM-17`／`OM-18` 自行 incref／decref | 与 `CX-6` 同口径的扫描 ＋ 泄漏探针 |
+| G8 | `JitOutcome::Compiled` 的返回值走正常 `RETURN` 收编（含小整数标签、`leave_call`、`f_back`） | 「返回值是 `None`／`bool`／小整数／堆对象」四档各一例，与关态比引用计数 |
+| G9 | 关态的**off-path 成本**必须可忽略 | 关态每帧只多一次 `Cell::get()`；用 `fib(26)` 开／关两档配对比值钉住，阈值 ≤2% |
 
 **G1 是总闸**：任何一条护栏破了，G1 也会破。所以 CI 里 G1 必须**先**跑且是硬门。
+`G6` 与 `G9` 是「别把加速器变成常驻税」的两条：前者管分配，后者管分派。
 
 ### 5.1 启动与内存预算
 
@@ -160,43 +251,76 @@ JIT 是加速器，不是第二个执行器。以下每条都要有测试钉住�
 
 JIT 会同时吃这两项：
 
-- **启动**：Cranelift 初始化 + 编译是毫秒级开销。⇒ 首批规则：**热点阈值触发**（同一
+- **启动**：Cranelift 初始化 ＋ 编译是毫秒级开销。⇒ 首批规则：**热点阈值触发**（同一
   `CodeObject` 被执行 ≥ N 次才编译），且阈值未到时 JIT 不做任何分配。
 - **内存**：代码缓存必须有上限（提议 8 MB），超限按 LRU 淘汰并回落解释器。
-- 硬门：启动 **≤ 5.5 ms**（CPython 的 0.5×），峰值 RSS **≤ 14.9 MB**（CPython 的 1.0×）。
+
+**本线的自设预算**：启动 **≤ 5.5 ms**（CPython 的 0.5×）、峰值 RSS **≤ 14.9 MB**（CPython 的 1.0×）。
+
+⚠ **这两个数是 JIT 线自己的预算，不是验收口径的替代品**：启动与常驻的**阻塞阈值**
+唯一出处仍是 `docs/DESIGN.md` §9 的「判据③ 的阻塞阈值」（M5 用户拍板，`PLAN-milestones.md`
+§6 的 `M5` 判据③）。本节的 5.5 ms／14.9 MB 只是「JIT 不许把既有优势吃掉」的**内部红线**；
+两者冲突时以 `DESIGN.md` 那张表为准。
 
 ---
 
 ## 6. 性能门（逐探针）
 
-用户裁定：不设单一几何均值门，**逐探针**定。下表是提议值，待拍板。
+用户裁定：不设单一几何均值门，**逐探针**定。
 
-| 探针 | 现在 / Lua 5.4 | 门 | 谁来达标 |
+**单位**：一律「**对 CPython 3.14.4 的倍数**」。理由：参照实现已经 pin 在
+`docs/PLAN-milestones.md` 的 `MS-16`（3.14.4），仪器（`tools/bench_recursion.py`／
+`tools/bench_general.py` 的 `--vs-cpython`）也是按这个口径出数的；而 Lua 5.4 只作
+**政策参照**（`REQUIREMENTS.md` 的性能行要求「与 PUC Lua 5.4 同量级」）。
+
+**换算式**：`门（对 CPython）＝ Lua 5.4 对 CPython 的实测比 × 门（对 Lua）`。
+前一项取自 `docs/BENCH-LANGS.md` 表 2 的 Lua 5.4.7 行（0.47／1.14／0.16／0.68／0.10）。
+两类数值都**不在本文件重抄绝对值**；`docs/BENCH-LANGS.md` 是读数的唯一出处。
+
+| 探针 | 门（对 Lua 5.4） | 门（对 CPython，＝上列换算） | 谁来达标 |
 |---|---|---|---|
-| `loop_sum` | **32.72×** | **≤ 10×** | JIT（循环骨架）＋解释器算术快路 |
-| `dict_lookup` | **187.15×** | **≤ 5×** | **解释器形状 IC（步骤 0）——不是 JIT** |
-| `fib26` | **20.76×** | **≤ 10×** | JIT（调用）＋既有调用战役 |
-| `sumr900` | **9.85×** | **≤ 5×** | JIT（调用）＋既有帧优化 |
-| `method_call` | **9.10×** | **≤ 5×** | JIT（属性 IC 的机器码化） |
-| 启动 | 4.2 ms（CPython 0.38×） | **≤ 5.5 ms** | JIT 延迟编译 |
-| 峰值 RSS | 10.3 MB（CPython 0.69×） | **≤ 14.9 MB** | 代码缓存上限 |
-| 几何均值 | **25.78×** | **≤ 6×**（派生值，不作独立门） | 上述各项收敛的结果 |
+| `loop_sum` | ≤ 10× | **≤ 1.6×** | JIT（v1 整帧）＋解释器算术快路 |
+| `dict_lookup` | ≤ 5× | **≤ 0.5×** | **解释器形状 IC（阶段 0）——不是 JIT** |
+| `fib26` | ≤ 10× | **≤ 4.7×** | JIT（调用）＋既有调用战役 |
+| `sumr900` | ≤ 5× | **≤ 5.7×** | JIT（调用）＋既有帧优化 |
+| `method_call` | ≤ 5× | **≤ 3.4×** | JIT（属性 IC 的机器码化） |
+| 几何均值 | —— | **≈ 2.36×**（派生值，**不作独立门**） | 上述各项收敛的结果 |
+| 启动／峰值 RSS | —— | 见 §5.1（内部红线）；**验收**按 `docs/DESIGN.md` §9 | JIT 延迟编译 ＋ 代码缓存上限 |
 
-### 6.1 必须说清的一件事
+**「现在」一列已删除**：现状读数随每次战役变动，抄进本文件就是第二真相来源。
+当前进度与最近一次实测值**只在 `NEXT.md`**（单页交接）。
 
-`dict_lookup` 的 187× **JIT 治不了**。规模扫描已排除哈希退化：
+### 6.1 两条必须先说清的事
 
-| dict 规模 | 8 | 64 | 1024 | 16384 |
-|---|---|---|---|---|
-| pyawa | 500 ns | 487 ns | 674 ns | 736 ns |
-| CPython 3.14 | 41 ns | 42 ns | 40 ns | 41 ns |
+**(a) `dict_lookup` 的差距 JIT 治不了。** 规模扫描已排除哈希退化
+（`docs/BENCH-LANGS.md` 记录：8／64／1024／16384 四档键数下 pyawa 都是 500–736 ns，
+CPython 都是 40 ns 上下）——**只有 8 个键也一样慢** ⇒ 成本在「每次下标固定走一遍泛型
+`__getitem__` 协议」，不在数据结构。
 
-**只有 8 个键也要 500 ns** ⇒ 成本在「每次下标固定走一遍泛型 `__getitem__` 协议」，
-不在数据结构（`docs/BENCH-LANGS.md` 已记录）。
+这一项在 `pyawa-core` 内部就能修：`subscript_get` 每次都要
+`user_overrides_subscript` 沿 MRO 查 `__getitem__` 的落地类型并做一次
+`hot_type_is_any` 六连比（`crates/pyawa-core/src/executor/subscript.rs:138`，
+调用点在同文件 `:157`）。给 `BINARY_OP` 的 `NB_SUBSCR`／`STORE_SUBSCR` 加**形状 IC**
+（照既有 `attr_cache` 的做法）就能把它按容器类型短路掉。**不碰任何约束、不需要 JIT。**
+所以它是**阶段 0**，排在 JIT 前面——否则 JIT 做完了几何均值还是被这一项拽住。
 
-这一项在 `pyawa-core` 内部就能修（给 `BINARY_SUBSCR`／`STORE_SUBSCR` 加形状 IC，
-照 `attr_cache` 的既有做法），**不碰任何约束、不需要 JIT**。所以它是**步骤 0**，
-排在 JIT 前面——否则 JIT 做完了几何均值还是被这一项拽住。
+**(b) 「对 CPython ≤0.5×」是这一列里最严的一条。** 它是「≤5× Lua」的直接后果
+（Lua 的 dict 取值比 CPython 快 10×），不是新加的要求。阶段 0 的形状 IC 预期落在
+**≈1.0×**（即与 CPython 持平），离 0.5× 还有距离 ⇒ 若阶段 0 收口时确实停在 1.0× 附近，
+**「≤5× Lua」这条门本身要重新拍板**（是改门，不是改读数）。这条已列为未决项 U1。
+
+### 6.2 仪器前置（阶段 3 的开工条件）
+
+五个探针目前**只有两个有第一方工具**：`fib26`／`sumr900` 在
+`tools/bench_recursion.py`（`--vs-cpython` 直接出倍数）。
+其余三个**没有对应探针**：`tools/bench_general.py` 的三档是属性读／写／全局调用，
+与 `method_call`（实例方法调用取字段并累加）只是**形状相近**、不是同一探针；
+`loop_sum` 与 `dict_lookup` 连相近的都没有——它们的读数只来自一次性的
+`docs/BENCH-LANGS.md`。
+
+⇒ **阶段 3 开工前必须先入库 `tools/bench_probes.py`**（五探针同形、`--vs-cpython` 出倍数、
+同机交替执行取中位）。在该工具入库前，§6 表里任何一格只能记「**未测**」，
+**不得**依据 `docs/BENCH-LANGS.md` 的历史读数记绿。
 
 ---
 
@@ -204,7 +328,7 @@ JIT 会同时吃这两项：
 
 ### 7.1 为什么是 Cranelift
 
-- **不需要手写指令选择**：Pyawa 的字节码是自研的（`BC-33`，`opcode: u8` + `oparg: u8`
+- **不需要手写指令选择**：Pyawa 的字节码是自研的（`BC-33`，`opcode: u8` ＋ `oparg: u8`
   每码元 2 字节），喂给 Cranelift IR 比手写 x86-64/aarch64 快得多出成果。
 - **x86-64 与 aarch64 同一套前端**：本机是 Apple Silicon，但 `pyawa-abi` 有 C 宿主链，
   不能只做 aarch64。
@@ -221,13 +345,13 @@ JIT 会同时吃这两项：
 
 ### 7.3 第一批能拿多少（预期管理）
 
-JIT 生成的第一批机器码**只含控制流骨架**，对象操作用一律回调 `pyawa-core` 的既有安全入口
+v1 机器码只含**控制流骨架 ＋ 整数算术**，对象操作用一律回调 `pyawa-core` 的既有安全入口
 （`OM-6` 不允许 JIT 直接摸 `Header` 布局）。所以：
 
-- 乐观但现实的预期是 `loop_sum`／`fib26` 从 32.7×／20.8× 降到 **8–12×**；
-- 要进到 **1–3×**，必须让 JIT **内联** core 的整数算术与属性读取快路——那要求 core 暴露
-  一组 `#[inline]` 的稳定 ABI 子集给 JIT。这是**重大设计取舍**，列入 §9 未决项 U3。
-- 在 U3 拍板前，**不要承诺** 1–3×。
+- 乐观但现实的预期是 `loop_sum` 从现状降到「Lua 的 2–4×」量级（即对 CPython 约 0.3–0.7×）；
+- `fib26`／`sumr900`／`method_call` 要进门前，还依赖**阶段 3b 的热循环块**或
+  core 侧暴露一组 `#[inline]` 的稳定 ABI 子集给 JIT 内联——这是**重大设计取舍**（未决项 U3）。
+- 在 U3 拍板前，**不要承诺**「五探针全绿」这一整张表。
 
 ---
 
@@ -237,13 +361,15 @@ JIT 生成的第一批机器码**只含控制流骨架**，对象操作用一律
 
 | 阶段 | 内容 | 触碰范围 | 语义风险 | 验收 |
 |---|---|---|---|---|
-| **0** | `BINARY_SUBSCR`／`STORE_SUBSCR` 形状 IC | `pyawa-core` 内 | 无（回落原路径） | `dict_lookup` ≤ 5×；conformance 不变 |
-| **1** | `JitEntryFn` 槽 + `JitOutcome` + 访问器；**不接任何实现** | `pyawa-core` ＋ `pyawa-runtime` | **零**（槽恒 `None`） | 全闸门绿；`instance.set_jit_entry(\|_\| Fallback)` 也是绿的 |
-| **2** | 新 crate `crates/pyawa-jit/`：只做热点计数与 trace 记录，**不生成代码** | 新 crate | 零 | 能打印「哪些 `CodeObject` 被执行了几次」且结果与手数一致 |
-| **3** | Cranelift 真生成代码：只覆盖「整数算术循环 + 简单调用」 | 新 crate | 中 | G1–G7 全绿；`loop_sum`／`fib26` 见改善 |
-| **4** | 接进 `pyawa-runtime`，CI 加「JIT 关／开逐字节相同」 | 组合根 + CI | 中 | 双模式对拍全绿；启动／RSS 门绿 |
+| **0** | `NB_SUBSCR`／`STORE_SUBSCR` 形状 IC | `pyawa-core` 内 | 无（未命中回落原路径） | `dict_lookup` 见改善；conformance 不变 |
+| **1** | `JitEntryFn` 槽 ＋ `JitOutcome` ＋ `CodeObject::jit_token`；**不接任何实现** | `pyawa-core` ＋ `pyawa-runtime` | **零**（槽恒 `None`） | 全闸门绿；`instance.set_jit_entry(\|_,\_,_\| JitOutcome::Fallback)` 也是绿的 |
+| **2** | 新 crate `crates/pyawa-jit/`：只做热点计数与谓词判定（§4.4），**不生成代码** | 新 crate | 零 | 能打印「哪些 `CodeObject` 被执行了几次、为什么不可编译」且与手数一致 |
+| **3** | Cranelift 真生成代码：整帧、无调用、无异常的整数循环 | 新 crate | 中 | `G1`–`G9` 全绿；`loop_sum` 见改善（按 §6.2 的仪器读数） |
+| **3b** | 热循环块（回边触发、中途交回 ip） | 新 crate ＋ core 可能新增第三态 | **高** | 需要重新设计 `JitOutcome` 并重跑 `G3`／`G4`；**本阶段未立项** |
+| **4** | 接进 `pyawa-runtime`，CI 加「JIT 关／开逐字节相同」 | 组合根 ＋ CI | 中 | 双模式对拍全绿；§5.1 内部红线绿；`DESIGN.md` §9 阈值不退化 |
 
 **阶段 0 与 1 完全不依赖 Cranelift**，也可以完全不依赖 JIT 这条线——它们是净收益。
+阶段 0 与 JIT 解耦，可以先单独做、单独发。
 
 ---
 
@@ -251,29 +377,31 @@ JIT 生成的第一批机器码**只含控制流骨架**，对象操作用一律
 
 | # | 未决 | 影响 | 建议 |
 |---|---|---|---|
-| U1 | 阶段 0 是否并入本轮 | 决定 `dict_lookup` 何时降下来 | **先做**，与 JIT 解耦 |
+| U1 | 阶段 0 收口后 `dict_lookup` 若停在 ≈1.0×，「≤5× Lua」这条门是否重定 | 决定 §6 最严一格是否可达 | **阶段 0 收口时按实测重新拍板**；不拿改读数来凑门 |
 | U2 | 热点阈值 N 取多少 | 启动开销 vs 覆盖率 | 提议 100 次同 `CodeObject`，实测调 |
-| U3 | 是否给 JIT 开 `#[inline]` 安全 ABI 子集 | 决定能否进 1–3× | 阶段 3 之后再议，先只做骨架 |
+| U3 | 是否给 JIT 开 `#[inline]` 安全 ABI 子集 | 决定能否进 §6 的 `fib26`／`method_call` 门 | 阶段 3 之后再议，先只做骨架 |
 | U4 | Cranelift 版本与 `cranelift-jit` vs 手写 `region` | 依赖面大小 | 锁定 `cranelift-jit`，不自己管可执行内存 |
-| U5 | JIT 代码缓存淘汰策略 | RSS 门 | 提议 LRU + 8 MB 上限 |
-| U6 | wasm 目标下的编译条件 | `pyawa-runtime` 能否跨 wasm | `pyawa-jit` 在 wasm 上**不编译**（`cfg` 在 crate 内，core 不受影响） |
+| U5 | JIT 代码缓存淘汰策略 | RSS 红线 | 提议 LRU ＋ 8 MB 上限 |
+| U6 | wasm 目标下的编译条件 | `pyawa-runtime` 能否跨 wasm | `pyawa-jit` 在 wasm 上**不编译**（条件写在 `pyawa-runtime` 的依赖边与 crate 内，core 不受影响） |
 | U7 | 阶段 2 的 trace 数据是否入库 | 调试价值 vs 仓库体积 | 只在 `PYAWA_JIT_TRACE` 时输出，不入库 |
+| U8 | 阶段 3b 是否立项、`JitOutcome` 第三态怎么设计 | 决定「整帧」之外的收益 | **等阶段 3 收口**再单独评估；不在 v1 内预置 |
 
 ---
 
 ## 10. 验收判据
 
-按 `PLAN §6` 的里程碑判据口径，「JIT 这条线完成」＝下列全部成立：
+按 `PLAN-milestones.md` §6 的里程碑判据口径，「JIT 这条线完成」＝下列全部成立：
 
 1. `pyawa-core` 的 `Cargo.toml` **未**新增任何第三方依赖、`src/` **未**出现平台 API
    （`T-CX-17`／`T-CX-4` 绿）；
 2. `cargo check` 在 **wasm32 目标上 `pyawa-core`／`pyawa-abi`／`pyawa-stdlib` 仍可构建**
    （`pyawa-jit` 不参与）；
-3. G1–G7 **全绿**且 G1 是 CI 硬门；
-4. §6 表里**逐探针**门全部达标，启动／RSS 门达标；
+3. `G1`–`G9` **全绿**且 `G1` 是 CI 硬门；
+4. §6 表里**逐探针**门全部达标（未测的格子记「未测」，不算达标），启动／常驻按
+   `docs/DESIGN.md` §9 的阻塞阈值达标；
 5. `PYAWA_NO_JIT=1` 与默认（关）路径**逐位相同**；
-6. `crates/pyawa-jit/README.md` 写明「本 crate 的 JIT 不是语义开关，是加速器」，
-   并登记 Cranelift 的许可证与版本（`docs/DECISIONS.md` 的 `ADR-006` 引用之）。
+6. `crates/pyawa-jit/` 的 `README.md` 写明「本 crate 的 JIT 不是语义开关，是加速器」，
+   并登记 Cranelift 的许可证与版本（`ADR-006` 引用之）。
 
 ---
 

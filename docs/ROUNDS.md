@@ -42,6 +42,7 @@ round 330（W8-3/4 属性读写超指令）—— 卷 04 第 15865 行
 round 331（非 JIT 增量天花板：超指令合计 3–6%）—— 卷 04 第 15868 行
 round 332（B TaggedValue＋轻量 FrameSlot＋极简体内联，普通调用 ~8.3×）—— 卷 04 第 15876 行
 round 333（B 战役门：普通调用探针几何 1.12× ≤6×）—— 卷 04 第 15890 行
+round 340（JIT 方案定稿：`ADR-006`＋接缝两处＋v1 单元＝整帧＋性能门换「对 CPython」口径；纯文档）—— 卷 04 第 16103 行
 round 321（性能 W2：bench_vs_cpython＋int/compare 快路）—— 卷 04 第 15699 行
 round 320（A-4 P5c：print(file=)/dict.update 挂起）—— 卷 04 第 15687 行
 round 318（A-4 P4b：format/f-string 用户回调挂起）—— 卷 04 第 15618 行
