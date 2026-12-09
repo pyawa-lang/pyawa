@@ -16,8 +16,12 @@ use std::io::Write;
 
 use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome};
 
+mod analysis;
+#[cfg(any(target_arch = "wasm32", test))]
+mod js_codegen;
 mod ledger;
 mod predicate;
+mod result;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod cache;
@@ -25,6 +29,9 @@ mod cache;
 mod codegen;
 #[cfg(not(target_arch = "wasm32"))]
 mod execute;
+
+#[cfg(target_arch = "wasm32")]
+mod js_backend;
 
 pub use ledger::{clear, entries, CompileState, EntryView};
 pub use predicate::{BlockReason, MAX_CODE_UNITS};
@@ -44,6 +51,14 @@ pub fn install(instance: &Instance) -> bool {
 /// 给宿主／测试直接装入口用的函数指针（跳过环境变量）。语义同 [`install`] 装上的那一个。
 pub fn jit_entry() -> JitEntryFn {
     entry
+}
+
+/// **无条件**装入口（wasm 的 JS 后端用：`wasm32-unknown-unknown` 读不到环境变量）。
+///
+/// 返回值恒为 `true`（装上了）；语义与 [`install`] 相同，只是不做 `PYAWA_*` 判定。
+pub fn install_forced(instance: &Instance) -> bool {
+    instance.set_jit_entry(Some(jit_entry()));
+    true
 }
 
 /// 把台账写到 `out`（组合根在进程退出前调；阶段 2 的验收就是看这张表）。
@@ -101,14 +116,36 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
     }
 }
 
-/// `wasm32` 没有 Cranelift 后端：只计数与判定（阶段 2 的行为），入口恒 `Fallback`。
+/// `wasm32`：没有 Cranelift，改为把整帧翻成 **JS 源码**交给宿主编译执行（`DESIGN-JIT` §11）。
+///
+/// 四步与 native 同构：`P1` → 谓词与热点计数 → 取（必要时生成源码并交宿主编译）→ 试跑整帧。
+/// 任何一步不成立都**不改帧**地交回解释器（`G4`）。
 #[cfg(target_arch = "wasm32")]
 fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOutcome<'a> {
     if !predicate::at_frame_start(frame) {
         return JitOutcome::Fallback;
     }
-    ledger::observe(instance, code, frame);
-    JitOutcome::Fallback
+    let Some(token) = ledger::observe(instance, code, frame) else {
+        return JitOutcome::Fallback;
+    };
+    let nlocals = match js_backend::prepare(instance, code, token) {
+        Ok(nlocals) => nlocals,
+        Err(reason) => {
+            ledger::note_rejected(token, reason);
+            return JitOutcome::Fallback;
+        }
+    };
+    ledger::note_compiled(token);
+    match js_backend::run(instance, frame, token, nlocals) {
+        Some(value) => {
+            ledger::note_run(token, true);
+            JitOutcome::Compiled(value)
+        }
+        None => {
+            ledger::note_run(token, false);
+            JitOutcome::Fallback
+        }
+    }
 }
 
 #[cfg(test)]

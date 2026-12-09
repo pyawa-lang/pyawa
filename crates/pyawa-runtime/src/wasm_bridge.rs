@@ -141,6 +141,23 @@ pub extern "C" fn pyawa_wasm_free(ptr: *mut u8, len: usize) {
     unsafe { std::alloc::dealloc(ptr, layout) };
 }
 
+/// **JIT 入口（wasm）**：给实例装 `pyawa-jit` 的入口，返回 `0`（成功）／非 `0`（state 不可用）。
+///
+/// 默认**不装**：`wasm32-unknown-unknown` 读不到 `PYAWA_JIT` 环境变量，所以开关交给 JS 宿主
+/// 显式调用本函数（`DESIGN-JIT` §11）。宿主没提供 `pa_host_jit_compile`／`pa_host_jit_run`
+/// 时实例化就会失败，所以这里不需要再探测能力——装上入口后，拒绝发生在第一次编译时。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_install(state: *mut pa_state) -> i32 {
+    if state.is_null() {
+        return -1;
+    }
+    // SAFETY: 上面已判空；`pa_state` 由 `pa_create`／`paL_newstate` 交出且存活。
+    let instance = unsafe { &*state }.instance();
+    pyawa_jit::install_forced(instance);
+    0
+}
+
 /// **JS 侧基础签名构造**：`nparams` 个位置形参（未标注、无默认值），供 `pa_register`（`AB-25`
 /// 要求签名必须给）。
 ///

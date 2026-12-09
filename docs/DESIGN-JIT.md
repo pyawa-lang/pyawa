@@ -83,8 +83,9 @@ JIT 若进了 core，wasm 目标就直接不可构建。
 `pyawa-jit` 是 workspace 成员、且**不**被 core 依赖，两条都满足。
 
 `pyawa-jit` 是新成员，`crates/*` 的 workspace glob 会自动收纳，无需改根 `Cargo.toml`。
-`pyawa-runtime` 对它的依赖**只**在非 wasm 目标下生效（`target.cfg(not(target_arch = "wasm32"))`），
-`pyawa-jit` 自身在 wasm 上**不参与构建**。
+`pyawa-runtime` 对它的依赖**不分目标**（两条后端都要装）：native 走 Cranelift（五件套只写在
+`pyawa-jit` 的 `cfg(not(target_arch = "wasm32"))` 表里 ⇒ wasm 不拉库），wasm 走 §11 的
+**JS 源码后端**（不依赖任何第三方 crate）。
 
 ---
 
@@ -486,7 +487,7 @@ stack_effect` 与 `Instruction::jump_target()`（`BC-55` 唯一口径），不�
 | U3 | 是否给 JIT 开 `#[inline]` 安全 ABI 子集 | 决定能否进 §6 的 `fib26`／`method_call` 门 | 阶段 3 之后再议，先只做骨架 |
 | U4 | ~~Cranelift 版本与 `cranelift-jit` vs 手写 `region`~~ | 依赖面大小 | **已拍板（2026-12-09）**：锁 `0.138.0`（不跟 `0.139.0-rc.1`），用 `cranelift-jit` 管可执行内存（§7.4） |
 | U5 | JIT 代码缓存淘汰策略 | RSS 红线 | 提议 LRU ＋ 8 MB 上限 |
-| U6 | wasm 目标下的编译条件 | `pyawa-runtime` 能否跨 wasm | `pyawa-jit` 在 wasm 上**不编译**（条件写在 `pyawa-runtime` 的依赖边与 crate 内，core 不受影响） |
+| U6 | ~~wasm 目标下的编译条件~~ | `pyawa-runtime` 能否跨 wasm | **已拍板并落地（2026-12-10）**：`pyawa-jit` 在 wasm 上**编译**，但走 §11 的 JS 源码后端（零第三方依赖）；`pyawa-runtime` 的依赖边不再按目标分叉 |
 | U7 | 阶段 2 的 trace 数据是否入库 | 调试价值 vs 仓库体积 | 只在 `PYAWA_JIT_TRACE` 时输出，不入库 |
 | U8 | 阶段 3b 是否立项、`JitOutcome` 第三态怎么设计 | 决定「整帧」之外的收益 | **等阶段 3 收口**再单独评估；不在 v1 内预置 |
 
@@ -498,14 +499,70 @@ stack_effect` 与 `Instruction::jump_target()`（`BC-55` 唯一口径），不�
 
 1. `pyawa-core` 的 `Cargo.toml` **未**新增任何第三方依赖、`src/` **未**出现平台 API
    （`T-CX-17`／`T-CX-4` 绿）；
-2. `cargo check` 在 **wasm32 目标上 `pyawa-core`／`pyawa-abi`／`pyawa-stdlib` 仍可构建**
-   （`pyawa-jit` 不参与）；
+2. `cargo check` 在 **wasm32 目标上 `pyawa-core`／`pyawa-abi`／`pyawa-stdlib` 仍可构建**，
+   且 `pyawa-jit` 在 wasm 上**不引入任何第三方依赖**（§11 的 JS 后端只用 `std`）；
 3. `G1`–`G9` **全绿**且 `G1` 是 CI 硬门；
 4. §6 表里**逐探针**门全部达标（未测的格子记「未测」，不算达标），启动／常驻按
    `docs/DESIGN.md` §9 的阻塞阈值达标；
 5. `PYAWA_NO_JIT=1` 与默认（关）路径**逐位相同**；
 6. `crates/pyawa-jit/` 的 `README.md` 写明「本 crate 的 JIT 不是语义开关，是加速器」，
    并登记 Cranelift 的许可证与版本（`ADR-006` 引用之）。
+
+---
+
+## 11. wasm 后端：JS 源码 JIT（2026-12-10 落地）
+
+wasm 没有「可写可执行内存」，Cranelift 那套（编译机器码 → `mmap` → 直接调）在浏览器里不可用。
+v1 换的是**代码形态**，不是**语义契约**：同一份谓词、同一套影子数组、同一条「守卫失败就从
+`ip = 0` 重跑」的两态规则，只把「机器码」换成「JS 函数」。
+
+### 11.1 形状
+
+| 环节 | native（Cranelift） | wasm（JS 源码） |
+|---|---|---|
+| 形状判定 | `predicate::compile_plan` | **同一个**（白名单／码元上限／cell 检查都复用） |
+| 控制流分析 | `analysis.rs` | **同一个**（`starts`／`sp_before`／`index_of`） |
+| 生成物 | Cranelift IR → 机器码 | **纯 ASCII JS 源码**（`js_codegen.rs`） |
+| 编译 | `JITModule::define_function` | 宿主 `new Function`（`pa_host_jit_compile`） |
+| 执行 | 直接调函数指针 | 宿主派发（`pa_host_jit_run`） |
+| 缓存 | `thread_local` `JITModule` ＋ 8 MB 预算 | `thread_local` `token → 结论`（**无预算**） |
+
+生成函数的签名与语义（与 `codegen.rs` 逐项对齐）：
+
+```text
+function (S, L, K, out) -> 0 | 1 | 2
+  S    Number.isSafeInteger（2^53 之外 f64 不精确 ⇒ 必须回落）
+  L    局部槽载荷（Float64Array，直接是 wasm 线性内存的视图）
+  K    局部槽种类字（Uint8Array，0=int／1=bool／2=未绑定）
+  out  长度 1 的 Float64Array，返回载荷
+```
+
+每个**块起点**一个 `case`，块尾 `pc=<下一块>;continue;` 重新派发；终结指令直接 `return`。
+`LOAD_FAST` 读到种类字 `2` ⇒ `return 0`；加减乘后用 `S(r)` 守卫越界；`RETURN_VALUE` 先认
+`bool` 再认 `int`（与 native 同序）。
+
+### 11.2 开关
+
+wasm 读不到环境变量 ⇒ 默认**不装**入口；JS 显式调 `pyawa_wasm_jit_install(state)` 才装
+（`pyawa_jit::install_forced`）。这与 native「默认关」同口径，且默认路径零额外开销。
+
+### 11.3 如实边界
+
+- **中断不轮询回边**：wasm 单线程，`pa_interrupt` 只可能在进帧前置位 ⇒ `js_backend::run`
+  进帧时查一次 `Instance::interrupted()`，为真直接回落（解释器随即抛 `PA_ERR_INTERRUPT`）。
+- **CSP**：`new Function` 在无 `unsafe-eval` 的页面会抛错 ⇒ `pa_host_jit_compile` 返回非 0，
+  该 token 固定拒绝（台账记「本目标没有可用的 JIT 后端」），语义不受影响。
+- **`2^53` 边界**：常量或入口局部槽超界 ⇒ 整帧拒绝／回落（`BlockReason::UnsafeInteger`）；
+  循环中途越界 ⇒ `S(r)` 守卫失败回落。
+- **不消 dispatch**：每块仍一次 `switch(pc)` 派发（实测 ~8 ns/轮，见 §6 口径的 E10 读数）。
+- 不做 wasm-to-wasm JIT、不做热循环块（U8 仍开）。
+
+### 11.4 验收
+
+`tests/wasm/e10_js_jit.js`：5 个程序「JIT 关／开」各跑一遍比 `rc`＋`pa_errmsg`＋stdout＋
+stderr **逐字节相同**（覆盖溢出回落、未绑定局部、中断三条守卫路径），并断言
+`compiledRuns ≥ 1`／`compiled == 0`／`fallbacks ≥ 1` 落在预期格子上；最后设性能门
+**JIT ≤ 解释器的 1/3**。
 
 ---
 

@@ -1,9 +1,10 @@
 //! 进帧准备、调机器码、把结果搬回 [`Value`]（`DESIGN-JIT` §7 的 ABI 那一节）。
 
-use pyawa_core::{Frame, Instance, PyRef, Value, SMALL_INT_MAX, SMALL_INT_MIN};
+use pyawa_core::{Frame, Instance, Value};
 
 use crate::cache::MachineCode;
 use crate::codegen::{TAG_BOOL, TAG_INT};
+use crate::result::small_or_object;
 
 /// 生成代码的入口签名（`DESIGN-JIT` §7）。
 ///
@@ -69,15 +70,5 @@ pub fn run<'a>(instance: &'a Instance, frame: &Frame, machine: MachineCode) -> O
         TAG_BOOL => Some(Value::Bool(out != 0)),
         // `TAG_FALLBACK`（以及任何越界标签）一律交回解释器：机器码没有写过帧。
         _ => None,
-    }
-}
-
-/// `int` 结果：区间内用单例，区间外造对象（`OM-39`：内联只允许单例覆盖到的值）。
-fn small_or_object<'a>(instance: &'a Instance, value: i64) -> Value<'a> {
-    if (SMALL_INT_MIN..=SMALL_INT_MAX).contains(&value) {
-        Value::small_int(value)
-    } else {
-        // SAFETY: `new_int` 交出的是一份新引用，`PyRef::from_raw` 接手它。
-        Value::Object(unsafe { PyRef::from_raw(instance.new_int(value), instance) })
     }
 }

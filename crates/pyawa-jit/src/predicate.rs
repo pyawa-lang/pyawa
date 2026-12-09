@@ -48,8 +48,12 @@ pub enum BlockReason {
     Malformed,
     /// **编译期**：本线程的机器码预算（8 MB）用尽（`U2`：只停止编译，不淘汰）。
     BudgetExhausted,
-    /// **编译期**：目标架构没有 Cranelift 后端（当前只有 `wasm32` 会落到这一档）。
+    /// **编译期／宿主**：本目标没有可用的 JIT 后端（wasm 上还需宿主提供
+    /// `pa_host_jit_compile`；CSP 禁 `unsafe-eval` 时也落到这一档）。
     UnsupportedTarget,
+    /// **编译期**（wasm 的 JS 后端）：常量或入口局部槽超出 JS 安全整数范围（`2^53 - 1`），
+    /// f64 无法精确表示 ⇒ 整帧拒绝（不静默失真）。
+    UnsafeInteger,
 }
 
 impl BlockReason {
@@ -69,7 +73,8 @@ impl BlockReason {
             BlockReason::NonIntegerConst => "常量不是精确 int",
             BlockReason::Malformed => "字节码形状不合法",
             BlockReason::BudgetExhausted => "机器码预算用尽",
-            BlockReason::UnsupportedTarget => "本目标架构没有 Cranelift 后端",
+            BlockReason::UnsupportedTarget => "本目标没有可用的 JIT 后端",
+            BlockReason::UnsafeInteger => "int 超出 JS 安全整数（2^53）",
         }
     }
 }

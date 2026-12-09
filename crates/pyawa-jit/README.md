@@ -20,6 +20,20 @@
 | `PYAWA_NO_JIT=1` | 优先级最高：不装入口，零 JIT 分配（`G6`） |
 | `PYAWA_JIT_TRACE=1` | 把台账打到 `stderr` |
 
+wasm32 读不到环境变量 ⇒ 默认**不装**；JS 宿主显式调 `pyawa_wasm_jit_install(state)`
+（组合根导出，内部走 `install_forced`）。详见 `docs/DESIGN-JIT.md` §11。
+
+## 两条后端
+
+| 目标 | 生成物 | 编译 | 执行 |
+|---|---|---|---|
+| 非 wasm | Cranelift 机器码 | 进程内 `JITModule`（8 MB 预算） | 直接调函数指针 |
+| wasm32 | **纯 ASCII 的 JS 源码** | 宿主 `new Function`（`pa_host_jit_compile`） | 宿主派发（`pa_host_jit_run`） |
+
+两条后端共用同一份谓词（`predicate.rs`）、同一份控制流分析（`analysis.rs`）与同一套影子数组
+约定（载荷 ＋ 种类字 `0=int／1=bool／2=未绑定`）。wasm 的现成 JS 宿主实现在
+`js/pyawa-jit.js`（`createJit(wasm).imports`）。
+
 ## 第三方依赖与许可
 
 | 依赖 | 版本 | 许可 |
@@ -27,7 +41,8 @@
 | `cranelift`／`cranelift-codegen`／`cranelift-module`／`cranelift-jit`／`cranelift-frontend`／`cranelift-native` | 锁 `0.138.0`（解析到 `0.138.1`） | Apache-2.0 WITH LLVM-exception（宽松，可商用，保留声明） |
 
 只作依赖引入，不复制源码进仓库；`cranelift-*` 只在 `cfg(not(target_arch = "wasm32"))`
-下参与构建（`U6`）。**精确版本由入库的 `Cargo.lock` 固定**（当前解析到 `0.138.1`，仍是
-`0.138` 线）；升级 Cranelift 必须重跑 §7.2 的全部护栏。
+下参与构建。**精确版本由入库的 `Cargo.lock` 固定**（当前解析到 `0.138.1`，仍是
+`0.138` 线）；升级 Cranelift 必须重跑 §7.2 的全部护栏。wasm32 的 JS 后端**零第三方依赖**
+（只用 `std`；宿主侧 JS 库也不依赖任何 npm 包）。
 
 阶段与验收口径见 `docs/DESIGN-JIT.md` §7／§8。

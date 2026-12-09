@@ -1,39 +1,37 @@
-# NEXT（2026-12-09 · 阶段 0／1／2／3 已落地；JIT v1 只覆盖「含回边的整帧整数」）
+# NEXT（2026-12-10 · 阶段 0／1／2／3 ＋ wasm JS 后端已落地）
 
-- **HEAD**：`3953bdc`（`main`；本轮接在它后面，提交后更新此号）
-- **本轮（round 346）＝阶段 3**（`ADR-006`／`DESIGN-JIT` §7／§8）：Cranelift **0.138.0** 整帧整数
-  JIT。**`pyawa-core` 零改动**（`T-CX-17`／§4.5 都不动）。
-  - **投机整帧 ＋ 零副作用**：机器码只在寄存器／影子数组（`locals` 载荷 ＋ `kinds` 种类字
-    `0=int／1=bool／2=未绑定`）里算，**从不写 `Frame`**；守卫失败一律 `return 0` ⇒ `Fallback`
-    ⇒ 解释器从 `ip = 0` 原样重跑。两态契约不需要第三态，`G4` 由构造保证。
-  - **编译触发（U2 已拍）**：首次进帧即编译，但只对「含回边且码元 ≤512」的 code；白名单在
-    `predicate.rs`，**表外整帧拒绝**（调用／属性／容器／异常／生成器都不进）。
-  - **预算**：每线程一个惰性 `JITModule`，机器码累计 **8 MB** 后只停止编译、不淘汰（`U5` 仍开）。
-  - **台账**：「已编译（整帧 N 次／回落 M 次）｜编译被拒：原因｜拦下：原因」，`PYAWA_JIT_TRACE=1`
-    可见；开关不变（`PYAWA_NO_JIT` 压 `PYAWA_JIT`，默认关）。
-- **阶段 3 实测（本机，`MS-16` 3.14.4 口径，3 轮中位）**：
-  - `loop_sum` **98.7 → 2.1 ns/op**（CPython `4.34× → 0.11×`；自身约 **47×**），门 ≤1.6× **达标**。
-  - 其余四项**未覆盖**（整帧拒绝）：`fib26` 9.79→10.87×、`sumr900` 12.69→14.51×、
-    `method_call` 9.79→10.35×、`dict_lookup` 6.89→6.91×。开态下每个未覆盖帧的**帧起点**多
-    一次台账查找（约 8–11%），本轮未优化；**JIT 默认关，常态读数不受影响**。
-  - 几何均值 `8.17× → 4.15×`（只由 `loop_sum` 一项拉动）。门与算法见 `DESIGN-JIT` §6／§6.1(b)。
-- **测试**：`pyawa-jit` **19** 项（阶段 2 的 9 ＋ 单测 ＋ 新 `tests/codegen.rs` 9：循环求和／递减
-  循环／嵌套 `if`／返回 `bool`／溢出回落任意精度／未绑定局部异常不变／非精确 int 回落／中断
-  有界结束／回落后 `ip == 0` 且 locals 不变）。
-- **`G1` 双模式**：`pyawa-abi` 只加 `pyawa-jit` 的 **dev-dependency**；语料 harness 在 `pa_create`
-  后与 CLI 同款 `install`。`slowcheck` 第 ⑨ 项把「关态／`PYAWA_JIT=1`」两次串进同一命令（不新增
-  第 13 项）；`bench_probes.py --jit` 只给 pyawa 子进程设开关。
-- **依赖面（`T-CX-17`）**：Cranelift 五件套只写在 `[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`，
-  锁 `0.138.0`；核心五 crate 的依赖不变，交付侧仍只有 `pyawa-runtime → pyawa-jit` 一条边
-  （许可与版本见 `crates/pyawa-jit/README.md`）。
-- **未决（JIT 线）**：U3（给 JIT 开 `#[inline]` 安全 ABI 子集的取舍）、U5（代码缓存 LRU；当前只
-  8 MB 停止编译）、U8（阶段 3b 热循环块）。**U2／U4 已关闭**。未覆盖帧的帧起点开销列为候选（非门）。
-- **下一步（待授权）**：① **阶段 3b**＝热循环块／U3 内联，冲 `fib26`／`method_call` 的门；
-  ② 或先削未覆盖帧的帧起点开销（台账／缓存合并查询）；③ 或停。
+- **HEAD**：`7154eb1`（`main`；本轮接在它后面，提交后更新此号）
+- **本轮（round 347）＝wasm 后端**（`DESIGN-JIT` §11，A 方案）：wasm 没有可写可执行内存 ⇒
+  把「生成物」从机器码换成 **JS 源码**，接缝与两态契约一字不改。
+  - **共用一份形状**：`analyze`／`Analysis` 抽到 `analysis.rs`，native 与 wasm 从同一份控制流
+    分析出发；谓词／白名单／`MAX_CODE_UNITS`／台账／`BlockReason` 全部复用（无第二份谓词）。
+  - **生成器** `js_codegen.rs`：`Plan → 纯 ASCII JS`。影子数组换成 `Float64Array`／`Uint8Array`
+    （**wasm 线性内存的视图**，不拷贝）；块尾 `pc=…;continue;` 重新派发；`LOAD_FAST` 见种类字
+    `2` 即回落；`RETURN_VALUE` 先认 `bool` 再认 `int`。
+  - **安全整数守卫** `Number.isSafeInteger`（`|x| ≤ 2^53 - 1`）：f64 表示不了 `2^53` 外整数，
+    真实值 `2^53+1` 会舍入成 `2^53` 而 `isSafeInteger` 恰为 false ⇒ 不放过。常量／入口局部槽
+    超界记新 `BlockReason::UnsafeInteger`（整帧拒绝）。
+  - **协议**：`pyawa_host` 加 `pa_host_jit_compile`／`pa_host_jit_run` 两条 import；新增导出
+    `pyawa_wasm_jit_install(state)`。现成宿主库 `crates/pyawa-jit/js/pyawa-jit.js`（ES5、零依赖、
+    每次调用重建视图、`new Function` 抛错即停用）。
+  - **开关**：wasm 读不到环境变量 ⇒ 默认**不装**，JS 显式调 `pyawa_wasm_jit_install`；
+    新增 `pyawa_jit::install_forced`。中断：进帧查一次 `interrupted()`，回边不轮询。
+- **实测（本机 node v24.18.0，release wasm，3 轮中位；多轮复跑区间）**：`loop_sum` 30 万轮
+  **≈232–245 → ≈8–12 ns/轮（21–30×）**；门「JIT ≤ 解释器 1/3」**达标**。不做热块、
+  不消 `switch(pc)`。
+- **测试**：`pyawa-jit` **23** 项（+4 条 `js_codegen` 单测）；`tests/wasm/e10_js_jit.js`
+  （关／开逐字节相同 ×5 程序 ＋ 溢出／未绑定／中断反证 ＋ 性能门）；8 个旧 harness 补 stub，
+  `e2` 的 import 面从 5 条改为 7 条；CI `wasm` job 加 E10 一步。
+- **依赖面**：`pyawa-runtime → pyawa-jit` 不再按目标分叉；Cranelift 仍只在
+  `cfg(not(target_arch = "wasm32"))` 表里 ⇒ wasm 构建不拉 Cranelift（已核 `cargo tree`）。
+  `check.py` 的 `T-CX-17` 把 workspace 内部成员（`pyawa-jit`）与第三方分开判。
+- **未决**：消 dispatch（线性块内联／结构化跳转，仅当性能门不达标才立项）；引擎兼容矩阵
+  （WebKit／ArkWeb 实测）；U3（内联 ABI 子集）、U5（代码缓存 LRU）、U8（阶段 3b）。`U6` 关闭。
+- **下一步（待授权）**：① 阶段 3b（热循环块／U3）冲 `fib26`／`method_call` 的门；② 或削
+  未覆盖帧的帧起点开销；③ 或停。
 - **本机对拍前置（别踩）**：`PYAWA_REFERENCE_PYTHON=$PWD/target/ref-python/bin/python3.14`——
-  wrapper 把仓库 `Lib/` 前置后 exec 系统 3.14.6（`MS-16` 钉 3.14.4）；缺它
-  `lib_encodings_aliases` 报 `333 vs 341` 是**假差异**。`target/` 被清掉需重建。
-- **闸门**：`tests/ci/check.py` **20/20**；`tools/slowcheck.sh --release` **12/12**（墙钟 888 s；
-  第 ⑨ 项已含 `G1` 双跑：关态 85.5 s／`PYAWA_JIT=1` 49.5 s，两次都是 5/5）。
-- **如实边界（沿用）**：`FRAME_POOL_CAP`＝默认递归上限 1000；`setrecursionlimit` 升到 10000 的
-  部分照旧逐层分配，常驻量＝程序实际到达过的最大深度（深度 900 峰值 RSS 9.6 MB）。
+  缺它 `lib_encodings_aliases` 报 `333 vs 341` 是**假差异**。wasm 构建需
+  `rustup target add wasm32-unknown-unknown`。
+- **闸门**：`tests/ci/check.py` **20/20**；`tools/slowcheck.sh --release` **12/12**。
+- **如实边界（沿用）**：`FRAME_POOL_CAP`＝默认递归上限 1000；wasm 上 JIT 整数上限 `2^53`、
+  回边不轮询中断、CSP 无 `unsafe-eval` 时自动退化。

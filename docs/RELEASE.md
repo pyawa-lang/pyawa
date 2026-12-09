@@ -47,15 +47,22 @@ tools/ci/mobile_build.sh android   # 自动探测 NDK／linker；staticlib＋cdy
 ### Web（浏览器，WASM）宿主（实验性）
 
 1. 按上面的"构建"产出 `target/wasm32-unknown-unknown/release/pyawa_runtime.wasm`。
-2. JS 侧 instantiate，并提供 import 模块 **`pyawa_host`** 的 4 条函数：`pa_host_slot_call(slot, state)`
-   （宿主函数回调）＋ `clock_now_ns()`／`clock_monotonic_ns()`／`clock_sleep_ns(ns)`（JS 提供的时钟）。
-   协议与槽位表见 `crates/pyawa-runtime/src/wasm_bridge.rs`（`PLAN §12.21` E2／E4）。
+2. JS 侧 instantiate，并提供 import 模块 **`pyawa_host`** 的 7 条函数：`pa_host_slot_call(slot, state)`
+   （宿主函数回调）＋ `clock_now_ns()`／`clock_monotonic_ns()`／`clock_sleep_ns(ns)`（JS 提供的时钟）＋
+   `fs_write(handle, ptr, len)`（标准流写）＋ `pa_host_jit_compile(token, src_ptr, src_len, nlocals)`／
+   `pa_host_jit_run(token, locals_ptr, kinds_ptr, out_ptr)`（**JIT**，见下）。
+   协议与槽位表见 `crates/pyawa-runtime/src/wasm_bridge.rs`（`PLAN §12.21` E2／E4）；
+   JIT 的现成宿主实现是 `crates/pyawa-jit/js/pyawa-jit.js`（`createJit(wasm).imports`）。
 3. 建实例：电池版 `paL_newstate()`，或最小 ABI `pa_create(&host, &state)`——wasm32 上 `pa_host`
    是 **12 字节**（32 位 `usize`），JS 侧按 32 位布局填写。
 4. 注册宿主函数：`pa_register` 的 `pa_host_fn` 传 **`pyawa_wasm_trampoline(slot)` 的返回值**（wasm 函数表
    索引；JS 造不出 C 函数指针），签名用 `pyawa_wasm_sig_basic(nparams)`。
-5. 可执行样例（也是 E1–E5 的验收）：`tests/wasm/e2_host_function.js`／`e3_abi_surface.js`／
-   `e4_js_clock.js`／`e5_smoke.js`。
+5. **JIT（可选，`DESIGN-JIT` §11）**：`pyawa_wasm_jit_install(state)` 显式装入口（返回 `0` 成功；
+   默认不装）。之后含回边的整帧整数循环交给 JS 函数跑；任何守卫失败（溢出／超 `2^53`／未绑定
+   局部／中断）都回落解释器，语义与关态逐字节相同。宿主拒绝编译（如 CSP 无 `unsafe-eval`）时
+   自动退化为纯解释器。
+6. 可执行样例（也是 E1–E5 的验收）：`tests/wasm/e2_host_function.js`／`e3_abi_surface.js`／
+   `e4_js_clock.js`／`e5_smoke.js`；JIT 的验收是 `tests/wasm/e10_js_jit.js`。
 
 ## 支持矩阵（如实）
 
@@ -93,7 +100,10 @@ tools/ci/mobile_build.sh android   # 自动探测 NDK／linker；staticlib＋cdy
   `dict.update` 等）、`list(it)` 等**原生消费方**、`min`・`max` 的 **extreme 比较**、
   `coroutine`／`await`、`format`／f-string、用户脚本 `__new__` 等**未覆盖**路径仍可能
   撞宿主调用栈；⑨ wasm32 的 `usize` 是 32 位 ⇒ ABI 值线格式按 **wasm32 布局**（`pa_host` **12 字节**），JS 侧不得
-  按 64 位宿主布局读写。
+  按 64 位宿主布局读写；⑩ **JIT 默认不装**：wasm 读不到环境变量，须 JS 显式调
+  `pyawa_wasm_jit_install(state)`；`new Function` 在无 `unsafe-eval` 的 CSP 下会失败 ⇒ 自动退化为
+  纯解释器（台账记「本目标没有可用的 JIT 后端」，语义不变）；JIT 的整数范围上限是 **`2^53`**
+  （超出即回落解释器），回边**不**轮询中断（wasm 单线程，进帧前查一次即可），详见 `DESIGN-JIT` §11。
 - **Windows 上不做 memcheck（W6 口径）**：Windows 无 valgrind，Rust 1.98 stable 也无可用 ASan ⛔
   工具链 ⇒ 内存错误闸门仍以 **Linux `slowcheck`／valgrind** 为准；Windows CI job 只做**功能测试**
   （构建／provider／core＋lsp／参考宿主），**不声称内存验证**。

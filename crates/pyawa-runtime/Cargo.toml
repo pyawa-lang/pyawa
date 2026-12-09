@@ -14,9 +14,8 @@ pyawa-abi = { path = "../pyawa-abi" }
 pyawa-capabilities = { path = "../pyawa-capabilities" }
 pyawa-core = { path = "../pyawa-core" }
 
-# **`ADR-006`／`U6`**：JIT 只在非 wasm 目标装配；依赖边本身就写在条件里（`pyawa-jit` 是可选
-# 加速器，wasm 上不编译，core 不受影响）。
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# **`ADR-006`／`U6`**：JIT 是可选加速器。native 用 Cranelift（依赖锁在 `pyawa-jit` 的 cfg 表里）；
+# wasm 用 JS 源码后端（`DESIGN-JIT` §11）⇒ 两个目标都要链本 crate，所以依赖边**不再**加 wasm 条件。
 pyawa-jit = { path = "../pyawa-jit" }
 
 [lib]
