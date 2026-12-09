@@ -1,7 +1,7 @@
 //! **ADR-006**／`docs/DESIGN-JIT.md` §4：JIT 接缝的两个槽位（阶段 1）。
 //!
-//! 这一轮只钉住"槽位存在、装了也不影响解释器"——执行器**还不会**调用入口
-//! （调用点在阶段 2 接：帧起始 ＋ 未挂起时才问一次）。
+//! 阶段 1 只钉住"槽位存在、装了也不影响解释器"；**阶段 2 起**执行器在帧起点真的会问入口
+//! （`ip == 0` 且未挂起），本条文件因此多一条"`Compiled` 被采纳"的用例。
 
 mod common;
 
@@ -29,7 +29,7 @@ fn instance_starts_without_a_jit_entry() {
     assert!(vm.instance.jit_entry().is_none());
 }
 
-/// 装上入口不改变解释结果（阶段 1：执行器还不读这个槽）。
+/// 装上入口不改变解释结果（入口恒 `Fallback` 时，解释器照旧跑完整帧）。
 #[test]
 fn installing_a_fallback_entry_leaves_execution_unchanged() {
     let vm = Vm::new();
@@ -56,4 +56,21 @@ fn code_objects_carry_an_opaque_jit_token() {
     assert_eq!(code.get().jit_token(), 0);
     code.get().set_jit_token(7);
     assert_eq!(code.get().jit_token(), 7);
+}
+
+/// **阶段 2**：接缝**真的被问到了** —— 入口返回 `Compiled` 时，执行器直接收下那个返回值，
+/// 不再解码这一帧（返回值走 `FrameEvent::Return` 的同一条收编路径）。
+#[test]
+fn compiled_outcome_is_adopted_instead_of_interpreted() {
+    let vm = Vm::new();
+    // 帧里的字节码是 `return 42`；入口如果被问到且被采纳，结果必须是 7 而不是 42。
+    let entry: JitEntryFn = |_, _, _| JitOutcome::Compiled(Value::small_int(7));
+    vm.instance.set_jit_entry(Some(entry));
+
+    let code = forty_two(&vm);
+    let result = vm.run(&code).expect("接缝被问到时仍能正常返回");
+    assert!(
+        result.is_same(&Value::small_int(7), &vm.instance),
+        "入口返回 `Compiled(7)` ⇒ 执行器不该再自己解释出 42"
+    );
 }

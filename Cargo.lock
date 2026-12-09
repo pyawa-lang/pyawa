@@ -79,6 +79,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyawa-jit"
+version = "0.0.0"
+dependencies = [
+ "pyawa-core",
+]
+
+[[package]]
 name = "pyawa-lsp"
 version = "0.0.0"
 dependencies = [
@@ -93,6 +100,7 @@ dependencies = [
  "pyawa-abi",
  "pyawa-capabilities",
  "pyawa-core",
+ "pyawa-jit",
  "pyawa-stdlib",
 ]
 

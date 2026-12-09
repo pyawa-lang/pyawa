@@ -1,0 +1,13 @@
+[package]
+name = "pyawa-jit"
+description = "可选 JIT 加速器（`ADR-006`）：阶段 2 只做热点计数与可编译谓词判定，不生成机器码"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# `ADR-006`：依赖方向**单向** `pyawa-jit → pyawa-core`；core 的 `Cargo.toml` 永远不出现本 crate。
+pyawa-core = { path = "../pyawa-core" }
+
+[dev-dependencies]
+# 阶段 2 的验收跑真实帧（`pyawa_core::execute`），不需要额外依赖。
