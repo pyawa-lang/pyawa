@@ -270,7 +270,7 @@ fn frame_push_takes_a_new_reference() {
     assert_eq!(value.refcount(), 1, "刚分配是 1");
     frame.get().push(vm.instance.own(raw).into_raw()).unwrap();
     assert_eq!(value.refcount(), 2, "助手式 push 净 +1");
-    let popped = frame.get().pop().unwrap();
+    let popped = frame.get().pop(&vm.instance).unwrap();
     assert_eq!(unsafe { popped.as_ref() }.refcount(), 2, "pop 只是把引用交出来");
     // SAFETY: popped 是调用方持有的那份。
     unsafe { vm.instance.release_object(popped.as_ptr()) };

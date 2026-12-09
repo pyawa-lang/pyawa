@@ -268,6 +268,36 @@ __pa_os.close = __pa_os_close
     }
 }
 
+/// 为本进程选出默认主机名（注入 `PYAWA_HOSTNAME`）。
+///
+/// Linux 优先读 `/proc/sys/kernel/hostname`；否则（含 Darwin）调用 `gethostname(2)`。
+fn default_hostname() -> String {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        if let Ok(text) = std::fs::read_to_string("/proc/sys/kernel/hostname") {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_owned();
+            }
+        }
+    }
+    let mut buf = [0u8; 256];
+    unsafe extern "C" {
+        fn gethostname(name: *mut core::ffi::c_char, len: usize) -> i32;
+    }
+    // SAFETY: 缓冲 256 字节；成功时以 NUL 结尾写入本机名。
+    let rc = unsafe { gethostname(buf.as_mut_ptr().cast(), buf.len()) };
+    if rc == 0 {
+        let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        if let Ok(name) = std::str::from_utf8(&buf[..len]) {
+            if !name.is_empty() {
+                return name.to_owned();
+            }
+        }
+    }
+    "localhost".to_owned()
+}
+
 pub fn run() {
     install_segv_trace();
     // **大栈执行线程**（round 112）：本层 Python 调用是 Rust 递归 ✓ —— 主线程默认 8 MiB 栈；
@@ -293,14 +323,10 @@ pub fn run() {
         if std::env::var_os("PYAWA_PARSE_STACK").is_none() {
             std::env::set_var("PYAWA_PARSE_STACK", "67108864");
         }
-        // **主机名**（round 117）：`_socket.gethostname()` 的取值来源（stdlib 不碰文件系统 ✓）；
-        // 只读 `/proc/sys/kernel/hostname`（Linux；失败就给 `localhost` ✓）。
+        // **主机名**（round 117）：`_socket.gethostname()` 的取值来源（stdlib 不碰文件系统 ✓）。
+        // Linux 可读 `/proc/sys/kernel/hostname`；其它 Unix 走 `gethostname(2)`；失败给 `localhost`。
         if std::env::var_os("PYAWA_HOSTNAME").is_none() {
-            let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname")
-                .ok()
-                .map(|text| text.trim().to_owned())
-                .filter(|text| !text.is_empty())
-                .unwrap_or_else(|| "localhost".to_owned());
+            let hostname = default_hostname();
             std::env::set_var("PYAWA_HOSTNAME", hostname);
         }
     }

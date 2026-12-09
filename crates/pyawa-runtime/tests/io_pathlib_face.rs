@@ -133,8 +133,13 @@ print("buffer", io.DEFAULT_BUFFER_SIZE)
 print("text_encoding", io.text_encoding(None), io.text_encoding("utf-8"))
 "##;
 
-/// 参照（CPython 3.14.4）在同一脚本、同一干净相对路径下的逐行输出。
-const EXPECTED: &str = r##"mkdir True True
+/// 非空目录 `rmdir` 的 errno 是**宿主 C 库口径**（CPython 的 `OSError` 直接带宿主 errno）：
+/// Linux `ENOTEMPTY` = 39；Darwin = 66。其余各行两平台一致。
+const RMDIR_ERRNO: u32 = if cfg!(target_os = "macos") { 66 } else { 39 };
+
+/// 参照（CPython 3.14.4）在同一脚本、同一干净相对路径下的逐行输出
+/// （`rmdir_error` 一行按平台取 errno，见 [`RMDIR_ERRNO`] ⇒ 模板里留一个 `{}` 槽）。
+const EXPECTED_TEMPLATE: &str = r##"mkdir True True
 write_text 11
 read_text 'alpha\nbeta\n'
 encoding 5 'héllo'
@@ -153,7 +158,7 @@ rename u
 readlink target/io_pathlib_face_root/b.bin
 symlink True target/io_pathlib_face_root/b.bin
 unlink None
-rmdir_error ('OSError', 39, True)
+rmdir_error ('OSError', {}, True)
 suffix a.md
 relative True
 missing False
@@ -167,7 +172,11 @@ text_encoding locale utf-8
 fn io_and_pathlib_daily_face_matches_the_reference() {
     let (code, stdout) = run_reference_pyawa(SCRIPT);
     assert_eq!(code, 0, "脚本应干净结束\nstdout=\n{stdout}");
-    assert_eq!(stdout, EXPECTED, "与 CPython 3.14.4 的逐行输出必须一致");
+    assert_eq!(
+        stdout,
+        EXPECTED_TEMPLATE.replace("{}", &RMDIR_ERRNO.to_string()),
+        "与 CPython 3.14.4 的逐行输出必须一致"
+    );
 }
 
 /// **`with (` 两种形态的运行期行为**（round 268）：项列表 ⇒ 依次进入／`as` 绑定；

@@ -510,11 +510,17 @@ fn the_restricted_provider_reports_special_roots_as_file_not_found() {
     assert_eq!(real.exit, 0);
     assert_eq!(restricted.exit, 0);
 
-    // 真实档：这台机器确实有 `/proc`、`/dev`（否则这条对照无意义）。
-    for path in ["/proc/self/status", "/dev/null"] {
+    // 真实档：这台机器确实有 `/dev`（否则这条对照无意义）。`/proc` 只有 Linux 有
+    // （Darwin／BSD 没有 `/proc`）⇒ 只在该平台要求它可读，别处用 `/dev/null` 当特殊根对照。
+    assert!(
+        real.stdout.contains("/dev/null read"),
+        "真实档应当读到 /dev/null：\n{}",
+        real.stdout
+    );
+    if cfg!(target_os = "linux") {
         assert!(
-            real.stdout.contains(&format!("{path} read")),
-            "真实档应当读到 {path}：\n{}",
+            real.stdout.contains("/proc/self/status read"),
+            "真实档应当读到 /proc/self/status（只有 Linux 有 /proc）：\n{}",
             real.stdout
         );
     }

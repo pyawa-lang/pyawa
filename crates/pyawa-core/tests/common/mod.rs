@@ -292,7 +292,7 @@ use core::ptr::NonNull;
 
 use pyawa_core::opcode;
 use pyawa_core::{
-    CodeObject, ExecError, Frame, Header, Instance, IntObject, TypeObject, Value,
+    CodeObject, ExecError, Frame, Header, Instance, TypeObject, Value,
 };
 
 pub fn op(name: &str) -> u8 {
@@ -438,12 +438,14 @@ impl Vm {
     }
 
     /// 造一个 `int` 常量对象，**把那份新引用交出去**（由常量表接管）。
+    ///
+    /// **与编译器同口径**（`compile::instantiate_constant` → `Instance::new_int`）：小整数落在
+    /// `OM-23` 单例区间时，常量表里放的就是那个**单例** —— 参照同样如此（`co_consts[0] is 1`）。
+    /// 先前这里直接 `alloc(IntObject::new(…))` 绕过单例 ⇒ 常量池里出现"另一个 `2`" ✗，
+    /// 而执行器对小整数走标签、落地时取单例 ⇒ 指针等同断言必然对不上 ✗（round 335）。
+    /// 需要"两个值相等但**身份不同**的整数"的用例，请改用单例区间外的值（如 `1000`）。
     pub fn constant(&self, value: i64) -> NonNull<Header> {
-        let object = self.instance.alloc(IntObject::new(
-            self.instance.singletons().int_type(),
-            pyawa_core::bigint::IntValue::Small(value),
-        ));
-        object.into_raw().cast::<Header>()
+        self.instance.new_int(value)
     }
 
     /// 最近抛出的异常：返回（类型名，消息）。

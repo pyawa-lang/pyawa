@@ -238,7 +238,9 @@ impl Instance {
         if !quarantine_mode() && !leak_mode() {
             // **W7-1**：内部 Frame 没有弱引用／终结器／宿主协议／用户类型登记 ⇒
             // 走最短释放：直接入池并 clear，跳过通用释放的一串旁表检查。
-            if self.hot_type_is(HotId::Frame, ty) && self.frame_pool.borrow().len() < 64 {
+            if self.hot_type_is(HotId::Frame, ty)
+                && self.frame_pool.borrow().len() < crate::frame::FRAME_POOL_CAP
+            {
                 self.frame_pool.borrow_mut().push(ptr);
                 if let Some(clear) = unsafe { ty.as_ref() }.slots.clear {
                     // SAFETY: 计数 0；帧无弱引用/终结器；clear 期间帧已在池里，GC 会跳过。
@@ -338,7 +340,7 @@ impl Instance {
         if !quarantine_mode()
             && !leak_mode()
             && self.hot_type_is(HotId::Frame, ty)
-            && self.frame_pool.borrow().len() < 64
+            && self.frame_pool.borrow().len() < crate::frame::FRAME_POOL_CAP
         {
             self.frame_pool.borrow_mut().push(ptr);
             if let Some(clear) = unsafe { ty.as_ref() }.slots.clear {

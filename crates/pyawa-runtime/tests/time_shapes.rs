@@ -67,12 +67,18 @@ except OverflowError as e:
     print("OverflowError:", e)
 "#;
 
-/// 参照（`TZ=UTC` 下 `python3` 3.14.4 实测 ✓，逐行）。
-const TIME_PROBE_EXPECTED: &str = "tz: 0 0 0 ('UTC', 'UTC')\n\
+/// `%4Y` 的**宽度修饰**属 libc 口径（CPython 的 `time.strftime` 直接交给 libc），两个平台参照不同：
+/// glibc 让宽度生效 ⇒ `2020`；Darwin libc 不认宽度、原样吐出 `4Y`
+/// （本机实测 `python3.14 -c "time.strftime('%4Y')"` ⇒ `'4Y'`）。
+const STRFTIME_EXT: &str = if cfg!(target_os = "macos") { "4Y" } else { "2020" };
+
+/// 参照（`TZ=UTC` 下 `python3` 3.14.4 实测 ✓，逐行；`strftime-ext` 一行按平台取值，见
+/// [`STRFTIME_EXT`] ⇒ 模板里留一个 `{}` 槽）。
+const TIME_PROBE_EXPECTED_TEMPLATE: &str = "tz: 0 0 0 ('UTC', 'UTC')\n\
 localtime: (1970, 1, 1, 0, 0, 0, 3, 1, 0)\n\
 gmtime: (1970, 1, 1, 0, 0, 0, 3, 1, 0)\n\
 strftime: 1970-01-01 00:00:00\n\
-strftime-ext: 2020\n\
+strftime-ext: {}\n\
 strftime-empty: ''\n\
 strftime-abe: Thu Jan  1\n\
 asctime: Thu Jan  2 03:04:05 2020\n\
@@ -86,7 +92,11 @@ OverflowError: timestamp out of range for platform time_t\n";
 #[test]
 fn calendar_and_formatting_faces_match_the_reference_in_utc() {
     let stdout = run_with_utc("utc", TIME_PROBE);
-    assert_eq!(stdout, TIME_PROBE_EXPECTED, "{stdout}");
+    assert_eq!(
+        stdout,
+        TIME_PROBE_EXPECTED_TEMPLATE.replace("{}", STRFTIME_EXT),
+        "{stdout}"
+    );
 }
 
 /// 时区敏感性：`TZ` 不同 ⇒ `localtime`／`timezone`／`tzname` 跟着变（provider 真的在用宿主时区），

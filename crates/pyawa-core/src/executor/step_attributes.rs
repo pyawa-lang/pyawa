@@ -16,7 +16,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             what: "co_names 下标越界",
                         })?;
                     let method_flag = oparg & 1 != 0;
-                    let object = frame.get().pop()?;
+                    let object = frame.get().pop(instance)?;
                     // **W3a**：实例属性形状缓存（默认 __getattribute__、无 __getattr__、类型上无此名）。
                     let offset = frame.get().instruction_pointer();
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
@@ -240,23 +240,22 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             what: "co_names 下标越界",
                         })?;
                     // 弹之前先记深度 ✓（用来看"哪条语句留了东西"✗）。
-                    let depth_before = frame.get().stack.borrow().len();
+                    let depth_before = frame.get().depth();
                     // **弹之前的整栈转储** ✓（第 302 轮；独立成块、不动上面那两行 ✓）：看"要弹的两项" ✓。
                     if crate::diag::flag_site!("PYAWA_STORE_ATTR_DEBUG") {
                         let items: Vec<String> = frame
                             .get()
-                            .stack
-                            .borrow()
-                            .iter()
+                            .stack_snapshot(instance)
+                            .into_iter()
                             .map(|item| {
-                                // SAFETY: 栈上每项都由本帧持有，存活。
+                                // SAFETY: 身份指针指向存活对象。
                                 unsafe { (&*item.as_ptr()).ty().as_ref() }.name().to_owned()
                             })
                             .collect();
                         eprintln!("[store_attr_stack] depth={} items=[{}]", depth_before, items.join(","));
                     }
-                    let object = frame.get().pop_fast();
-                    let value = frame.get().pop_fast();
+                    let object = frame.get().pop_fast(instance);
+                    let value = frame.get().pop_fast(instance);
                     // **W3a**：默认 `__setattr__` 且类型上无此名 ⇒ 直写实例 dict。
                     let offset = frame.get().instruction_pointer();
                     let plan = code.quick_plan_ptr().map(|plan| unsafe { &*plan });
@@ -363,11 +362,10 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         // 顺带把**整个值栈**摊开 ✓（第 300 轮：看"栈上到底堆着什么"✗）。
                         let dump: Vec<String> = frame
                             .get()
-                            .stack
-                            .borrow()
-                            .iter()
+                            .stack_snapshot(instance)
+                            .into_iter()
                             .map(|item| {
-                                // SAFETY: 栈上每项都由本帧持有，存活。
+                                // SAFETY: 身份指针指向存活对象。
                                 unsafe { (&*item.as_ptr()).ty().as_ref() }.name().to_owned()
                             })
                             .collect();
@@ -392,7 +390,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             opcode: opcode_number,
                             what: "co_names 下标越界",
                         })?;
-                    let object = frame.get().pop()?;
+                    let object = frame.get().pop(instance)?;
                     let outcome = instance_attribute_delete(instance, object, &name);
                     release(instance, object);
                     outcome?;

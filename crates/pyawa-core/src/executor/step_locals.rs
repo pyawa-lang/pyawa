@@ -58,7 +58,7 @@ pub(super) fn step_locals<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 }
                 "STORE_DEREF" => {
                     // 净 −1：把 TOS 存进 cell 槽第 `oparg` 格那个 cell（cell 接手一份引用）
-                    let value = frame.get().pop()?;
+                    let value = frame.get().pop(instance)?;
                     let slot = oparg as usize;
                     let cell = match frame.get().cell(slot) {
                         Ok(cell) => cell,
@@ -117,7 +117,7 @@ pub(super) fn step_locals<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 // 参照用它给类体写 `__type_params__`（`.type_params` 是类体的自由变量 ✓，
                 // 名字取自 localsplus ✓ —— `dis` 的 argrepr 就是 localsplus 名 ✓）。
                 "LOAD_FROM_DICT_OR_DEREF" => {
-                    let mapping = frame.get().pop()?;
+                    let mapping = frame.get().pop(instance)?;
                     let name = localsplus_name(code, oparg);
                     let found = lookup_in_mapping(instance, mapping, &name);
                     release(instance, mapping);
@@ -135,7 +135,7 @@ pub(super) fn step_locals<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 // 再退**全局** ✓、再退**内建** ✓（参照的类体注解函数用它做"类字典优先"查找 ✓；
                 // 实测注解里的 `int` 是内建 ⇒ 必须退到内建 ✓）。
                 "LOAD_FROM_DICT_OR_GLOBALS" => {
-                    let mapping = frame.get().pop()?;
+                    let mapping = frame.get().pop(instance)?;
                     let name = code
                         .name_at(oparg)
                         .ok_or(ExecError::Unsupported {
@@ -227,7 +227,7 @@ pub(super) fn step_locals<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 }
                 "STORE_FAST" => {
                     if slot_trace_on { slot_trace(instance, &code, oparg as usize, "写"); }
-                    let value = frame.get().pop_fast();
+                    let value = frame.get().pop_fast(instance);
                     // **NULL 哨兵＝"未绑定"**（第 234 轮）：推导式的 `LOAD_FAST_AND_CLEAR` 在外层同名局部
                     // **本来就没有**时会压那个哨兵，收尾的 `STORE_FAST` 要把它还原成"清空槽"而不是存一个
                     // NULL 对象（否则推导式之后那个名字会变成 NULL 而不是 `NameError`）
@@ -270,7 +270,7 @@ pub(super) fn step_locals<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 "STORE_FAST_LOAD_FAST" => {
                     // 净 0：`oparg` 打包两个局部槽——**高 4 位收 TOS**、低 4 位**再压回**（实测
                     // `STORE_FAST_LOAD_FAST 0 (x, x)`：先存 `x` 再把同一个槽压回来）
-                    let value = frame.get().pop()?;
+                    let value = frame.get().pop(instance)?;
                     let store_slot = oparg >> 4;
                     let load_slot = oparg & 0x0F;
                     if slot_trace_on { slot_trace(instance, &code, store_slot, "写(融合113高)"); }
@@ -333,8 +333,8 @@ pub(super) fn step_locals<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 "STORE_FAST_STORE_FAST" => {
                     // 净 −2：`oparg` 打包两个局部槽——**高 4 位收 TOS**、低 4 位收 TOS1
                     // （实测 `STORE_FAST_STORE_FAST 18 (a, b)` 里 a 是 1、b 是 2，而解包把**第一个**元素压在栈顶）
-                    let first = frame.get().pop()?;
-                    let second = frame.get().pop()?;
+                    let first = frame.get().pop(instance)?;
+                    let second = frame.get().pop(instance)?;
                     let low = oparg & 0x0F;
                     let high = oparg >> 4;
                     let high_old = match frame.get().set_local(high, Some(first)) {

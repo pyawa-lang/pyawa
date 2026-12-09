@@ -521,21 +521,170 @@ fn call_initializer(
 /// **本次被调对象**；`call_callable` 若真的到"要跑脚本函数体"那一步，就把准备好的帧交回
 /// [`crate::execute`] 的驱动循环（脚本调用不吃原生栈）。
 ///
+/// `args` 用切片：少参数 CALL 可由调用方放在栈上数组里，避免每层递归 `Vec` 堆分配。
 /// 嵌套调用（类实例化里的 `__init__` 等）的目标不匹配 ⇒ 照旧递归执行（行为不变）。
 pub(crate) fn call_from_bytecode(
     instance: &Instance,
     caller: &Frame,
     callable: NonNull<Header>,
     bound_self: Option<NonNull<Header>>,
-    args: Vec<NonNull<Header>>,
+    args: &[NonNull<Header>],
     kwargs: Vec<(NonNull<Header>, NonNull<Header>)>,
     opcode: u8,
 ) -> Result<NonNull<Header>, ExecError> {
+    // **B Phase3**：极简体内联在置 deferred_target 之前完成（省挂起协议开销）。
+    if kwargs.is_empty() {
+        // SAFETY: callable 存活。
+        let ty = unsafe { callable.as_ref() }.ty();
+        if ty == instance.hot_type(HotId::Function).expect("function 已登记") {
+            let function_object = unsafe { &*callable.as_ptr().cast::<FunctionObject>() };
+            if function_object.defaults().is_empty()
+                && function_object.kwdefaults().is_none()
+                && function_object.closure_slice().is_empty()
+            {
+                let code = unsafe { &*function_object.code().as_ptr().cast::<CodeObject>() };
+                if code.flags() & 0x2a0 == 0 {
+                    if let Some(result) = try_inline_attr_method(instance, code, bound_self, args) {
+                        for &argument in args {
+                            release(instance, argument);
+                        }
+                        return result;
+                    }
+                    if let Some(result) = try_inline_global_add1(
+                        instance,
+                        code,
+                        function_object.globals(),
+                        bound_self,
+                        args,
+                    ) {
+                        for &argument in args {
+                            release(instance, argument);
+                        }
+                        return result;
+                    }
+                    // 普通精确位置参数函数：切片直填 locals，不经 `args.to_vec()`。
+                    if let Some(result) = try_plain_function_deferred(
+                        instance,
+                        caller,
+                        callable,
+                        function_object,
+                        code,
+                        bound_self,
+                        args,
+                        opcode,
+                    ) {
+                        return result;
+                    }
+                }
+            }
+        }
+    }
     // **P0 起按帧**（原为实例级单 Cell）：嵌套挂起/回调时不会互相串。
     caller.set_deferred_target(Some(callable));
-    let result = call_callable(instance, callable, bound_self, args, kwargs, opcode);
+    let result = call_callable(instance, callable, bound_self, args.to_vec(), kwargs, opcode);
     caller.set_deferred_target(None);
     result
+}
+
+/// 无默认／无闭包／无 kwargs／精确位置参数的脚本函数：切片绑 locals 后交驱动。
+///
+/// 命中则返回 `Some`；形状不符返回 `None`（调用方再走通用 `call_callable`）。
+/// 语义对齐 `call_callable` 里「deferred_target 匹配 ⇒ DeferredScriptCall」分支。
+fn try_plain_function_deferred(
+    instance: &Instance,
+    _caller: &Frame,
+    _callable: NonNull<Header>,
+    function_object: &FunctionObject,
+    code: &CodeObject,
+    bound_self: Option<NonNull<Header>>,
+    args: &[NonNull<Header>],
+    _opcode: u8,
+) -> Option<Result<NonNull<Header>, ExecError>> {
+    let positional = args.len() + usize::from(bound_self.is_some());
+    if code.has_varargs()
+        || code.has_varkeywords()
+        || code.kwonlyargcount() != 0
+        || positional != code.argcount()
+        || code.nlocals() < code.argcount()
+    {
+        return None;
+    }
+
+    let mut locals = code.take_frame_locals(code.nlocals());
+    let mut index = 0usize;
+    if let Some(self_object) = bound_self {
+        // SAFETY: 调用方持有借用；locals 要自己那份。
+        unsafe { instance.incref_object(self_object.as_ptr()) };
+        locals[index] = Some(self_object);
+        index += 1;
+    }
+    for &value in args {
+        locals[index] = Some(value);
+        index += 1;
+    }
+
+    let code_header = function_object.code();
+    let frame = instance.alloc_frame_reinit(code_header, locals);
+    if let Some(mapping) = function_object.globals() {
+        // SAFETY: 映射由函数持有。
+        unsafe { instance.incref_object(mapping.as_ptr()) };
+        frame.get().set_globals(mapping);
+    }
+
+    if instance.enter_call().is_err() {
+        return Some(Err(instance.raise_builtin_error(
+            "RecursionError",
+            "maximum recursion depth exceeded",
+        )));
+    }
+
+    // 挂起／completion 少见：先探当前帧；普通同步调用不碰 deferred_target Cell。
+    if let Some(caller_header) = instance.current_frame() {
+        // SAFETY: 当前执行帧存活。
+        let current = unsafe { &*caller_header.as_ptr().cast::<Frame>() };
+        if current.suspension_armed() {
+            if let Some(value) = current.suspension_memo_hit(instance) {
+                instance.leave_call();
+                return Some(Ok(value));
+            }
+            current.arm_suspension(false);
+            let raw = frame.as_ptr().cast::<Header>();
+            core::mem::forget(frame);
+            return Some(Err(ExecError::SuspendScriptCall { frame: raw }));
+        }
+        if let Some(mode) = current.take_call_completion() {
+            let mut result_override = None;
+            let mut next_default = None;
+            let mut text_label = None;
+            let mut native_child = false;
+            match mode {
+                FrameCallCompletion::Result => {}
+                FrameCallCompletion::Override(value) => result_override = Some(value),
+                FrameCallCompletion::NextDefault(value) => next_default = Some(value),
+                FrameCallCompletion::Text(label) => text_label = Some(label),
+                FrameCallCompletion::NativeChild => native_child = true,
+            }
+            let raw = frame.as_ptr().cast::<Header>();
+            core::mem::forget(frame);
+            return Some(Err(ExecError::DeferredScriptCall {
+                frame: raw,
+                result_override,
+                next_default,
+                text_label,
+                native_child,
+            }));
+        }
+    }
+
+    let raw = frame.as_ptr().cast::<Header>();
+    core::mem::forget(frame);
+    Some(Err(ExecError::DeferredScriptCall {
+        frame: raw,
+        result_override: None,
+        next_default: None,
+        text_label: None,
+        native_child: false,
+    }))
 }
 
 pub(crate) fn call_callable(
@@ -1270,6 +1419,29 @@ pub(crate) fn call_callable(
     // SAFETY: 函数持有一份对 code object 的引用，故它在函数存活期间有效。
     let code = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
 
+    // **B Phase3**：极简函数／方法体内联（属性读写、全局 `g = g + 1; return g`），不建 Frame。
+    if kwargs.is_empty()
+        && defaults.is_empty()
+        && kwdefaults.is_none()
+        && function_object.closure_slice().is_empty()
+        && code.flags() & 0x2a0 == 0
+    {
+        if let Some(result) = try_inline_attr_method(instance, code, bound_self, &args) {
+            for argument in args {
+                release(instance, argument);
+            }
+            return result;
+        }
+        if let Some(result) =
+            try_inline_global_add1(instance, code, function_globals, bound_self, &args)
+        {
+            for argument in args {
+                release(instance, argument);
+            }
+            return result;
+        }
+    }
+
     if let Some(self_object) = bound_self {
         // 契约：`bound_self` 是**借用**（调用方持有那份引用）；实参表由 `bind_arguments` 接手，
         // 故这里先为它新增一份。
@@ -1279,7 +1451,22 @@ pub(crate) fn call_callable(
     }
 
     let mut locals = code.take_frame_locals(code.nlocals());
-    bind_arguments(instance, code, args, kwargs, &defaults, kwdefaults, opcode, &mut locals)?;
+    // **B Phase3**：精确位置实参、无默认／无 varargs／无 kwargs／无 kwonly ⇒ 直填 locals，跳过 bind 全表。
+    let exact_positional = kwargs.is_empty()
+        && defaults.is_empty()
+        && kwdefaults.is_none()
+        && !code.has_varargs()
+        && !code.has_varkeywords()
+        && code.kwonlyargcount() == 0
+        && args.len() == code.argcount()
+        && code.nlocals() >= code.argcount();
+    if exact_positional {
+        for (index, value) in args.into_iter().enumerate() {
+            locals[index] = Some(value);
+        }
+    } else {
+        bind_arguments(instance, code, args, kwargs, &defaults, kwdefaults, opcode, &mut locals)?;
+    }
 
     // **帧类型是"内部"类型** ✓（不进探测表 ✓）⇒ 这里必须用 `type_named` ✗（用 `builtin_type` 会 panic ✓）。
     let frame_type = instance.hot_type(HotId::Frame)
@@ -1472,6 +1659,237 @@ pub(crate) fn call_callable(
     // **显式落域**（round 196 诊断）：正常作用域结束也该落域；显式 `drop` 便于确认。
     drop(frame);
     result
+}
+
+// 极简体分类用到的码元（数值以 `opcode_metadata` 表为准）。
+const RESUME: u8 = 128;
+const LOAD_FAST_BORROW: u8 = 86;
+const LOAD_FAST_BORROW_LOAD_FAST_BORROW: u8 = 87;
+const LOAD_ATTR: u8 = 80;
+const STORE_ATTR: u8 = 110;
+const LOAD_CONST: u8 = 82;
+const LOAD_GLOBAL: u8 = 92;
+const LOAD_SMALL_INT: u8 = 94;
+const BINARY_OP: u8 = 44;
+const STORE_GLOBAL: u8 = 115;
+const RETURN_VALUE: u8 = 35;
+
+/// 极简体最多 7 条指令（`GlobalAdd1`）；再多就肯定不是极简体。
+const INLINE_BODY_MAX_STEPS: usize = 8;
+
+/// B：把整段字节码解成 `(opcode, oparg)` 序列；解码失败或超长一律 `None`。
+///
+/// 归属：极简体判定**只认整段**——曾经只比对头尾，`def m(self, p): self.f = p;
+/// self.g = 'x'` 就被当成 `AttrSet` 内联，后半截语句**静默不执行**
+/// （实测 `asyncio` 的 `SubprocessStreamProtocol.connection_made` 被吞 ⇒ Windows
+/// 子进程 `proc.stdout` 恒为 `None`）。
+fn decoded_inline_body(code: &CodeObject) -> Option<Vec<(u8, u32)>> {
+    let mut decoder = crate::decode::Decoder::new(code.code());
+    let mut steps = Vec::with_capacity(INLINE_BODY_MAX_STEPS);
+    loop {
+        // 解码失败（`DecodeError` 只带偏移、无引用载荷）等价于"不是极简体"，不是丢弃结果。
+        match decoder.next_instruction().ok()? {
+            Some(instruction) => {
+                if steps.len() == INLINE_BODY_MAX_STEPS {
+                    return None;
+                }
+                steps.push((instruction.opcode, instruction.oparg));
+            }
+            None => return Some(steps),
+        }
+    }
+}
+
+/// B：极简体识别口径（结果进 [`crate::code::InlineBody`]）：**整段**逐条一模一样才算。
+///
+/// 三条极简体的完整指令序列（实测 pyawa 编译产物）：
+/// - `return self.attr`：`RESUME LOAD_FAST_BORROW 0 LOAD_ATTR 0 RETURN_VALUE`
+/// - `self.attr = arg0`：`RESUME LOAD_FAST_BORROW_LOAD_FAST_BORROW 16 STORE_ATTR 0
+///   LOAD_CONST None RETURN_VALUE`（`16` ＝ 先压值槽 1、再压对象槽 0）
+/// - `g = g + 1; return g`：`RESUME LOAD_GLOBAL 0 LOAD_SMALL_INT 1 BINARY_OP 0
+///   STORE_GLOBAL 0 LOAD_GLOBAL 0 RETURN_VALUE`
+fn detect_inline_body(instance: &Instance, code: &CodeObject) -> crate::code::InlineBody {
+    use crate::code::InlineBody;
+    let Some(steps) = decoded_inline_body(code) else {
+        return InlineBody::None;
+    };
+    if code.argcount() == 1
+        && steps.as_slice()
+            == [
+                (RESUME, 0),
+                (LOAD_FAST_BORROW, 0),
+                (LOAD_ATTR, 0),
+                (RETURN_VALUE, 0),
+            ]
+    {
+        return InlineBody::AttrGet { name_index: 0 };
+    }
+    // `self.attr = arg0`：末条 `LOAD_CONST` 必须是 `None`，否则 `return 5` 之类会被
+    // 当成"设完属性返回 `None`"而丢掉返回值。
+    if code.argcount() == 2
+        && steps.len() == 5
+        && steps[0] == (RESUME, 0)
+        && steps[1] == (LOAD_FAST_BORROW_LOAD_FAST_BORROW, 16)
+        && steps[2] == (STORE_ATTR, 0)
+        && steps[3].0 == LOAD_CONST
+        && code.constant(steps[3].1 as usize) == Some(instance.singletons().none())
+        && steps[4] == (RETURN_VALUE, 0)
+    {
+        return InlineBody::AttrSet { name_index: 0 };
+    }
+    if code.argcount() == 0
+        && steps.as_slice()
+            == [
+                (RESUME, 0),
+                (LOAD_GLOBAL, 0),
+                (LOAD_SMALL_INT, 1),
+                (BINARY_OP, 0),
+                (STORE_GLOBAL, 0),
+                (LOAD_GLOBAL, 0),
+                (RETURN_VALUE, 0),
+            ]
+    {
+        return InlineBody::GlobalAdd1 { name_index: 0 };
+    }
+    InlineBody::None
+}
+
+/// B：对 code 做一次极简体分类并缓存；后续 CALL／融合路径 O(1) 读取。
+pub(crate) fn classify_inline_body(
+    instance: &Instance,
+    code: &CodeObject,
+) -> crate::code::InlineBody {
+    use crate::code::InlineBody;
+    match code.inline_body() {
+        InlineBody::Unknown => {}
+        cached => return cached,
+    }
+    let classified = detect_inline_body(instance, code);
+    code.set_inline_body(classified);
+    classified
+}
+
+/// B Phase3：识别 `return self.attr`／`self.attr = v; return` 的极简方法体并内联，避免建帧。
+fn try_inline_attr_method(
+    instance: &Instance,
+    code: &CodeObject,
+    bound_self: Option<NonNull<Header>>,
+    args: &[NonNull<Header>],
+) -> Option<Result<NonNull<Header>, ExecError>> {
+    use crate::code::InlineBody;
+    let Some(self_object) = bound_self else {
+        return None;
+    };
+    match classify_inline_body(instance, code) {
+        InlineBody::AttrGet { name_index } if args.is_empty() => {
+            let attr_name = code.name_at(name_index as usize)?;
+            if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, self_object) {
+                if let Some(value) = instance.dict_get(mapping, attr_name) {
+                    unsafe { instance.incref_object(value.as_ptr()) };
+                    return Some(Ok(value));
+                }
+            }
+            Some(crate::executor::attribute_read(instance, self_object, attr_name))
+        }
+        InlineBody::AttrSet { name_index } if args.len() == 1 => {
+            let attr_name = code.name_at(name_index as usize)?;
+            let value = args[0];
+            if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, self_object) {
+                instance.dict_set(mapping, attr_name, value);
+                let none = instance.singletons().none();
+                unsafe { instance.incref_object(none.as_ptr()) };
+                return Some(Ok(none));
+            }
+            Some(
+                match crate::executor::attribute_write(instance, self_object, attr_name, value) {
+                    Ok(()) => {
+                        let none = instance.singletons().none();
+                        unsafe { instance.incref_object(none.as_ptr()) };
+                        Ok(none)
+                    }
+                    Err(error) => Err(error),
+                },
+            )
+        }
+        _ => None,
+    }
+}
+
+/// B Phase3：内联 `g = g + 1; return g`（全局小整数自增）——普通调用 global 档热路径。
+fn try_inline_global_add1(
+    instance: &Instance,
+    code: &CodeObject,
+    function_globals: Option<NonNull<Header>>,
+    bound_self: Option<NonNull<Header>>,
+    args: &[NonNull<Header>],
+) -> Option<Result<NonNull<Header>, ExecError>> {
+    use crate::code::InlineBody;
+    if bound_self.is_some() || !args.is_empty() {
+        return None;
+    }
+    let InlineBody::GlobalAdd1 { name_index } = classify_inline_body(instance, code) else {
+        return None;
+    };
+    let globals = function_globals?;
+    let name = code.name_at(name_index as usize)?;
+    let Some(current) = instance.dict_get(globals, name) else {
+        return Some(Err(instance.raise_builtin_error(
+            "NameError",
+            &format!("name '{name}' is not defined"),
+        )));
+    };
+    let Some(value) = instance.int_value(current) else {
+        return None;
+    };
+    let Some(next) = value.checked_add(1) else {
+        return None;
+    };
+    let result = if let Some(tag) = crate::TaggedValue::try_small_int(next) {
+        tag.into_owned_ptr(instance)
+    } else {
+        instance.new_int(next)
+    };
+    // dict_set 借用并另 incref；本函数把 `result` 那份所有权交给调用方。
+    instance.dict_set(globals, name, result);
+    Some(Ok(result))
+}
+
+/// B：供融合路径使用——对函数对象做 AttrGet／AttrSet／GlobalAdd1 直办。
+pub(crate) fn try_simple_function_body(
+    instance: &Instance,
+    function: NonNull<Header>,
+    bound_self: Option<NonNull<Header>>,
+    arg0: Option<NonNull<Header>>,
+) -> Option<Result<NonNull<Header>, ExecError>> {
+    use crate::code::InlineBody;
+    if unsafe { function.as_ref() }.ty() != instance.hot_type(HotId::Function).expect("function") {
+        return None;
+    }
+    let function_object = unsafe { &*function.as_ptr().cast::<FunctionObject>() };
+    if !function_object.defaults().is_empty()
+        || function_object.kwdefaults().is_some()
+        || !function_object.closure_slice().is_empty()
+    {
+        return None;
+    }
+    let code = unsafe { &*function_object.code().as_ptr().cast::<CodeObject>() };
+    if code.flags() & 0x2a0 != 0 {
+        return None;
+    }
+    match classify_inline_body(instance, code) {
+        InlineBody::AttrGet { .. } => {
+            let args: &[NonNull<Header>] = &[];
+            try_inline_attr_method(instance, code, bound_self, args)
+        }
+        InlineBody::AttrSet { .. } => {
+            let arg = arg0?;
+            try_inline_attr_method(instance, code, bound_self, &[arg])
+        }
+        InlineBody::GlobalAdd1 { .. } => {
+            try_inline_global_add1(instance, code, function_object.globals(), bound_self, &[])
+        }
+        _ => None,
+    }
 }
 
 /// **沿 MRO 继承来的 `call` 槽**（task-7）——**一处口径**：`call_callable` 的实例调用回退与

@@ -12,7 +12,7 @@ pub(super) fn step_misc<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, op
                     if crate::diag::flag_site!("PYAWA_POP_DEBUG") {
                         eprintln!("[pop_top] 弹前深={} site={}", frame.get().depth(), instance.current_site());
                     }
-                    release(instance, frame.get().pop()?)
+                    release_tagged(instance, frame.get().pop_tagged()?)
                 }
                 "NOT_TAKEN" => {
                     // §10 三分类②：参照实现**会发**这条（跟在 `POP_JUMP_*` 之后），

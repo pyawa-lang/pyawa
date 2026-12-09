@@ -9,7 +9,7 @@ pub(super) fn step_match<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, o
     match name {
                 "MATCH_SEQUENCE" => {
                     // 净 +1：压"是不是序列"，被测对象留着。实测 `str`／`dict` **不算**序列
-                    let subject = frame.get().peek()?;
+                    let subject = frame.get().peek(instance)?;
                     // SAFETY: subject 在帧值栈上，存活。
                     let ty = unsafe { subject.as_ref() }.ty();
                     // 参照实测：`list`／`tuple` 的**子类**也算序列 ✓（`str`／`dict`／`set` 不算 ✓）。
@@ -20,7 +20,7 @@ pub(super) fn step_match<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, o
                 }
                 "MATCH_MAPPING" => {
                     // 净 +1：本层只有 `dict` 算映射
-                    let subject = frame.get().peek()?;
+                    let subject = frame.get().peek(instance)?;
                     // SAFETY: subject 在帧值栈上，存活。
                     // 参照实测：`dict` 的**子类**也算映射 ✓（`collections.UserDict` 那种 ABC 面本层未接 ✓）。
                     let truth = instance
@@ -31,8 +31,8 @@ pub(super) fn step_match<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, o
                 "MATCH_KEYS" => {
                     // 净 +1：栈是 `[被测映射, 键的 tuple]`——**两者都留着**，再压"值的 tuple"；
                     // 任一键缺失就压 `None`（实测：缺键 ⇒ 这个 case 不匹配）
-                    let keys = frame.get().peek()?;
-                    let subject = frame.get().peek_from_top(2)?;
+                    let keys = frame.get().peek(instance)?;
+                    let subject = frame.get().peek_from_top(instance, 2)?;
                     // SAFETY: 两个都在帧值栈上，存活。
                     let keys_type = unsafe { keys.as_ref() }.ty();
                     if keys_type != instance.hot_type(HotId::Tuple).expect("tuple 已登记") {
@@ -95,9 +95,9 @@ pub(super) fn step_match<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, o
                     // - 其余类型：0 个位置子模式，否则 TypeError（文案照实测 ✓）。
                     // 属性**缺失** ⇒ 该模式不命中（压 None ✓，参照同款）；其它属性错误照抛 ✓。
                     // 关键字与位置属性重名 ⇒ `TypeError: … got multiple sub-patterns for attribute 'x'` ✓。
-                    let names = frame.get().pop()?;
-                    let class_object = frame.get().pop()?;
-                    let subject = frame.get().pop()?;
+                    let names = frame.get().pop(instance)?;
+                    let class_object = frame.get().pop(instance)?;
+                    let subject = frame.get().pop(instance)?;
                     // SAFETY: class_object 是刚出栈的存活对象。
                     let class_type = unsafe { class_object.as_ref() }.ty();
                     if class_type != instance.hot_type(HotId::Type).expect("type 已登记") {

@@ -48,16 +48,35 @@ def canonical_env() -> dict[str, str]:
 
 
 def machine_load() -> tuple[float, int]:
-    """当前 1 分钟负载与可用核数（并发测量无效 ⇒ 高负载下不判 ✓）。"""
-    try:
-        load = float(pathlib.Path("/proc/loadavg").read_text().split()[0])
-    except Exception:  # noqa: BLE001
-        return 0.0, 1
+    """当前 1 分钟负载与可用核数（并发测量无效 ⇒ 高负载下不判）。
+
+    Linux 读 `/proc/loadavg`。Darwin 没有该文件，改读 `sysctl vm.loadavg`，
+    否则负载恒为 0，忙机器上的基准闸会误判回退。
+    """
+    cores = os.cpu_count() or 1
     try:
         cores = len(os.sched_getaffinity(0))
-    except Exception:  # noqa: BLE001
-        cores = os.cpu_count() or 1
-    return load, cores
+    except (AttributeError, OSError):
+        pass
+    proc = pathlib.Path("/proc/loadavg")
+    if proc.is_file():
+        try:
+            return float(proc.read_text().split()[0]), cores
+        except (OSError, ValueError, IndexError):
+            return 0.0, cores
+    if sys.platform == "darwin":
+        done = subprocess.run(
+            ["sysctl", "-n", "vm.loadavg"],
+            capture_output=True, text=True, check=False,
+        )
+        text = (done.stdout or "").strip().strip("{}")
+        parts = text.split()
+        if parts:
+            try:
+                return float(parts[0]), cores
+            except ValueError:
+                return 0.0, cores
+    return 0.0, cores
 
 
 def measure(binary: pathlib.Path, env: dict[str, str] | None = None) -> dict[str, float]:

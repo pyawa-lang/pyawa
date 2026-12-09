@@ -21,9 +21,11 @@ pub(crate) fn opcode_of(name: &str) -> u8 {
     opcode::opcode(name).unwrap_or_else(|| panic!("opmap 缺 {name}")) as u8
 }
 
-/// 把一份**新引用**交给帧的值栈（`BC-43`）。
+/// 把一份**借用**对象交给帧的值栈（`BC-43`）；单例折叠为标签（B Phase1，零 refcount）。
 pub(crate) fn push(instance: &Instance, frame: &Frame, raw: NonNull<Header>) -> Result<(), ExecError> {
-    // 直接 retain＋入栈；栈满时归还这份引用（旧写法 `own(..).into_raw()` 在 push 失败时会漏）。
+    if let Some(tag) = crate::TaggedValue::try_tag_borrowed(instance, raw) {
+        return frame.push_tagged(tag).map_err(Into::into);
+    }
     // SAFETY: 调用方保证 raw 存活，这里新增一份交给帧。
     unsafe { instance.incref_object(raw.as_ptr()) };
     if let Err(error) = frame.push(raw) {
@@ -32,6 +34,16 @@ pub(crate) fn push(instance: &Instance, frame: &Frame, raw: NonNull<Header>) -> 
         return Err(error.into());
     }
     Ok(())
+}
+
+/// 压入已持有的所有权指针（不再 incref；用于 `new_int` 等已 +1 的路径）。
+pub(crate) fn push_owned(instance: &Instance, frame: &Frame, raw: NonNull<Header>) -> Result<(), ExecError> {
+    if let Some(tag) = crate::TaggedValue::try_tag_borrowed(instance, raw) {
+        // 折叠成功：标签不持有引用 ⇒ 归还 raw 那份。
+        unsafe { instance.release_object(raw.as_ptr()) };
+        return frame.push_tagged(tag).map_err(Into::into);
+    }
+    frame.push(raw).map_err(Into::into)
 }
 
 /// 推进一个**按下标走**的迭代器（`FOR_ITER` 与"普通迭代器的 `SEND`"共用同一份逻辑）。

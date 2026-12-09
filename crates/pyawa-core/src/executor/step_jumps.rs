@@ -14,7 +14,7 @@ pub(super) fn step_jumps<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, d
                     decoder.set_position(target);
                 }
                 "POP_JUMP_IF_TRUE" | "POP_JUMP_IF_FALSE" => {
-                    let value = frame.get().pop()?;
+                    let value = frame.get().pop(instance)?;
                     let truth = truthiness(instance, value, opcode_number);
                     release(instance, value);
                     let jump = truth? == (name == "POP_JUMP_IF_TRUE");
@@ -27,7 +27,7 @@ pub(super) fn step_jumps<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, d
                     }
                 }
                 "POP_JUMP_IF_NONE" | "POP_JUMP_IF_NOT_NONE" => {
-                    let value = frame.get().pop()?;
+                    let value = frame.get().pop(instance)?;
                     // SAFETY: value 是刚出栈的存活对象。
                     let is_none = unsafe { value.as_ref() }.ty() == instance.singletons().none_type();
                     release(instance, value);

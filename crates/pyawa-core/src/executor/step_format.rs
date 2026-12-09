@@ -8,7 +8,7 @@ pub(super) fn step_format<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
     match name {
                 "FORMAT_SIMPLE" => {
                     // 净 0：TOS 换成它的 `str()`（3.14 把旧的 `FORMAT_VALUE` 拆成了三条）
-                    let value = frame.get().pop()?;
+                    let value = frame.get().pop(instance)?;
                     // P3-38 S2a-2 批 2 最小直通：**恰 `str` 的 WTF-8 表示**（含孤立代理）
                     // `str(x) is x`（参照实测 ✓）⇒ 原样压回去，避免经 `object_str`（String 装不下代理）。
                     if instance.is_str_object(value) && instance.text_of(value).is_none() {
@@ -42,7 +42,7 @@ pub(super) fn step_format<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 }
                 "CONVERT_VALUE" => {
                     // 净 0：`!s`／`!r`／`!a`（实测 oparg 1／2／3）
-                    let value = frame.get().pop()?;
+                    let value = frame.get().pop(instance)?;
                     // 恰 str 的 WTF-8 表示：`!s` 身份转换
                     if oparg == 1 && instance.is_str_object(value) && instance.text_of(value).is_none() {
                         push(instance, frame.get(), value)?;
@@ -89,7 +89,7 @@ pub(super) fn step_format<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                     // 实测净 −1：栈是 `[值, 规格]`（规格在 TOS）。
                     // 路线：① 类型字典里的 `__format__`（Python 级覆写优先）② 类型的 `format` 槽
                     // ③ 都不认 ⇒ 报错（消息**实测**：`unsupported format string passed to X.__format__`）。
-                    let spec_object = frame.get().pop()?;
+                    let spec_object = frame.get().pop(instance)?;
                     // SAFETY: spec_object 是刚出栈的存活对象。
                     let spec_type = unsafe { spec_object.as_ref() }.ty();
                     if spec_type != instance.singletons().str_type() {
@@ -105,7 +105,7 @@ pub(super) fn step_format<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                     let spec_text = instance.text_value(spec_object).unwrap_or_default();
                     release(instance, spec_object);
 
-                    let value = frame.get().pop()?;
+                    let value = frame.get().pop(instance)?;
                     // P3-38 S2a-2 批 2 最小直通：**空规格 + 恰 str 的 WTF-8 表示** ⇒ 身份返回
                     //（参照 `format(s) is s` ✓；带非空规格的完整语义留下批）。
                     if spec_text.is_empty()
@@ -128,7 +128,7 @@ pub(super) fn step_format<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                 }
                 "COPY" => {
                     // 参照实现：COPY(i) 把 TOS[-i] 复制一份压栈（+1）
-                    let raw = match frame.get().peek_from_top(oparg) {
+                    let raw = match frame.get().peek_from_top(instance, oparg) {
                         Ok(raw) => raw,
                         Err(error) => {
                             // **诊断**（round 206）：COPY 越界时把栈上各类型打出来（哪个函数/几条）。
@@ -136,7 +136,7 @@ pub(super) fn step_format<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, 
                             if crate::diag::flag_cached("PYAWA_COPY_DEBUG", &COPY_DEBUG) {
                                 let items: Vec<String> = frame
                                     .get()
-                                    .stack_snapshot()
+                                    .stack_snapshot(instance)
                                     .iter()
                                     .map(|value| {
                                         // SAFETY: 栈上的项都活着。

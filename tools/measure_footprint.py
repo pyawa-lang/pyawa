@@ -105,6 +105,13 @@ def machine_line() -> str:
         pairs = set(re.findall(r"^physical id\s*:\s*(\d+)$.*?^core id\s*:\s*(\d+)$", text, re.M | re.S))
         if pairs:
             physical = len(pairs)
+    elif sys.platform == "darwin":
+        brand = subprocess.run(
+            ["sysctl", "-n", "machdep.cpu.brand_string"],
+            capture_output=True, text=True, check=False,
+        )
+        if brand.returncode == 0 and brand.stdout.strip():
+            cpu = brand.stdout.strip()
     kernel = subprocess.run(["uname", "-srm"], capture_output=True, text=True).stdout.strip()
     cores = f"{logical} 逻辑核" + (f"／{physical} 物理核" if physical else "")
     return f"{cpu} · {kernel} · {cores}"
@@ -116,10 +123,21 @@ def tool_version(command: list[str]) -> str:
 
 
 def load_line() -> str:
-    try:
-        return pathlib.Path("/proc/loadavg").read_text().strip()
-    except OSError:
-        return "?"
+    """当前负载一行。Linux 用 `/proc/loadavg`；Darwin 用 `sysctl vm.loadavg`。"""
+    proc = pathlib.Path("/proc/loadavg")
+    if proc.is_file():
+        try:
+            return proc.read_text().strip()
+        except OSError:
+            return "?"
+    if sys.platform == "darwin":
+        done = subprocess.run(
+            ["sysctl", "-n", "vm.loadavg"],
+            capture_output=True, text=True, check=False,
+        )
+        if done.returncode == 0 and done.stdout.strip():
+            return done.stdout.strip()
+    return "?"
 
 
 def median(values: list[float]) -> float:
@@ -269,7 +287,7 @@ def helper_rss_samples(helper: pathlib.Path, argv: list[str], runs: int) -> list
 def run_concurrent(argv: list[str], count: int) -> dict[str, object]:
     """并发跑 `count` 个同一命令；返回并发墙钟、同时刻逐进程采样总 RSS 的峰值。
 
-    "同时刻总和"用 `/proc/<pid>/statm` 的**当前** RSS（exec 后就是目标自己的内存，父进程页已换掉）；
+    "同时刻总和"用当前 RSS（Linux `/proc/<pid>/statm`，Darwin `ps -o rss=`；exec 后就是目标自己的内存，父进程页已换掉）；
     共享只读页在每个进程里都计一份 ⇒ 是**上界**（真实物理占用会更少）。
     """
     children: list[int] = []
@@ -313,11 +331,25 @@ def run_concurrent(argv: list[str], count: int) -> dict[str, object]:
 
 
 def read_rss_kb(pid: int) -> int | None:
-    try:
-        fields = pathlib.Path(f"/proc/{pid}/statm").read_text().split()
-        return int(fields[1]) * (os.sysconf("SC_PAGE_SIZE") // 1024)
-    except (OSError, IndexError, ValueError):
-        return None
+    """进程当前 RSS（KB）。Linux 读 `/proc/<pid>/statm`；Darwin 用 `ps -o rss=`（单位已是 KB）。"""
+    proc = pathlib.Path(f"/proc/{pid}/statm")
+    if proc.is_file():
+        try:
+            fields = proc.read_text().split()
+            return int(fields[1]) * (os.sysconf("SC_PAGE_SIZE") // 1024)
+        except (OSError, IndexError, ValueError):
+            return None
+    if sys.platform == "darwin":
+        done = subprocess.run(
+            ["ps", "-o", "rss=", "-p", str(pid)],
+            capture_output=True, text=True, check=False,
+        )
+        text = (done.stdout or "").strip()
+        try:
+            return int(text)
+        except ValueError:
+            return None
+    return None
 
 
 # --------------------------------------------------------------------- ②③ 的脚本与 CLI
@@ -595,7 +627,7 @@ def print_tier3b(helper: pathlib.Path, cli: pathlib.Path, work_script: pathlib.P
         "**同 N 现测**的顺序墙钟和(N 次独立顺序跑之和)÷并发墙钟；每进程峰值 RSS＝**隔离测量**"
         f"（同一脚本、N={RSS_RUNS} 取 median，经 `--spawn` 避父进程 RSS 污染）；峰值之和＝N×单实例峰值"
         "（上界：共享只读页按 N 份重复计）；同时刻采样总 RSS＝并发运行中 1 ms 逐进程读 "
-        "`/proc/<pid>/statm` 的当前 RSS 之和取峰值。并行度受**物理核数**与本机其他负载限制"
+        "当前 RSS 之和取峰值（Linux `statm`，Darwin `ps`）。并行度受**物理核数**与本机其他负载限制"
         "（逻辑核数见机器行）。"
     )
 
@@ -625,7 +657,7 @@ def main(argv: list[str]) -> int:
         "③＝单进程多实例（裸 ABI）＋ 多进程各一实例（全栈 CLI）。"
     )
     print(
-        "[足迹] 时间用外部计时（perf_counter，含 exec ＋ ld.so）；内存用 statm／VmHWM／"
+        "[足迹] 时间用外部计时（perf_counter，含 exec ＋ ld.so）；内存用 RSS（Linux statm／Darwin ps）／VmHWM／"
         "`--spawn` 采的 ru_maxrss（避父进程 RSS 污染）；②③ 与 CPython 对照都只取 release"
         "（debug 足迹无对外意义）。共享工作区里别的时间在跑：同一命令复跑会有波动，看 median／min "
         "与报告里的复跑区间。"

@@ -153,10 +153,14 @@ print(len(infos), af, kind, proto, repr(sa))
 print(repr(_socket.getaddrinfo("::1", 8080, _socket.AF_INET6, _socket.SOCK_STREAM)[0][4]))
 print(repr(_socket.getaddrinfo("127.0.0.1", 8080, 0, _socket.SOCK_STREAM)[0][4]))
 "#;
-    assert_eq!(
-        run("ipv6-getaddrinfo", script),
+    // 期望值随平台：`_socket.AF_INET6` 是**宿主**的值（`CM-20`）—— Linux 10、Darwin 30；
+    // 其余四列（族内计数／`kind`／`proto`／sockaddr 形状）两平台一致。
+    let expected = if cfg!(target_os = "macos") {
+        "1 30 1 6 ('::1', 8080, 0, 0)\n('::1', 8080, 0, 0)\n('127.0.0.1', 8080)\n"
+    } else {
         "1 10 1 6 ('::1', 8080, 0, 0)\n('::1', 8080, 0, 0)\n('127.0.0.1', 8080)\n"
-    );
+    };
+    assert_eq!(run("ipv6-getaddrinfo", script), expected);
 }
 
 /// **Windows asyncio IPv6 回环**（`R3`；`CP-47`）：`start_server("::1", 0)`（AcceptEx）＋

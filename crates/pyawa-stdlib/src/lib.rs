@@ -41,6 +41,9 @@ pub mod ast_module;
 /// **`_socket`**（`P3-29` socket 战役第一轮）：常量/`has_ipv6`/类与异常面为真；
 /// 一切 I/O 函数面如实报 `NotImplementedError`（能力域 `CM-8` 未接）——见模块头。
 pub mod _socket_module;
+/// `_socket` 的整型常量表（`CM-20`：Linux／macOS 各一臂；由 `tools/gen_socket_constants.py`
+/// 探测参照实现生成 ⇒ **禁止**手改）。
+pub(crate) mod _socket_constants;
 /// **`pyexpat`**（`P3-37` 剩余，round 38）：形状面 ＋ 诚实解析桩（整块 expat C 扩展未移植）。
 pub mod pyexpat_module;
 /// **`_signal`**（task-13／§12.2）：`import signal` 的导入闸（asyncio 族的第一道 C 模块闸）。

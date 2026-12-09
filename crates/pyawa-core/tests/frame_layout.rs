@@ -147,12 +147,12 @@ fn stack_is_bounded_by_stacksize() {
     unsafe { fixture.instance.release_object(overflow.as_ptr()) };
 
     for _ in 0..3 {
-        let popped = frame.get().pop().unwrap();
+        let popped = frame.get().pop(&fixture.instance).unwrap();
         // SAFETY: pop 交出的是一份新引用。
         unsafe { fixture.instance.release_object(popped.as_ptr()) };
     }
     assert_eq!(
-        frame.get().pop(),
+        frame.get().pop(&fixture.instance),
         Err(FrameError::StackUnderflow),
         "BC-43：空栈弹出必须报错而不是 UB"
     );
@@ -173,7 +173,7 @@ fn stack_items_hold_references() {
     assert_eq!(leaf.refcount(), 2, "BC-46：栈项持有一个引用");
     frame.get().push(shared).unwrap();
 
-    let popped = frame.get().pop().unwrap();
+    let popped = frame.get().pop(&fixture.instance).unwrap();
     assert_eq!(popped, raw);
     // SAFETY: pop 交出的是一份新引用。
     unsafe { fixture.instance.release_object(popped.as_ptr()) };

@@ -74,7 +74,7 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     // oparg 是元素个数；压栈顺序就是元素顺序（先压的在前）
                     let mut items = Vec::with_capacity(oparg);
                     for _ in 0..oparg {
-                        items.push(frame.get().pop()?);
+                        items.push(frame.get().pop(instance)?);
                     }
                     items.reverse();
 
@@ -139,7 +139,7 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     }
                     let mut arguments = Vec::with_capacity(oparg);
                     for _ in 0..oparg {
-                        arguments.push(frame.get().pop()?);
+                        arguments.push(frame.get().pop(instance)?);
                     }
                     arguments.reverse();
                     let slice = build_slice(instance, &arguments, opcode_number)?;
@@ -147,9 +147,9 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                 }
                 "BINARY_SLICE" => {
                     // `a[b:c]`（两段，至少一段非常量时参照发这条）：栈序是 container, lower, upper
-                    let upper = frame.get().pop()?;
-                    let lower = frame.get().pop()?;
-                    let container = frame.get().pop()?;
+                    let upper = frame.get().pop(instance)?;
+                    let lower = frame.get().pop(instance)?;
+                    let container = frame.get().pop(instance)?;
                     let slice = build_slice(instance, &[lower, upper], opcode_number)?;
                     let result = subscript_get(instance, container, slice, opcode_number);
                     release(instance, container);
@@ -160,7 +160,7 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     // 压栈顺序是 key1 value1 key2 value2 …（实测），弹出后反转成对
                     let mut items = Vec::with_capacity(oparg * 2);
                     for _ in 0..oparg * 2 {
-                        items.push(frame.get().pop()?);
+                        items.push(frame.get().pop(instance)?);
                     }
                     items.reverse();
 
@@ -204,7 +204,7 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                 "BUILD_STRING" => {
                     let mut parts = Vec::with_capacity(oparg);
                     for _ in 0..oparg {
-                        parts.push(frame.get().pop()?);
+                        parts.push(frame.get().pop(instance)?);
                     }
                     parts.reverse();
 
@@ -244,7 +244,7 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     }
                 }
                 "UNPACK_SEQUENCE" | "UNPACK_EX" => {
-                    let raw = frame.get().pop()?;
+                    let raw = frame.get().pop(instance)?;
                     if crate::diag::flag_site!("PYAWA_UNPACK_DEBUG") {
                         // SAFETY: raw 由本帧值栈持有，存活。
                         let tn = unsafe { (&*raw.as_ptr()).ty().as_ref() }.name().to_owned();
@@ -332,8 +332,8 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             what: "LIST_APPEND／SET_ADD 的 oparg 至少为 1",
                         });
                     }
-                    let value = frame.get().pop()?;
-                    let container = frame.get().peek_from_top(oparg)?;
+                    let value = frame.get().pop(instance)?;
+                    let container = frame.get().peek_from_top(instance, oparg)?;
                     // SAFETY: container 在帧的值栈上，存活。
                     let ty = unsafe { container.as_ref() }.ty();
                     if name == "LIST_APPEND" && ty == instance.hot_type(HotId::List).expect("list 已登记") {
@@ -347,7 +347,7 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                         // **诊断**：把真实栈形状带进报错（此前只报"位置或类型不符"，看不出取错了哪一格）
                         let mut kinds: Vec<String> = Vec::new();
                         for index in 1..=5 {
-                            kinds.push(match frame.get().peek_from_top(index) {
+                            kinds.push(match frame.get().peek_from_top(instance, index) {
                                 Ok(raw) => {
                                     let raw_ty = unsafe { raw.as_ref() }.ty();
                                     let mut label = "其它".to_owned();
@@ -387,9 +387,9 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             what: "MAP_ADD 的 oparg 至少为 1",
                         });
                     }
-                    let value = frame.get().pop()?;
-                    let key = frame.get().pop()?;
-                    let container = frame.get().peek_from_top(oparg)?;
+                    let value = frame.get().pop(instance)?;
+                    let key = frame.get().pop(instance)?;
+                    let container = frame.get().peek_from_top(instance, oparg)?;
                     // SAFETY: container 在帧的值栈上，存活。
                     let ty = unsafe { container.as_ref() }.ty();
                     if ty != instance.hot_type(HotId::Dict).expect("dict 已登记") {
@@ -434,8 +434,8 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                 }
                 "LIST_EXTEND" | "SET_UPDATE" => {
                     // 实测（`[*a, *b]`）：容器在 PEEK(oparg + 1)、源是 TOS ⇒ 弹出源之后容器在 PEEK(oparg)
-                    let source = frame.get().pop()?;
-                    let container = frame.get().peek_from_top(oparg)?;
+                    let source = frame.get().pop(instance)?;
+                    let container = frame.get().peek_from_top(instance, oparg)?;
                     let items = match sequence_items(instance, source, opcode_number) {
                         Ok(items) => items,
                         Err(error) => {
@@ -479,15 +479,15 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                 }
                 "GET_LEN" => {
                     // 实测：+1（不弹原对象）
-                    let raw = frame.get().peek()?;
+                    let raw = frame.get().peek(instance)?;
                     let length = iterable_length(instance, raw, opcode_number)?;
                     push_int(instance, frame.get(), length as i64)?;
                 }
                 "STORE_SUBSCR" => {
                     // 实测：`[值, 容器, 键]`，键在 TOS
-                    let key = frame.get().pop()?;
-                    let container = frame.get().pop()?;
-                    let value = frame.get().pop()?;
+                    let key = frame.get().pop(instance)?;
+                    let container = frame.get().pop(instance)?;
+                    let value = frame.get().pop(instance)?;
                     let outcome = subscript_set(instance, container, key, value, opcode_number);
                     release(instance, container);
                     release(instance, key);
@@ -497,10 +497,10 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     // **`x[a:b] = 值`** ✓（第 686 轮接线 ✗；`BC-…` 的净 −4 ✓）：栈序实测为
                     // `[值, 容器, 开始, 结束]`（TOS＝结束 ✓，与 `STORE_SUBSCR` 同族 ✓）。
                     // `textwrap`／`json` 一族都靠它 ✓（先前报"指令 37 尚未接线" ✗）。
-                    let stop = frame.get().pop()?;
-                    let start = frame.get().pop()?;
-                    let container = frame.get().pop()?;
-                    let value = frame.get().pop()?;
+                    let stop = frame.get().pop(instance)?;
+                    let start = frame.get().pop(instance)?;
+                    let container = frame.get().pop(instance)?;
+                    let value = frame.get().pop(instance)?;
                     let slice = instance.new_slice(
                         instance.int_value(start),
                         instance.int_value(stop),
@@ -515,8 +515,8 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                 }
                 "DELETE_SUBSCR" => {
                     // 实测：`[容器, 键]`
-                    let key = frame.get().pop()?;
-                    let container = frame.get().pop()?;
+                    let key = frame.get().pop(instance)?;
+                    let container = frame.get().pop(instance)?;
                     let outcome = subscript_del(instance, container, key, opcode_number);
                     release(instance, container);
                     release(instance, key);

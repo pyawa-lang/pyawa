@@ -51,8 +51,15 @@ print(os.getcwdb().decode() == os.getcwd())
 print(os.readlink("link"))
 print(os.readlink(b"link"))
 print(os.readlink("link", dir_fd=None))
-print(os.path.isabs(os.readlink("/proc/self/exe")))
-print(os.readlink("/proc/self").isdigit())
+# Linux 用 `/proc/self`；Darwin 没有该伪目录，改用本目录绝对符号链接，期望仍是 True／True。
+if os.path.exists("/proc/self/exe"):
+    print(os.path.isabs(os.readlink("/proc/self/exe")))
+    print(os.readlink("/proc/self").isdigit())
+else:
+    abs_target = os.path.abspath("target.txt")
+    os.symlink(abs_target, "abs-link")
+    print(os.path.isabs(os.readlink("abs-link")))
+    print(os.readlink("abs-link") == abs_target)
 
 
 def show(label, fn):

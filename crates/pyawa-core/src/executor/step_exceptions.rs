@@ -22,7 +22,7 @@ fn step_exceptions_push_exc_info<'a>(instance: &'a Instance, frame: &Owned<'a, F
     match name {
             "PUSH_EXC_INFO" => {
                 // 实测骨架：处理块入口第一条就是它；栈效果 `(new_exc -- prev_exc, new_exc)`
-                let exception = frame.get().pop()?;
+                let exception = frame.get().pop(instance)?;
                 // **上一次的"当前异常"要**取走**（不是偷看）** ✗（task-26 真 bug 修 ✗）：
                 // `exception_state` 是**栈**（`current_exception()` ＝ 栈顶 ✓）⇒ 进入处理块＝
                 // 「弹掉外层、压入本层」✓、退出＝「弹掉本层、把外层压回」✓（见 `POP_EXCEPT` 臂）。
@@ -57,7 +57,7 @@ fn step_exceptions_pop_except<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                 if crate::diag::flag_site!("PYAWA_POP_DEBUG") {
                     eprintln!("[pop_except] 弹前深={} site={}", frame.get().depth(), instance.current_site());
                 }
-                let previous = frame.get().pop()?;
+                let previous = frame.get().pop(instance)?;
                 if let Some(current) = instance.pop_exception() {
                     // **`pending_exception` 槽要一并摘掉**（round 79 真泄漏修 ✗）：`raise()` 会给
                     // 实例的"最近一次抛出"槽**加一份保活**（宿主诊断用）；异常被 `except` 处理完
@@ -90,7 +90,7 @@ fn step_exceptions_check_exc_match<'a>(instance: &'a Instance, frame: &Owned<'a,
             "CHECK_EXC_MATCH" => {
                 // **实测**：它**弹掉类**、压回布尔（净 0）——参照实现原话是
                 // "Pops TOS and pushes the boolean result of the test"。
-                let class_object = frame.get().pop()?;
+                let class_object = frame.get().pop(instance)?;
                 if crate::diag::flag_site!("PYAWA_EXC_MATCH_DEBUG") {
                     eprintln!(
                         "[exc_match] 弹掉类之后 栈深={} site={}",
@@ -98,7 +98,7 @@ fn step_exceptions_check_exc_match<'a>(instance: &'a Instance, frame: &Owned<'a,
                         instance.current_site()
                     );
                 }
-                let exception = frame.get().peek()?;
+                let exception = frame.get().peek(instance)?;
                 // SAFETY: class_object 是刚出栈的存活对象。
                 let class_type = unsafe { class_object.as_ref() }.ty();
                 // SAFETY: exception 在帧值栈上，存活。
@@ -187,7 +187,7 @@ fn step_exceptions_reraise<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>,
                 // 变成 `<CM object>`（`_AssertRaisesContext`／`_GeneratorContextManager`／`FileIO`
                 // 那 11 个官方测试的 `AttributeError: … no attribute '__traceback__'` 根因 ✓）。
                 let _ = oparg;
-                let exception = frame.get().pop()?;
+                let exception = frame.get().pop(instance)?;
                 return Err(raise(instance, exception));
             }
         _ => unreachable!("step_exceptions_reraise 只接收 RERAISE"),
@@ -211,11 +211,11 @@ fn step_exceptions_with_except_start<'a>(instance: &'a Instance, frame: &Owned<'
                 // **带 `lasti`**（实测参照的 `depth<<1|lasti` 低位是 1），派发时压了那个偏移，
                 // 而 `PUSH_EXC_INFO` 又把 `prev` 插在它上面 ⇒ `self`／可调用要再往下两格
                 // （第 231 轮实测修正：原来按 3／4 取，`__exit__` 根本调不到）
-                let exception = frame.get().peek()?;
-                let prev = frame.get().peek_from_top(2)?;
-                let lasti = frame.get().peek_from_top(3)?;
-                let self_object = frame.get().peek_from_top(4)?;
-                let callable = frame.get().peek_from_top(5)?;
+                let exception = frame.get().peek(instance)?;
+                let prev = frame.get().peek_from_top(instance, 2)?;
+                let lasti = frame.get().peek_from_top(instance, 3)?;
+                let self_object = frame.get().peek_from_top(instance, 4)?;
+                let callable = frame.get().peek_from_top(instance, 5)?;
                 let _ = lasti;
                 let exception_type = unsafe { exception.as_ref() }.ty();
                 // `__exit__(type, exc, tb)`：`tb` 照参照给 `exc.__traceback__` ✓（`BC-60` 的
@@ -271,11 +271,11 @@ fn step_exceptions_raise_varargs<'a>(instance: &'a Instance, frame: &Owned<'a, F
                     }
                     1 | 2 => {
                         let cause = if oparg == 2 {
-                            Some(frame.get().pop()?)
+                            Some(frame.get().pop(instance)?)
                         } else {
                             None
                         };
-                        let operand = frame.get().pop()?;
+                        let operand = frame.get().pop(instance)?;
                         // SAFETY: operand 在帧值栈上，存活。
                         let operand_type = unsafe { operand.as_ref() }.ty();
 
