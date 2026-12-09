@@ -23,12 +23,24 @@ pub(crate) fn unhashable_key_type(
     key: NonNull<Header>,
 ) -> Option<(String, String)> {
     let key_type = instance.type_of(key);
-    let key_name = instance.type_name(key_type);
-    for name in ["list", "dict", "set", "bytearray"] {
+    // **快路**：这几个**精确**内建类型必然可哈希 —— 每次 `d[k]` 都要过这里，而
+    // `type_name` 会分配一个 `String`、`type_named` 要算名字哈希 ✗（阶段 0 实测的大头）。
+    if instance.hot_type_is(HotId::Int, key_type)
+        || instance.hot_type_is(HotId::Str, key_type)
+        || instance.hot_type_is(HotId::Bytes, key_type)
+        || instance.hot_type_is(HotId::Float, key_type)
+        || instance.hot_type_is(HotId::Bool, key_type)
+        || instance.hot_type_is(HotId::NoneType, key_type)
+    {
+        return None;
+    }
+    // 容器态不可哈希：用热表指针位测（`type_named` 每次要算名字哈希 ✗）。
+    for id in [HotId::List, HotId::Dict, HotId::Set, HotId::ByteArray] {
         if instance
-            .type_named(name)
+            .hot_type(id)
             .is_some_and(|base| instance.is_subtype(key_type, base))
         {
+            let key_name = instance.type_name(key_type);
             return Some((key_name.clone(), key_name));
         }
     }
@@ -41,6 +53,7 @@ pub(crate) fn unhashable_key_type(
         for index in 0..items.len() {
             if let Some(item) = items.item(index) {
                 if let Some((_, bad)) = unhashable_key_type(instance, item) {
+                    let key_name = instance.type_name(key_type);
                     return Some((key_name, bad));
                 }
             }
@@ -52,6 +65,7 @@ pub(crate) fn unhashable_key_type(
         .type_lookup(key_type, "__hash__")
         .is_some_and(|hash| hash == instance.singletons().none())
     {
+        let key_name = instance.type_name(key_type);
         return Some((key_name.clone(), key_name));
     }
     None

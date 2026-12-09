@@ -246,4 +246,15 @@ impl Instance {
     pub(crate) fn bump_type_version(&self) {
         self.type_version.set(self.type_version.get().wrapping_add(1));
     }
+
+    /// **ADR-006**／`DESIGN-JIT` §4.2（接缝槽 1）：当前的 JIT 入口（只借用函数指针本身）。
+    pub fn jit_entry(&self) -> Option<crate::JitEntryFn> {
+        self.jit_entry.get()
+    }
+
+    /// 装／卸 JIT 入口。core 只存这个指针，**不关心**它是谁、做了什么 ——
+    /// 返回 `Fallback` 还是 `Compiled` 由 JIT 自己决定（两态见 [`crate::JitOutcome`]）。
+    pub fn set_jit_entry(&self, entry: Option<crate::JitEntryFn>) {
+        self.jit_entry.set(entry);
+    }
 }

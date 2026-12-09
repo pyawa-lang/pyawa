@@ -14,6 +14,7 @@ impl Instance {
             memory_ceiling: Cell::new(0),
             current_frame: core::cell::Cell::new(None),
             type_version: core::cell::Cell::new(0),
+            jit_entry: core::cell::Cell::new(None),
             object_ops: RefCell::new(crate::fast_hash::FastMap::default()),
             host_awaiting: RefCell::new(crate::fast_hash::FastMap::default()),
             not_implemented_singleton: core::cell::Cell::new(None),

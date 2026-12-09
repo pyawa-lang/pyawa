@@ -56,7 +56,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     }
                     let object_type = instance.type_of(object);
                     let type_address = object_type.as_ptr() as usize;
-                    let cached = frame.get().attr_cache_entry(offset);
+                    let cached = frame.get().shape_cache_entry(offset);
                     let version = instance.type_version();
                     if cached.kind == 1
                         && cached.type_address == type_address
@@ -113,7 +113,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                                 if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
                                     let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
                                     let keys_version = dict.version();
-                                    frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
+                                    frame.get().set_shape_cache_entry(offset, crate::frame::ShapeCacheEntry {
                                         kind: 1,
                                         type_address,
                                         type_version: version,
@@ -271,7 +271,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     let type_address = object_type.as_ptr() as usize;
                     let version = instance.type_version();
                     let value_address = value.as_ptr() as usize;
-                    let cached = frame.get().attr_cache_entry(offset);
+                    let cached = frame.get().shape_cache_entry(offset);
                     let can_fast = (cached.kind == 2
                         && cached.type_address == type_address
                         && cached.type_version == version)
@@ -323,7 +323,7 @@ pub(super) fn step_attributes<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                             if let Some(position) = instance.dict_position_by_name_public(mapping, name) {
                                 let dict = unsafe { &*mapping.as_ptr().cast::<crate::DictObject>() };
                                 let keys_version = dict.version();
-                                frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
+                                frame.get().set_shape_cache_entry(offset, crate::frame::ShapeCacheEntry {
                                     kind: 2,
                                     type_address,
                                     type_version: version,

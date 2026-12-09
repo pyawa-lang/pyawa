@@ -417,6 +417,7 @@ libtest3_libregrtest_pkg.py	python	name,is_pkg	-	Lib/test/libregrtest/__init__.p
 yield_expression_assignment.py	python	-	-	-
 loop_native_checks.py	python	x,y,z,v,w	-	-
 attr_ic_reuse.py	python	x,y	-	-
+subscript_ic_reuse.py	python	x,y,before,after,lst[1],d["k"],sink.last[0],sink.last[1]	-	-
 attr_refcount.py	python	x,y	-	-
 list_loop_block.py	python	a,b,c,d	-	-
 method_call_checks.py	python	a,b,c,d,e,f,g,h	-	-

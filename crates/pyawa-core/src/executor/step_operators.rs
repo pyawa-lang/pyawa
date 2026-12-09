@@ -172,7 +172,8 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     let right = right_tag.into_owned_ptr(instance);
                     if name == "NB_SUBSCR" {
                         // 下标读：`[容器, 键]`（实测）
-                        let result = subscript_get(instance, left, right, opcode_number);
+                        // **阶段 0 形状 IC**：容器类型没变就跳过整条分派判定链。
+                        let result = subscript_get_cached(instance, frame.get(), left, right, opcode_number);
                         release(instance, left);
                         release(instance, right);
                         frame.get().push(result?)?;

@@ -143,6 +143,11 @@ pub struct Instance {
     current_frame: core::cell::Cell<Option<NonNull<Header>>>,
     /// **W3a**：任何类型字典变更递增；属性形状缓存据此失效。
     type_version: core::cell::Cell<u64>,
+    /// **ADR-006**／`DESIGN-JIT` §4.2（接缝槽 1）：JIT 入口。`None` ＝ 纯解释器。
+    ///
+    /// core **不解释**这个函数指针：装／卸由宿主（`pyawa-runtime`）决定，
+    /// 调用点在阶段 2 才接（那时它只在帧起始、且没有挂起时被问一次）。
+    jit_entry: core::cell::Cell<Option<crate::JitEntryFn>>,
     /// **`NotImplemented` 单例**（第 215 轮）。
     not_implemented_singleton: core::cell::Cell<Option<NonNull<Header>>>,
     /// **`AB-75`**：宿主对象协议钩子（键＝对象地址；类型/实例/模块同一张表，每对象一份）。
