@@ -1661,65 +1661,110 @@ pub(crate) fn call_callable(
     result
 }
 
+// 极简体分类用到的码元（数值以 `opcode_metadata` 表为准）。
+const RESUME: u8 = 128;
+const LOAD_FAST_BORROW: u8 = 86;
+const LOAD_FAST_BORROW_LOAD_FAST_BORROW: u8 = 87;
+const LOAD_ATTR: u8 = 80;
+const STORE_ATTR: u8 = 110;
+const LOAD_CONST: u8 = 82;
+const LOAD_GLOBAL: u8 = 92;
+const LOAD_SMALL_INT: u8 = 94;
+const BINARY_OP: u8 = 44;
+const STORE_GLOBAL: u8 = 115;
+const RETURN_VALUE: u8 = 35;
+
+/// 极简体最多 7 条指令（`GlobalAdd1`）；再多就肯定不是极简体。
+const INLINE_BODY_MAX_STEPS: usize = 8;
+
+/// B：把整段字节码解成 `(opcode, oparg)` 序列；解码失败或超长一律 `None`。
+///
+/// 归属：极简体判定**只认整段**——曾经只比对头尾，`def m(self, p): self.f = p;
+/// self.g = 'x'` 就被当成 `AttrSet` 内联，后半截语句**静默不执行**
+/// （实测 `asyncio` 的 `SubprocessStreamProtocol.connection_made` 被吞 ⇒ Windows
+/// 子进程 `proc.stdout` 恒为 `None`）。
+fn decoded_inline_body(code: &CodeObject) -> Option<Vec<(u8, u32)>> {
+    let mut decoder = crate::decode::Decoder::new(code.code());
+    let mut steps = Vec::with_capacity(INLINE_BODY_MAX_STEPS);
+    loop {
+        // 解码失败（`DecodeError` 只带偏移、无引用载荷）等价于"不是极简体"，不是丢弃结果。
+        match decoder.next_instruction().ok()? {
+            Some(instruction) => {
+                if steps.len() == INLINE_BODY_MAX_STEPS {
+                    return None;
+                }
+                steps.push((instruction.opcode, instruction.oparg));
+            }
+            None => return Some(steps),
+        }
+    }
+}
+
+/// B：极简体识别口径（结果进 [`crate::code::InlineBody`]）：**整段**逐条一模一样才算。
+///
+/// 三条极简体的完整指令序列（实测 pyawa 编译产物）：
+/// - `return self.attr`：`RESUME LOAD_FAST_BORROW 0 LOAD_ATTR 0 RETURN_VALUE`
+/// - `self.attr = arg0`：`RESUME LOAD_FAST_BORROW_LOAD_FAST_BORROW 16 STORE_ATTR 0
+///   LOAD_CONST None RETURN_VALUE`（`16` ＝ 先压值槽 1、再压对象槽 0）
+/// - `g = g + 1; return g`：`RESUME LOAD_GLOBAL 0 LOAD_SMALL_INT 1 BINARY_OP 0
+///   STORE_GLOBAL 0 LOAD_GLOBAL 0 RETURN_VALUE`
+fn detect_inline_body(instance: &Instance, code: &CodeObject) -> crate::code::InlineBody {
+    use crate::code::InlineBody;
+    let Some(steps) = decoded_inline_body(code) else {
+        return InlineBody::None;
+    };
+    if code.argcount() == 1
+        && steps.as_slice()
+            == [
+                (RESUME, 0),
+                (LOAD_FAST_BORROW, 0),
+                (LOAD_ATTR, 0),
+                (RETURN_VALUE, 0),
+            ]
+    {
+        return InlineBody::AttrGet { name_index: 0 };
+    }
+    // `self.attr = arg0`：末条 `LOAD_CONST` 必须是 `None`，否则 `return 5` 之类会被
+    // 当成"设完属性返回 `None`"而丢掉返回值。
+    if code.argcount() == 2
+        && steps.len() == 5
+        && steps[0] == (RESUME, 0)
+        && steps[1] == (LOAD_FAST_BORROW_LOAD_FAST_BORROW, 16)
+        && steps[2] == (STORE_ATTR, 0)
+        && steps[3].0 == LOAD_CONST
+        && code.constant(steps[3].1 as usize) == Some(instance.singletons().none())
+        && steps[4] == (RETURN_VALUE, 0)
+    {
+        return InlineBody::AttrSet { name_index: 0 };
+    }
+    if code.argcount() == 0
+        && steps.as_slice()
+            == [
+                (RESUME, 0),
+                (LOAD_GLOBAL, 0),
+                (LOAD_SMALL_INT, 1),
+                (BINARY_OP, 0),
+                (STORE_GLOBAL, 0),
+                (LOAD_GLOBAL, 0),
+                (RETURN_VALUE, 0),
+            ]
+    {
+        return InlineBody::GlobalAdd1 { name_index: 0 };
+    }
+    InlineBody::None
+}
+
 /// B：对 code 做一次极简体分类并缓存；后续 CALL／融合路径 O(1) 读取。
-pub(crate) fn classify_inline_body(code: &CodeObject) -> crate::code::InlineBody {
+pub(crate) fn classify_inline_body(
+    instance: &Instance,
+    code: &CodeObject,
+) -> crate::code::InlineBody {
     use crate::code::InlineBody;
     match code.inline_body() {
         InlineBody::Unknown => {}
         cached => return cached,
     }
-    const RESUME: u8 = 128;
-    const LOAD_FAST_BORROW: u8 = 86;
-    const LOAD_FAST_BORROW_LOAD_FAST_BORROW: u8 = 87;
-    const LOAD_ATTR: u8 = 80;
-    const STORE_ATTR: u8 = 110;
-    const LOAD_CONST: u8 = 82;
-    const LOAD_GLOBAL: u8 = 92;
-    const LOAD_SMALL_INT: u8 = 94;
-    const BINARY_OP: u8 = 44;
-    const STORE_GLOBAL: u8 = 115;
-    const RETURN_VALUE: u8 = 35;
-    let bytes = code.code();
-    let classified = if code.argcount() == 1
-        && bytes.len() >= 8
-        && bytes[0] == RESUME
-        && bytes[2] == LOAD_FAST_BORROW
-        && bytes[3] == 0
-        && bytes[4] == LOAD_ATTR
-        && bytes[5] == 0
-        && bytes[bytes.len() - 2] == RETURN_VALUE
-        && bytes[6..bytes.len() - 2].iter().all(|b| *b == 0)
-    {
-        InlineBody::AttrGet { name_index: 0 }
-    } else if code.argcount() == 2
-        && bytes.len() >= 12
-        && bytes[0] == RESUME
-        && bytes[2] == LOAD_FAST_BORROW_LOAD_FAST_BORROW
-        && bytes[4] == STORE_ATTR
-        && bytes[5] == 0
-        && bytes[bytes.len() - 4] == LOAD_CONST
-        && bytes[bytes.len() - 2] == RETURN_VALUE
-    {
-        InlineBody::AttrSet { name_index: 0 }
-    } else if code.argcount() == 0
-        && bytes.len() >= 40
-        && bytes[0] == RESUME
-        && bytes[2] == LOAD_GLOBAL
-        && bytes[3] == 0
-        && bytes[12] == LOAD_SMALL_INT
-        && bytes[13] == 1
-        && bytes[14] == BINARY_OP
-        && bytes[15] == 0
-        && bytes[26] == STORE_GLOBAL
-        && bytes[27] == 0
-        && bytes[28] == LOAD_GLOBAL
-        && bytes[29] == 0
-        && bytes[38] == RETURN_VALUE
-    {
-        InlineBody::GlobalAdd1 { name_index: 0 }
-    } else {
-        InlineBody::None
-    };
+    let classified = detect_inline_body(instance, code);
     code.set_inline_body(classified);
     classified
 }
@@ -1735,7 +1780,7 @@ fn try_inline_attr_method(
     let Some(self_object) = bound_self else {
         return None;
     };
-    match classify_inline_body(code) {
+    match classify_inline_body(instance, code) {
         InlineBody::AttrGet { name_index } if args.is_empty() => {
             let attr_name = code.name_at(name_index as usize)?;
             if let Some(mapping) = crate::executor::protocol::instance_attributes(instance, self_object) {
@@ -1782,7 +1827,7 @@ fn try_inline_global_add1(
     if bound_self.is_some() || !args.is_empty() {
         return None;
     }
-    let InlineBody::GlobalAdd1 { name_index } = classify_inline_body(code) else {
+    let InlineBody::GlobalAdd1 { name_index } = classify_inline_body(instance, code) else {
         return None;
     };
     let globals = function_globals?;
@@ -1831,7 +1876,7 @@ pub(crate) fn try_simple_function_body(
     if code.flags() & 0x2a0 != 0 {
         return None;
     }
-    match classify_inline_body(code) {
+    match classify_inline_body(instance, code) {
         InlineBody::AttrGet { .. } => {
             let args: &[NonNull<Header>] = &[];
             try_inline_attr_method(instance, code, bound_self, args)
