@@ -489,6 +489,42 @@ pub(crate) fn key_hash_checked(
     key_hash_checked_at(instance, object, 0)
 }
 
+/// **精确 `int` 键的哈希快路**（round 343）。
+///
+/// 通用路把整数折成 `f64` 再判（`numeric_payload` → `BigInt::to_f64`），而 `BigInt` 的载荷是
+/// `Vec<u32>` ⇒ **每探一个整数键都分配一次**。这里直接给 [`hash_i64`]。
+///
+/// **范围卡在 `|v| ≤ 2^53`**：这是 `f64` 无损往返的边界 ⇒ 与通用路**逐位同值**（不能为了快
+/// 换一个哈希值 —— 用户的 `__hash__` 里写 `hash(5)` 时桶必须对得上）。超界一律回落通用路。
+pub(crate) fn exact_int_key_hash(instance: &Instance, object: NonNull<Header>) -> Option<u64> {
+    if instance.type_of(object) != instance.singletons().int_type() {
+        return None;
+    }
+    let value = instance.int_value(object)?;
+    if value.unsigned_abs() > (1u64 << 53) {
+        return None;
+    }
+    Some(hash_i64(value))
+}
+
+/// **两个精确 `int` 的相等**（round 343）：任一边不是精确 `int`、或超出 `i64` ⇒ `None`
+/// （交回 [`values_equal`] 那套通用口径，`bool`／int 子类／外部对象的 `__eq__` 一字不改）。
+pub(crate) fn exact_int_equal(
+    instance: &Instance,
+    left: NonNull<Header>,
+    right: NonNull<Header>,
+) -> Option<bool> {
+    if instance.type_of(left) != instance.singletons().int_type()
+        || instance.type_of(right) != instance.singletons().int_type()
+    {
+        return None;
+    }
+    match (instance.int_value(left), instance.int_value(right)) {
+        (Some(left), Some(right)) => Some(left == right),
+        _ => None,
+    }
+}
+
 /// 带**原生递归深度**的 `key_hash_checked`（`tuple`／`weakref` 目标链；A-0）。
 fn key_hash_checked_at(
     instance: &Instance,

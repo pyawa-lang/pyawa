@@ -419,6 +419,7 @@ loop_native_checks.py	python	x,y,z,v,w	-	-
 attr_ic_reuse.py	python	x,y	-	-
 subscript_ic_reuse.py	python	x,y,before,after,lst[1],d["k"],sink.last[0],sink.last[1]	-	-
 int_bitwise_fast.py	python	a,b,c,d,e,f,f_type,g,x	-	-
+dict_int_key_fast.py	python	a,b,c,e,f,g,h,i,j,k,m,n	-	-
 attr_refcount.py	python	x,y	-	-
 list_loop_block.py	python	a,b,c,d	-	-
 method_call_checks.py	python	a,b,c,d,e,f,g,h	-	-

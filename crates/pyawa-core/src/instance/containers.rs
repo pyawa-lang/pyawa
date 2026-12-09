@@ -471,12 +471,24 @@ impl Instance {
         mapping: NonNull<Header>,
         key: NonNull<Header>,
     ) -> Result<Option<usize>, crate::ExecError> {
-        match crate::executor::values::key_hash_checked(self, key)? {
+        // **round 343 快路**：精确 `int` 键的哈希直接算（见 `exact_int_key_hash`）。通用路要经过
+        // `IntValue → BigInt → f64`，而 `BigInt` 的载荷是 `Vec<u32>` ⇒ **每探一个整数键分配一次**。
+        let hash = match crate::executor::values::exact_int_key_hash(self, key) {
+            Some(hash) => Some(hash),
+            None => crate::executor::values::key_hash_checked(self, key)?,
+        };
+        match hash {
             Some(hash) => {
                 // 闭包是 `Fn`（不是 `FnMut`）⇒ 用 `RefCell` 记异常 ✓。
                 let error: core::cell::RefCell<Option<crate::ExecError>> =
                     core::cell::RefCell::new(None);
                 let found = self.dict_lookup_hashed(mapping, hash, |existing| {
+                    // **round 343 快路**：同一哈希的候选若两边都是精确 `int`，比值就够了 ——
+                    // 不必再走 `equality_public` 的类型判定（`bool`／int 子类／外部对象
+                    // 仍然交回通用路，`True == 1` 一类语义一字不改）。
+                    if let Some(same) = crate::executor::values::exact_int_equal(self, existing, key) {
+                        return same;
+                    }
                     match crate::executor::protocol::equality_public(self, existing, key) {
                         Ok(same) => same,
                         Err(raised) => {
