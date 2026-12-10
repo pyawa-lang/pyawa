@@ -43,7 +43,7 @@ const PROGRAMS = [
   },
   {
     name: 'countdown_if',
-    // 单分支 `if`（无 `else`）：整帧只含条件前跳，落在 v1 白名单里。
+    // `else` 会发 `JUMP_FORWARD`；两条分支都要算到。
     expect: 'run',
     source: [
       'def countdown(n):',
@@ -52,6 +52,8 @@ const PROGRAMS = [
       '    while i > 0:',
       '        if i < 10:',
       '            acc = acc + 2',
+      '        else:',
+      '            acc = acc + 1',
       '        i = i - 1',
       '    return acc',
       'print(countdown(20))',
@@ -101,6 +103,37 @@ const PROGRAMS = [
       '        i = i + 1',
       '    return 0',
       'broken(3)',
+    ].join('\n'),
+  },
+  {
+    name: 'bitwise_divmod',
+    expect: 'run',
+    source: [
+      'def mix(n):',
+      '    i = 0',
+      '    acc = 0',
+      '    while i < n:',
+      '        acc = acc + (i & 1) + (i | 2) + (i ^ 3)',
+      '        acc = acc + ((-7) // 3) + ((-7) % 3)',
+      '        acc = (acc << 1) >> 1',
+      '        i = i + 1',
+      '    return acc',
+      'print(mix(6))',
+    ].join('\n'),
+  },
+  {
+    name: 'int32_mask',
+    // `<<` 在 JS 里按 int32 截断。移到 2^31 之外必须回落，结果仍是 2^40 & 255。
+    expect: 'fallback',
+    source: [
+      'def mask(n):',
+      '    x = 1',
+      '    i = 0',
+      '    while i < n:',
+      '        x = x << 1',
+      '        i = i + 1',
+      '    return x & 255',
+      'print(mask(40))',
     ].join('\n'),
   },
   {

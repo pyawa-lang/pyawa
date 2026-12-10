@@ -92,6 +92,8 @@ enum Item {
     Back(&'static str),
     /// `POP_JUMP_IF_FALSE`（前向）。
     IfFalse(&'static str),
+    /// `JUMP_FORWARD`（前向，无条件）。
+    Forward(&'static str),
 }
 
 /// `BC-38`：名字 → 编号（表由生成器导出，不在测试里写死数字）。
@@ -118,6 +120,7 @@ fn opcode_name(item: &Item) -> Option<&'static str> {
         Item::Op(name, _) => Some(name),
         Item::Back(_) => Some("JUMP_BACKWARD"),
         Item::IfFalse(_) => Some("POP_JUMP_IF_FALSE"),
+        Item::Forward(_) => Some("JUMP_FORWARD"),
         Item::Label(_) => None,
     }
 }
@@ -151,9 +154,9 @@ fn assemble(items: &[Item]) -> Vec<u8> {
                 assert!(target < *start, "后向跳转的目标必须在自身之前");
                 (*start + width - target) as u32
             }
-            Item::IfFalse(label) => {
+            Item::IfFalse(label) | Item::Forward(label) => {
                 let target = labels[label];
-                assert!(target > *start, "条件跳转的目标必须在自身之后");
+                assert!(target > *start, "前向跳转的目标必须在自身之后");
                 (target - (*start + width)) as u32
             }
         };
@@ -558,4 +561,170 @@ fn fallback_leaves_frame_untouched() {
         .map(|slot| frame.get().local(slot).expect("可读").map(|raw| raw.as_ptr()))
         .collect();
     assert_eq!(after, before, "locals 的指针必须原样");
+}
+
+/// `if/else` 走 `JUMP_FORWARD`：两条分支都要算到，不能落穿进 `else`。
+#[test]
+fn if_else_does_not_fall_through() {
+    pyawa_jit::clear();
+    let vm = Vm::new();
+    let items = vec![
+        Item::Op("RESUME", 0),
+        Item::Op("LOAD_SMALL_INT", 0),
+        Item::Op("STORE_FAST", 0),
+        Item::Op("LOAD_SMALL_INT", 0),
+        Item::Op("STORE_FAST", 1),
+        Item::Label("head"),
+        Item::Op("LOAD_FAST", 0),
+        Item::Op("LOAD_SMALL_INT", 4),
+        Item::Op("COMPARE_OP", cmp("<")),
+        Item::IfFalse("end"),
+        Item::Op("LOAD_FAST", 0),
+        Item::Op("LOAD_SMALL_INT", 2),
+        Item::Op("COMPARE_OP", cmp("<")),
+        Item::IfFalse("else_arm"),
+        Item::Op("LOAD_FAST", 1),
+        Item::Op("LOAD_SMALL_INT", 1),
+        Item::Op("BINARY_OP", nb("NB_INPLACE_ADD")),
+        Item::Op("STORE_FAST", 1),
+        Item::Forward("join"),
+        Item::Label("else_arm"),
+        Item::Op("LOAD_FAST", 1),
+        Item::Op("LOAD_SMALL_INT", 10),
+        Item::Op("BINARY_OP", nb("NB_INPLACE_ADD")),
+        Item::Op("STORE_FAST", 1),
+        Item::Label("join"),
+        Item::Op("LOAD_FAST", 0),
+        Item::Op("LOAD_SMALL_INT", 1),
+        Item::Op("BINARY_OP", nb("NB_INPLACE_ADD")),
+        Item::Op("STORE_FAST", 0),
+        Item::Back("head"),
+        Item::Label("end"),
+        Item::Op("LOAD_FAST", 1),
+        Item::Op("RETURN_VALUE", 0),
+    ];
+    let code = vm.code("stage3_if_else", 2, 2, &items, Vec::new());
+    let (off, on) = run_both(&vm, &code);
+    assert_eq!(decimal(&vm.instance, &off), "22");
+    assert_eq!(decimal(&vm.instance, &on), "22");
+    let row = entry("stage3_if_else");
+    assert_eq!(row.compile, pyawa_jit::CompileState::Compiled);
+    assert!(row.compiled_runs >= 1);
+    assert_eq!(row.fallbacks, 0);
+}
+
+/// 负整除与负取余走 Python 的向负无穷取整（不是机器的向零截断）。
+#[test]
+fn negative_divmod_matches_python() {
+    pyawa_jit::clear();
+    let vm = Vm::new();
+    let items = vec![
+        Item::Op("RESUME", 0),
+        Item::Op("LOAD_SMALL_INT", 0),
+        Item::Op("STORE_FAST", 0),
+        Item::Op("LOAD_CONST", 0),
+        Item::Op("STORE_FAST", 1),
+        Item::Op("LOAD_CONST", 1),
+        Item::Op("STORE_FAST", 2),
+        Item::Label("head"),
+        Item::Op("LOAD_FAST", 0),
+        Item::Op("LOAD_SMALL_INT", 1),
+        Item::Op("COMPARE_OP", cmp("<")),
+        Item::IfFalse("end"),
+        Item::Op("LOAD_FAST", 1),
+        Item::Op("LOAD_CONST", 2),
+        Item::Op("BINARY_OP", nb("NB_FLOOR_DIVIDE")),
+        Item::Op("STORE_FAST", 1),
+        Item::Op("LOAD_FAST", 2),
+        Item::Op("LOAD_CONST", 2),
+        Item::Op("BINARY_OP", nb("NB_REMAINDER")),
+        Item::Op("STORE_FAST", 2),
+        Item::Op("LOAD_FAST", 0),
+        Item::Op("LOAD_SMALL_INT", 1),
+        Item::Op("BINARY_OP", nb("NB_INPLACE_ADD")),
+        Item::Op("STORE_FAST", 0),
+        Item::Back("head"),
+        Item::Label("end"),
+        Item::Op("LOAD_FAST", 1),
+        Item::Op("LOAD_FAST", 2),
+        Item::Op("BINARY_OP", nb("NB_ADD")),
+        Item::Op("RETURN_VALUE", 0),
+    ];
+    // -7 // 3 = -3，-7 % 3 = 2，和是 -1。
+    let code = vm.code(
+        "stage3_neg_divmod",
+        3,
+        3,
+        &items,
+        vec![Some(vm.instance.new_int(-7)), Some(vm.instance.new_int(-7)), Some(vm.instance.new_int(3))],
+    );
+    let (off, on) = run_both(&vm, &code);
+    assert_eq!(decimal(&vm.instance, &off), "-1");
+    assert_eq!(decimal(&vm.instance, &on), "-1");
+    let row = entry("stage3_neg_divmod");
+    assert!(row.compiled_runs >= 1);
+    assert_eq!(row.fallbacks, 0);
+}
+
+/// 除零、`i64::MIN // -1`、`1 << 63` 都回落，结果与解释器相同。
+#[test]
+fn overflow_and_div_zero_fall_back() {
+    pyawa_jit::clear();
+    let vm = Vm::new();
+    let once = |name: &str, op: &str, consts: Vec<i64>| {
+        let items = vec![
+            Item::Op("RESUME", 0),
+            Item::Op("LOAD_SMALL_INT", 0),
+            Item::Op("STORE_FAST", 0),
+            Item::Label("head"),
+            Item::Op("LOAD_FAST", 0),
+            Item::Op("LOAD_SMALL_INT", 1),
+            Item::Op("COMPARE_OP", cmp("<")),
+            Item::IfFalse("end"),
+            Item::Op("LOAD_CONST", 0),
+            Item::Op("LOAD_CONST", 1),
+            Item::Op("BINARY_OP", nb(op)),
+            Item::Op("STORE_FAST", 1),
+            Item::Op("LOAD_FAST", 0),
+            Item::Op("LOAD_SMALL_INT", 1),
+            Item::Op("BINARY_OP", nb("NB_INPLACE_ADD")),
+            Item::Op("STORE_FAST", 0),
+            Item::Back("head"),
+            Item::Label("end"),
+            Item::Op("LOAD_FAST", 1),
+            Item::Op("RETURN_VALUE", 0),
+        ];
+        let constants = consts.iter().map(|value| Some(vm.instance.new_int(*value))).collect();
+        vm.code(name, 2, 2, &items, constants)
+    };
+
+    let div_zero = once("stage3_div_zero", "NB_FLOOR_DIVIDE", vec![1, 0]);
+    let off = vm.run(&div_zero).expect_err("关态除零");
+    vm.instance.set_jit_entry(Some(pyawa_jit::jit_entry()));
+    let on = vm.run(&div_zero).expect_err("开态除零");
+    assert_eq!(raised_type(&vm.instance, &off), "ZeroDivisionError");
+    assert_eq!(raised_type(&vm.instance, &on), "ZeroDivisionError");
+    let row = entry("stage3_div_zero");
+    assert_eq!(row.compile, pyawa_jit::CompileState::Compiled);
+    assert!(row.fallbacks >= 1);
+
+    pyawa_jit::clear();
+    vm.instance.set_jit_entry(None);
+    let overflow = once("stage3_min_div", "NB_FLOOR_DIVIDE", vec![i64::MIN, -1]);
+    let (off, on) = run_both(&vm, &overflow);
+    assert_eq!(decimal(&vm.instance, &off), decimal(&vm.instance, &on));
+    assert_eq!(decimal(&vm.instance, &off), "9223372036854775808");
+    let row = entry("stage3_min_div");
+    assert!(row.fallbacks >= 1, "i64::MIN // -1 必须回落");
+    assert_eq!(row.compiled_runs, 0);
+
+    pyawa_jit::clear();
+    vm.instance.set_jit_entry(None);
+    let shift = once("stage3_shift63", "NB_LSHIFT", vec![1, 63]);
+    let (off, on) = run_both(&vm, &shift);
+    assert_eq!(decimal(&vm.instance, &off), "9223372036854775808");
+    assert_eq!(decimal(&vm.instance, &on), decimal(&vm.instance, &off));
+    let row = entry("stage3_shift63");
+    assert!(row.fallbacks >= 1, "1 << 63 装不进 i64，必须回落");
+    assert_eq!(row.compiled_runs, 0);
 }

@@ -209,6 +209,13 @@ fn build_function(
                     emitter.emit_conditional(name, sp, target, next.offset)?;
                     break;
                 }
+                "JUMP_FORWARD" => {
+                    // 无条件前跳（`if` 体结束、`break`、`continue` 跳出口）。不落穿、不轮询中断。
+                    let target = instruction.jump_target().ok_or(BlockReason::Malformed)?;
+                    let block = *emitter.blocks.get(&target).ok_or(BlockReason::Malformed)?;
+                    emitter.builder.ins().jump(block, &[]);
+                    break;
+                }
                 "JUMP_BACKWARD" | "JUMP_BACKWARD_NO_INTERRUPT" => {
                     let target = instruction.jump_target().ok_or(BlockReason::Malformed)?;
                     emitter.emit_back_edge(target);
@@ -290,6 +297,62 @@ impl Emitter<'_, '_> {
         let (payload, kind) = self.pop(sp);
         self.builder.def_var(self.vars.local_payload[slot], payload);
         self.builder.def_var(self.vars.local_kind[slot], kind);
+    }
+
+    /// 条件为真 ⇒ 跳到 bail（守卫失败，整帧交回解释器）。
+    fn bail_if(&mut self, condition: Value) {
+        let ok = self.builder.create_block();
+        self.builder.ins().brif(condition, self.bail, &[], ok, &[]);
+        self.builder.switch_to_block(ok);
+    }
+
+    /// Python `//` 与 `%`：向负无穷取整，余数符号跟除数。
+    ///
+    /// `i64::MIN / -1` 会让 `sdiv` 硬件 trap，除零要抛 `ZeroDivisionError` ⇒ 这两种都回落。
+    fn emit_divmod(&mut self, left: Value, right: Value, want_quotient: bool) -> Value {
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let div_zero = self.builder.ins().icmp(IntCC::Equal, right, zero);
+        self.bail_if(div_zero);
+        let min = self.builder.ins().iconst(types::I64, i64::MIN);
+        let neg_one = self.builder.ins().iconst(types::I64, -1);
+        let is_min = self.builder.ins().icmp(IntCC::Equal, left, min);
+        let is_neg_one = self.builder.ins().icmp(IntCC::Equal, right, neg_one);
+        let traps = self.builder.ins().band(is_min, is_neg_one);
+        self.bail_if(traps);
+        let quotient_trunc = self.builder.ins().sdiv(left, right);
+        let remainder_trunc = self.builder.ins().srem(left, right);
+        let remainder_nonzero =
+            self.builder.ins().icmp(IntCC::NotEqual, remainder_trunc, zero);
+        let remainder_negative =
+            self.builder.ins().icmp(IntCC::SignedLessThan, remainder_trunc, zero);
+        let divisor_negative = self.builder.ins().icmp(IntCC::SignedLessThan, right, zero);
+        let sign_differs = self.builder.ins().bxor(remainder_negative, divisor_negative);
+        let adjust = self.builder.ins().band(remainder_nonzero, sign_differs);
+        let one = self.builder.ins().iconst(types::I64, 1);
+        let quotient_floor = self.builder.ins().isub(quotient_trunc, one);
+        let remainder_floor = self.builder.ins().iadd(remainder_trunc, right);
+        let quotient = self.builder.ins().select(adjust, quotient_floor, quotient_trunc);
+        let remainder = self.builder.ins().select(adjust, remainder_floor, remainder_trunc);
+        if want_quotient { quotient } else { remainder }
+    }
+
+    /// Python 移位。移位量不在 `0..63`，或左移结果装不进 `i64` ⇒ 回落（大整数）。
+    fn emit_shift(&mut self, left: Value, right: Value, leftward: bool) -> Value {
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let limit = self.builder.ins().iconst(types::I64, 63);
+        let negative = self.builder.ins().icmp(IntCC::SignedLessThan, right, zero);
+        let too_wide = self.builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, right, limit);
+        let illegal = self.builder.ins().bor(negative, too_wide);
+        self.bail_if(illegal);
+        if leftward {
+            let shifted = self.builder.ins().ishl(left, right);
+            let back = self.builder.ins().sshr(shifted, right);
+            let overflowed = self.builder.ins().icmp(IntCC::NotEqual, back, left);
+            self.bail_if(overflowed);
+            shifted
+        } else {
+            self.builder.ins().sshr(left, right)
+        }
     }
 
     /// 溢出（`s*_overflow` 的第二返回值非 0）⇒ 跳到 bail。
@@ -379,6 +442,13 @@ impl Emitter<'_, '_> {
                         self.guard_overflow(overflow);
                         result
                     }
+                    "NB_FLOOR_DIVIDE" | "NB_INPLACE_FLOOR_DIVIDE" => self.emit_divmod(left, right, true),
+                    "NB_REMAINDER" | "NB_INPLACE_REMAINDER" => self.emit_divmod(left, right, false),
+                    "NB_AND" | "NB_INPLACE_AND" => self.builder.ins().band(left, right),
+                    "NB_OR" | "NB_INPLACE_OR" => self.builder.ins().bor(left, right),
+                    "NB_XOR" | "NB_INPLACE_XOR" => self.builder.ins().bxor(left, right),
+                    "NB_LSHIFT" | "NB_INPLACE_LSHIFT" => self.emit_shift(left, right, true),
+                    "NB_RSHIFT" | "NB_INPLACE_RSHIFT" => self.emit_shift(left, right, false),
                     _ => return Err(BlockReason::UnsupportedInstruction),
                 };
                 let kind = self.kind(KIND_INT);
@@ -401,6 +471,20 @@ impl Emitter<'_, '_> {
                 let payload = self.builder.ins().uextend(types::I64, truth);
                 let kind = self.kind(KIND_BOOL);
                 self.push(sp - 2, payload, kind);
+            }
+            "UNARY_NEGATIVE" => {
+                let (payload, _) = self.pop(sp);
+                let zero = self.builder.ins().iconst(types::I64, 0);
+                let (result, overflow) = self.builder.ins().ssub_overflow(zero, payload);
+                self.guard_overflow(overflow);
+                let kind = self.kind(KIND_INT);
+                self.push(sp - 1, result, kind);
+            }
+            "UNARY_INVERT" => {
+                let (payload, _) = self.pop(sp);
+                let result = self.builder.ins().bnot(payload);
+                let kind = self.kind(KIND_INT);
+                self.push(sp - 1, result, kind);
             }
             "TO_BOOL" | "UNARY_NOT" => {
                 let (payload, _) = self.pop(sp);

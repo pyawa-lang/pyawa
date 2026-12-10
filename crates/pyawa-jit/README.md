@@ -31,8 +31,9 @@ wasm32 读不到环境变量 ⇒ 默认**不装**；JS 宿主显式调 `pyawa_wa
 | wasm32 | **纯 ASCII 的 JS 源码** | 宿主 `new Function`（`pa_host_jit_compile`） | 宿主派发（`pa_host_jit_run`） |
 
 两条后端共用同一份谓词（`predicate.rs`）、同一份控制流分析（`analysis.rs`）与同一套影子数组
-约定（载荷 ＋ 种类字 `0=int／1=bool／2=未绑定`）。wasm 的现成 JS 宿主实现在
-`js/pyawa-jit.js`（`createJit(wasm).imports`）。
+约定（载荷 ＋ 种类字 `0=int／1=bool／2=未绑定`）。整数面：加减乘、`//`、`%`、位运算、移位、
+一元 `-`／`~`、`JUMP_FORWARD`。wasm 的位运算与移位只覆盖 **int32**（超出回落）；native 是
+完整 `i64`。wasm 的现成 JS 宿主实现在 `js/pyawa-jit.js`（`createJit(wasm).imports`）。
 
 ## 第三方依赖与许可
 

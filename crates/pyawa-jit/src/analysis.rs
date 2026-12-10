@@ -53,8 +53,14 @@ pub(crate) fn analyze(plan: &Plan) -> Result<Analysis, BlockReason> {
             record(&mut sp_before, &mut pending, plan, target, sp, taken)?;
         }
         if let Some(fall) = fall {
-            let continues =
-                !matches!(name, "JUMP_BACKWARD" | "JUMP_BACKWARD_NO_INTERRUPT" | "RETURN_VALUE");
+            // 无条件跳转与返回没有落穿边。漏掉 `JUMP_FORWARD` 会把 `else` 体算进 `if` 体。
+            let continues = !matches!(
+                name,
+                "JUMP_BACKWARD"
+                    | "JUMP_BACKWARD_NO_INTERRUPT"
+                    | "JUMP_FORWARD"
+                    | "RETURN_VALUE"
+            );
             if continues {
                 if let Some(next) = instructions.get(index + 1) {
                     record(&mut sp_before, &mut pending, plan, next.offset, sp, fall)?;
@@ -126,6 +132,7 @@ fn is_terminator(name: &str) -> bool {
         name,
         "POP_JUMP_IF_TRUE"
             | "POP_JUMP_IF_FALSE"
+            | "JUMP_FORWARD"
             | "JUMP_BACKWARD"
             | "JUMP_BACKWARD_NO_INTERRUPT"
             | "RETURN_VALUE"

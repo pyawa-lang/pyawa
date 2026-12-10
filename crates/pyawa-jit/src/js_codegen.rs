@@ -22,7 +22,7 @@
 //! ## 输出形状
 //!
 //! ```text
-//! function(S,L,K,out){var pc=0,r=0;
+//! function(S,L,K,out){var pc=0,r=0,q=0,u=0;
 //! var i0=L[0],k0=K[0];var s0=0,t0=0;
 //! for(;;){switch(pc){
 //! case 0:
@@ -46,6 +46,9 @@ use crate::predicate::{BlockReason, Plan};
 /// JS 侧「安全整数」的上界（`2^53 - 1`）。超出它就必须回落解释器（f64 已无法精确表示）。
 pub const SAFE_MAX: i64 = 9_007_199_254_740_991;
 
+/// JS 位运算按 **int32** 截断的上界（`2^31 - 1`）。超出即回落，native 仍用完整 `i64`。
+const JS_INT32_MAX: i64 = 2_147_483_647;
+
 /// 种类字：精确 `int`（与 `codegen.rs` 同口径）。
 const KIND_INT: u8 = 0;
 /// 种类字：`bool`。
@@ -66,7 +69,7 @@ pub fn emit(plan: &Plan, token: u32) -> Result<String, BlockReason> {
         plan.nlocals,
         plan.stacksize
     );
-    out.push_str("function(S,L,K,out){var pc=0,r=0;");
+    out.push_str("function(S,L,K,out){var pc=0,r=0,q=0,u=0;");
     for slot in 0..plan.nlocals {
         let _ = write!(out, "var i{slot}=L[{slot}],k{slot}=K[{slot}];");
     }
@@ -114,6 +117,11 @@ fn emit_block(
                     (fall, target)
                 };
                 let _ = writeln!(out, "pc=(s{}!==0)?{taken}:{not_taken};continue;", sp - 1);
+                return Ok(());
+            }
+            "JUMP_FORWARD" => {
+                let target = instruction.jump_target().ok_or(BlockReason::Malformed)?;
+                let _ = writeln!(out, "pc={target};continue;");
                 return Ok(());
             }
             "JUMP_BACKWARD" | "JUMP_BACKWARD_NO_INTERRUPT" => {
@@ -200,17 +208,25 @@ fn emit_simple(
         "BINARY_OP" => {
             let index = instruction.oparg as usize;
             let (binary, _) = get_nb_ops().get(index).ok_or(BlockReason::Malformed)?;
-            let operator = match *binary {
-                "NB_ADD" | "NB_INPLACE_ADD" => "+",
-                "NB_SUBTRACT" | "NB_INPLACE_SUBTRACT" => "-",
-                "NB_MULTIPLY" | "NB_INPLACE_MULTIPLY" => "*",
-                _ => return Err(BlockReason::UnsupportedInstruction),
-            };
             let left = sp - 2;
             let right = sp - 1;
-            // 先算到 `r`，再用安全整数守卫拦下越界（`2^53` 之外 f64 不精确 ⇒ 回落）。
-            let _ = writeln!(out, "r=s{left}{operator}s{right};if(!S(r))return 0;");
-            let _ = writeln!(out, "s{left}=r;t{left}={KIND_INT};");
+            match *binary {
+                "NB_ADD" | "NB_INPLACE_ADD" => emit_arith(out, left, right, "+"),
+                "NB_SUBTRACT" | "NB_INPLACE_SUBTRACT" => emit_arith(out, left, right, "-"),
+                "NB_MULTIPLY" | "NB_INPLACE_MULTIPLY" => emit_arith(out, left, right, "*"),
+                "NB_FLOOR_DIVIDE" | "NB_INPLACE_FLOOR_DIVIDE" => {
+                    emit_divmod(out, left, right, true);
+                }
+                "NB_REMAINDER" | "NB_INPLACE_REMAINDER" => {
+                    emit_divmod(out, left, right, false);
+                }
+                "NB_AND" | "NB_INPLACE_AND" => emit_bitwise(out, left, right, "&"),
+                "NB_OR" | "NB_INPLACE_OR" => emit_bitwise(out, left, right, "|"),
+                "NB_XOR" | "NB_INPLACE_XOR" => emit_bitwise(out, left, right, "^"),
+                "NB_LSHIFT" | "NB_INPLACE_LSHIFT" => emit_shift(out, left, right, "<<"),
+                "NB_RSHIFT" | "NB_INPLACE_RSHIFT" => emit_shift(out, left, right, ">>"),
+                _ => return Err(BlockReason::UnsupportedInstruction),
+            }
         }
         "COMPARE_OP" => {
             let index = (instruction.oparg >> 5) as usize;
@@ -228,6 +244,18 @@ fn emit_simple(
             // 比较结果在参照里是**独立对象**的 `bool` ⇒ 种类字必须记 `1`。
             let _ = writeln!(out, "r=(s{left}{operator}s{right})?1:0;");
             let _ = writeln!(out, "s{left}=r;t{left}={KIND_BOOL};");
+        }
+        "UNARY_NEGATIVE" => {
+            let slot = sp - 1;
+            let _ = writeln!(out, "r=-s{slot};if(!S(r))return 0;s{slot}=r;t{slot}={KIND_INT};");
+        }
+        "UNARY_INVERT" => {
+            let slot = sp - 1;
+            // `~` 按 int32 截断；超出就回落，避免静默失真。
+            let _ = writeln!(
+                out,
+                "if(s{slot}>{JS_INT32_MAX}||s{slot}<-{JS_INT32_MAX})return 0;r=~s{slot};s{slot}=r;t{slot}={KIND_INT};"
+            );
         }
         "TO_BOOL" | "UNARY_NOT" => {
             let condition = if name == "UNARY_NOT" { "===" } else { "!==" };
@@ -254,6 +282,46 @@ fn emit_store_local(out: &mut String, slot: usize, from: usize) {
     let _ = writeln!(out, "i{slot}=s{from};k{slot}=t{from};");
 }
 
+/// 加减乘：结果必须仍是安全整数，否则回落。
+fn emit_arith(out: &mut String, left: usize, right: usize, operator: &str) {
+    let _ = writeln!(out, "r=s{left}{operator}s{right};if(!S(r))return 0;");
+    let _ = writeln!(out, "s{left}=r;t{left}={KIND_INT};");
+}
+
+/// Python `//`／`%`：用精确的 `%` 取截断余数，再按符号修正成向负无穷取整。
+///
+/// 不用 `a/b` 直接取 floor——f64 除法在大数上可能舍到整数边界的另一侧。
+fn emit_divmod(out: &mut String, left: usize, right: usize, want_quotient: bool) {
+    let _ = writeln!(out, "if(s{right}===0)return 0;");
+    let _ = writeln!(out, "u=s{left}%s{right};q=(s{left}-u)/s{right};");
+    let _ = writeln!(out, "if(u!==0&&(u<0)!==(s{right}<0)){{q=q-1;u=u+s{right};}}");
+    let _ = writeln!(out, "if(!S(q)||!S(u))return 0;");
+    let chosen = if want_quotient { "q" } else { "u" };
+    let _ = writeln!(out, "s{left}={chosen};t{left}={KIND_INT};");
+}
+
+/// JS 的 `&`／`|`／`^` 按 int32 截断；任一操作数超出就回落（native 没有这条限制）。
+fn emit_bitwise(out: &mut String, left: usize, right: usize, operator: &str) {
+    let _ = writeln!(
+        out,
+        "if(s{left}>{JS_INT32_MAX}||s{left}<-{JS_INT32_MAX}||s{right}>{JS_INT32_MAX}||s{right}<-{JS_INT32_MAX})return 0;"
+    );
+    let _ = writeln!(out, "r=s{left}{operator}s{right};s{left}=r;t{left}={KIND_INT};");
+}
+
+/// JS 移位同样按 int32，且移位量只用低 5 位 ⇒ 移位量必须在 `0..31`，左移还要能移回去。
+fn emit_shift(out: &mut String, left: usize, right: usize, operator: &str) {
+    let _ = writeln!(
+        out,
+        "if(s{right}<0||s{right}>30||s{left}>{JS_INT32_MAX}||s{left}<-{JS_INT32_MAX})return 0;"
+    );
+    let _ = writeln!(out, "r=s{left}{operator}s{right};");
+    if operator == "<<" {
+        let _ = writeln!(out, "if((r>>s{right})!==s{left})return 0;");
+    }
+    let _ = writeln!(out, "s{left}=r;t{left}={KIND_INT};");
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -271,6 +339,7 @@ mod tests {
         Label(&'static str),
         Back(&'static str),
         IfFalse(&'static str),
+        Forward(&'static str),
     }
 
     /// 名字 → 指令号（`BC-38`：表由生成器导出，测试不写死数字）。
@@ -296,6 +365,7 @@ mod tests {
             Item::Op(name, _) => Some(name),
             Item::Back(_) => Some("JUMP_BACKWARD"),
             Item::IfFalse(_) => Some("POP_JUMP_IF_FALSE"),
+            Item::Forward(_) => Some("JUMP_FORWARD"),
             Item::Label(_) => None,
         }
     }
@@ -327,9 +397,9 @@ mod tests {
                     assert!(target < *start, "后向跳转的目标必须在自身之前");
                     (*start + size - target) as u32
                 }
-                Item::IfFalse(label) => {
+                Item::IfFalse(label) | Item::Forward(label) => {
                     let target = labels[label];
-                    assert!(target > *start, "条件跳转的目标必须在自身之后");
+                    assert!(target > *start, "前向跳转的目标必须在自身之后");
                     (target - (*start + size)) as u32
                 }
             };
@@ -411,5 +481,36 @@ mod tests {
         let plan = Plan { instructions: assemble(&items), constants, nlocals: 0, stacksize: 1 };
         let source = emit(&plan, 1).expect("边界内的常量可编译");
         assert!(source.contains(&format!("s0={SAFE_MAX};")));
+    }
+
+    /// `JUMP_FORWARD` 必须是 `pc=…;continue;`，位运算带 int32 守卫，整除走 `%` 修正。
+    #[test]
+    fn forward_bitwise_and_divmod_shape() {
+        let items = [
+            Item::Op("LOAD_FAST", 0),
+            Item::Op("LOAD_SMALL_INT", 1),
+            Item::Op("BINARY_OP", nb("NB_AND")),
+            Item::Op("POP_TOP", 0),
+            Item::Forward("skip"),
+            Item::Op("LOAD_SMALL_INT", 0),
+            Item::Op("POP_TOP", 0),
+            Item::Label("skip"),
+            Item::Op("LOAD_FAST", 0),
+            Item::Op("LOAD_SMALL_INT", 2),
+            Item::Op("BINARY_OP", nb("NB_FLOOR_DIVIDE")),
+            Item::Op("RETURN_VALUE", 0),
+        ];
+        let plan = Plan {
+            instructions: assemble(&items),
+            constants: HashMap::new(),
+            nlocals: 1,
+            stacksize: 2,
+        };
+        let source = emit(&plan, 3).expect("计划合法");
+        assert!(source.contains("pc="), "{source}");
+        assert!(source.contains("continue;"), "{source}");
+        assert!(source.contains("2147483647"), "位运算必须有 int32 守卫：{source}");
+        assert!(source.contains("%"), "整除必须走余数修正：{source}");
+        assert!(source.is_ascii());
     }
 }

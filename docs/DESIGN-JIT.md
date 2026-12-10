@@ -425,15 +425,22 @@ type CompiledFn =
 - 结果是 `Int` 时：单例区间内用 `Value::small_int`，区间外 `new_int` ＋ `PyRef::from_raw`
   （`OM-39`）；`Bool` 用现有单例。
 
+**白名单**（round 348 起，仍是整帧一票否决）：控制流加 `JUMP_FORWARD`（`if/else`、
+`break`、`continue`）；算术加 `//`、`%`、`&`、`|`、`^`、`<<`、`>>` 及对应增强赋值；一元加
+`-` 与 `~`。明确不收：`NB_TRUE_DIVIDE`（可能是 float）、`NB_POWER`、`NB_SUBSCR`、
+`JUMP_IF_*_OR_POP`（`and`／`or` 两条出口栈深不同）。
+
 **编译期拒绝**（`predicate.rs`）：异常表非空、含 `CALL*/SEND/YIELD_VALUE/RETURN_GENERATOR`、
 含 `RAISE_VARARGS`、`CO_GENERATOR` 位、`cellvars()`／`freevars()` 非空、无回边、码元
 `> 512`、白名单外指令、`LOAD_CONST` 非精确 int、字节码形状不合法（解码失败／跳转目标不是
 指令边界／槽号越界／栈深自相矛盾）。栈深数据流与跳转目标一律取 `pyawa_core::opcode::
 stack_effect` 与 `Instruction::jump_target()`（`BC-55` 唯一口径），不自己算。
+`JUMP_FORWARD` 是终结指令且**没有落穿边**（漏记会把 `else` 体算进 `if` 体）。
 
-**循环期守卫**（都跳到共享 `bail` 块）：未绑定局部读取、`sadd_overflow`／`ssub_overflow`／
-`smul_overflow` 溢出、真值操作数非 int／bool、**每条回边轮询一次中断**（对齐解释器的
-「每条指令查一次」：中断 ⇒ 回落 ⇒ 解释器立刻抛 `Interrupted`）。
+**循环期守卫**（都跳到共享 `bail` 块）：未绑定局部读取、加减乘溢出、整除／取余的除零与
+`i64::MIN // -1`（`sdiv` 会硬件 trap）、移位量不在 `0..63` 或左移结果装不进 `i64`、
+`-i64::MIN`、**每条回边轮询一次中断**。`//` 与 `%` 按 Python 向负无穷取整（余数符号跟除数），
+不是机器的向零截断。
 
 **预算**（`cache.rs`）：每线程一个惰性 `JITModule`，`jit_token → FuncId`；累加
 `compiled_code().code_buffer().len()`，上限 **8 MB**，超限**停止编译**（已编译的照用；
@@ -554,15 +561,19 @@ wasm 读不到环境变量 ⇒ 默认**不装**入口；JS 显式调 `pyawa_wasm
   该 token 固定拒绝（台账记「本目标没有可用的 JIT 后端」），语义不受影响。
 - **`2^53` 边界**：常量或入口局部槽超界 ⇒ 整帧拒绝／回落（`BlockReason::UnsafeInteger`）；
   循环中途越界 ⇒ `S(r)` 守卫失败回落。
+- **位运算是 int32**：JS 的 `&`／`|`／`^`／`~`／`<<`／`>>` 按 int32 截断。操作数超出
+  `±(2^31-1)`、或移位量不在 `0..31`、或左移移不回去 ⇒ 回落。native 仍是完整 `i64`
+  （移位上限 63）。两边语义相同，能跑完的整数范围不同。
 - **不消 dispatch**：每块仍一次 `switch(pc)` 派发（实测 ~8 ns/轮，见 §6 口径的 E10 读数）。
 - 不做 wasm-to-wasm JIT、不做热循环块（U8 仍开）。
 
 ### 11.4 验收
 
-`tests/wasm/e10_js_jit.js`：5 个程序「JIT 关／开」各跑一遍比 `rc`＋`pa_errmsg`＋stdout＋
-stderr **逐字节相同**（覆盖溢出回落、未绑定局部、中断三条守卫路径），并断言
+`tests/wasm/e10_js_jit.js`：若干程序「JIT 关／开」各跑一遍比 `rc`＋`pa_errmsg`＋stdout＋
+stderr **逐字节相同**（覆盖溢出回落、未绑定局部、中断、int32 位运算回落），并断言
 `compiledRuns ≥ 1`／`compiled == 0`／`fallbacks ≥ 1` 落在预期格子上；最后设性能门
-**JIT ≤ 解释器的 1/3**。
+**JIT ≤ 解释器的 1/3**。native 侧的覆盖率门是 `crates/pyawa-jit/tests/coverage.rs`
+（20 条整数循环全部 `CompileState::Compiled`）。
 
 ---
 

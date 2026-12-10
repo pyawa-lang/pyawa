@@ -292,7 +292,10 @@ fn has_back_edge(instructions: &[Instruction]) -> bool {
     })
 }
 
-/// v1 的指令白名单（`DESIGN-JIT` §7「支持的指令」）；表外 ⇒ 整帧拒绝。
+/// 整帧整数白名单（`DESIGN-JIT` §7）；表外 ⇒ 整帧拒绝。
+///
+/// 明确不收：`JUMP_IF_TRUE_OR_POP`／`JUMP_IF_FALSE_OR_POP`（`and`／`or` 的两条出口栈深不同，
+/// 现有条件跳转假设两边同深）、任何会造非 int 的指令。
 fn is_supported(name: &str) -> bool {
     matches!(
         name,
@@ -312,24 +315,44 @@ fn is_supported(name: &str) -> bool {
             | "COMPARE_OP"
             | "POP_JUMP_IF_TRUE"
             | "POP_JUMP_IF_FALSE"
+            | "JUMP_FORWARD"
             | "JUMP_BACKWARD"
             | "JUMP_BACKWARD_NO_INTERRUPT"
             | "TO_BOOL"
+            | "UNARY_NEGATIVE"
+            | "UNARY_INVERT"
             | "UNARY_NOT"
             | "POP_TOP"
             | "RETURN_VALUE"
     )
 }
 
-/// `BINARY_OP` 只接**精确 int 的算术**：三个基运算与三个增强赋值（`BC-39` 的名字口径）。
+/// `BINARY_OP` 只接**精确 int**、结果仍是 int 的运算（`BC-39` 的名字口径）。
+///
+/// 不收：`NB_TRUE_DIVIDE`（可能是 float）、`NB_POWER`（大整数／float）、
+/// `NB_SUBSCR`／`NB_MATRIX_MULTIPLY`（对象）。
 fn is_supported_binary(name: &str) -> bool {
     matches!(
         name,
         "NB_ADD"
             | "NB_SUBTRACT"
             | "NB_MULTIPLY"
+            | "NB_FLOOR_DIVIDE"
+            | "NB_REMAINDER"
+            | "NB_AND"
+            | "NB_OR"
+            | "NB_XOR"
+            | "NB_LSHIFT"
+            | "NB_RSHIFT"
             | "NB_INPLACE_ADD"
             | "NB_INPLACE_SUBTRACT"
             | "NB_INPLACE_MULTIPLY"
+            | "NB_INPLACE_FLOOR_DIVIDE"
+            | "NB_INPLACE_REMAINDER"
+            | "NB_INPLACE_AND"
+            | "NB_INPLACE_OR"
+            | "NB_INPLACE_XOR"
+            | "NB_INPLACE_LSHIFT"
+            | "NB_INPLACE_RSHIFT"
     )
 }
