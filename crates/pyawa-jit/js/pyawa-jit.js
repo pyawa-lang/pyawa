@@ -150,5 +150,10 @@ function createJit(wasm) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
+  // Node：`require` 拿到的就是这份导出。不要再挂到 globalThis，以免污染验收进程。
   module.exports = { createJit: createJit, isSafeInteger: isSafeInteger };
+} else if (typeof globalThis !== 'undefined') {
+  // 浏览器经典脚本：宿主用 <script src="pyawa-jit.js"> 后直接调 createJit。
+  globalThis.createJit = createJit;
+  globalThis.isSafeInteger = isSafeInteger;
 }

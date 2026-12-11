@@ -46,6 +46,23 @@ tools/ci/mobile_build.sh android   # 自动探测 NDK／linker；staticlib＋cdy
 
 ### Web（浏览器，WASM）宿主（实验性）
 
+**移动端浏览器／WebView 的唯一推荐加载方式**是「很小的 JS 宿主 + 旁边那份独立的
+`pyawa_runtime.wasm`」。官方壳在 `examples/browser/`：`copy-wasm.sh` 把 release wasm 和
+`crates/pyawa-jit/js/pyawa-jit.js` **原样复制**到 HTML 旁边（这两份副本不入库）。HTML／JS
+源码里不得出现 wasm 的字节或 Base64。原生 iOS／Android 不走这条，仍用上面的 staticlib／cdylib，
+不要把 `.a`／`.so` 塞进 HTML。
+
+1. `http`／`https`：`WebAssembly.instantiateStreaming(fetch("pyawa_runtime.wasm"), imports)`。
+   失败（常见原因是静态服务把 `.wasm` 标成 `application/octet-stream`）再 `fetch` 成
+   `ArrayBuffer`，然后 `WebAssembly.instantiate`。
+2. `file://`，或上一步 fetch 失败：停在文件选择。用户选中旁边的 `pyawa_runtime.wasm` 后用
+   `file.arrayBuffer()` 再 compile。iPhone「文件」打开本地 HTML 时，相对路径 `fetch` 会被系统拒绝，
+   不能只写相对路径。
+3. **禁止** `fetch("data:...")`，也禁止把几 MB 的 wasm Base64 写进 HTML／JS。WebKit 会逐字符扫描
+   这段文本，页面会卡十几分钟；病态的是嵌入方式，不是解释器。
+
+接入步骤：
+
 1. 按上面的"构建"产出 `target/wasm32-unknown-unknown/release/pyawa_runtime.wasm`。
 2. JS 侧 instantiate，并提供 import 模块 **`pyawa_host`** 的 7 条函数：`pa_host_slot_call(slot, state)`
    （宿主函数回调）＋ `clock_now_ns()`／`clock_monotonic_ns()`／`clock_sleep_ns(ns)`（JS 提供的时钟）＋
@@ -62,7 +79,8 @@ tools/ci/mobile_build.sh android   # 自动探测 NDK／linker；staticlib＋cdy
    局部／中断）都回落解释器，语义与关态逐字节相同。宿主拒绝编译（如 CSP 无 `unsafe-eval`）时
    自动退化为纯解释器。
 6. 可执行样例（也是 E1–E5 的验收）：`tests/wasm/e2_host_function.js`／`e3_abi_surface.js`／
-   `e4_js_clock.js`／`e5_smoke.js`；JIT 的验收是 `tests/wasm/e10_js_jit.js`。
+   `e4_js_clock.js`／`e5_smoke.js`；JIT 的验收是 `tests/wasm/e10_js_jit.js`。浏览器壳（只载入、
+   不重做探针页）是 `examples/browser/index.html`。
 
 ## 支持矩阵（如实）
 

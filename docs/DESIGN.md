@@ -944,7 +944,9 @@ M5 收口时实测全部在阈值内（复跑区间见上）。
   以库形态嵌入（C ABI，staticlib/cdylib）；**无 fork/信号投递/子进程**，按统一失败形状暴露；
   验收先"构建档"（交叉编译＋ABI 冒烟），设备/模拟器运行档后续接入。
 - **wasm（浏览器宿主）**：以 wasm 模块＋JS 宿主 imports 嵌入；**E1–E8 库嵌入档已进 main**
-  （E2–E7 PASS、E8 子集同结果；`4f9490cc`／`a8d6ad8a`）。事件源由宿主提供；
+  （E2–E7 PASS、E8 子集同结果；`4f9490cc`／`a8d6ad8a`）。加载方式只写在 `docs/RELEASE.md`
+  「Web（浏览器，WASM）宿主」：独立 `pyawa_runtime.wasm`，禁止把字节或 Base64 嵌进 HTML／JS。
+  事件源由宿主提供；
   **asyncio-on-wasm 仅报告、不采用**（`ADR-002`）；栈切换（JSPI/Asyncify）是宿主 adapter 选型，
   不是内核承诺。
 - 拒绝的做法：为这些目标伪造 POSIX 行为导致脚本可见差异，或要求脚本写平台分支。
