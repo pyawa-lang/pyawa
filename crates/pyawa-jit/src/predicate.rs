@@ -319,6 +319,8 @@ fn is_supported(name: &str) -> bool {
             | "JUMP_BACKWARD"
             | "JUMP_BACKWARD_NO_INTERRUPT"
             | "TO_BOOL"
+            | "COPY"
+            | "SWAP"
             | "UNARY_NEGATIVE"
             | "UNARY_INVERT"
             | "UNARY_NOT"

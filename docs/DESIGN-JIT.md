@@ -425,10 +425,12 @@ type CompiledFn =
 - 结果是 `Int` 时：单例区间内用 `Value::small_int`，区间外 `new_int` ＋ `PyRef::from_raw`
   （`OM-39`）；`Bool` 用现有单例。
 
-**白名单**（round 348 起，仍是整帧一票否决）：控制流加 `JUMP_FORWARD`（`if/else`、
+**白名单**（round 350 起，仍是整帧一票否决）：控制流加 `JUMP_FORWARD`（`if/else`、
 `break`、`continue`）；算术加 `//`、`%`、`&`、`|`、`^`、`<<`、`>>` 及对应增强赋值；一元加
-`-` 与 `~`。明确不收：`NB_TRUE_DIVIDE`（可能是 float）、`NB_POWER`、`NB_SUBSCR`、
-`JUMP_IF_*_OR_POP`（`and`／`or` 两条出口栈深不同）。
+`-` 与 `~`；栈搬运 `COPY`／`SWAP`（3.14 的 `and`/`or` 短路与元组交换用它）。
+明确不收：`NB_TRUE_DIVIDE`（可能是 float）、`NB_POWER`、`NB_SUBSCR`、`CALL_INTRINSIC_1`
+（一元 `+` 走这个 intrinsic）。`JUMP_IF_*_OR_POP` 在 3.14 的指令表里已不存在
+（`and`/`or` 走 `TO_BOOL`＋`COPY`＋`POP_JUMP_*`／`POP_TOP`）。
 
 **编译期拒绝**（`predicate.rs`）：异常表非空、含 `CALL*/SEND/YIELD_VALUE/RETURN_GENERATOR`、
 含 `RAISE_VARARGS`、`CO_GENERATOR` 位、`cellvars()`／`freevars()` 非空、无回边、码元

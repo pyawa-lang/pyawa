@@ -1,7 +1,7 @@
-# NEXT（2026-12-12 · wasm JIT 默认切成 wasm-to-wasm）
+# NEXT（2026-12-12 · JIT 扩 COPY/SWAP：and/or、元组交换）
 
-- **HEAD**：`0da1991a`（本笔之前；本轮 349）
-- **本轮**：wasm 目标默认 B（wasm-to-wasm）；A 在 `js-source-jit` feature 后；E10 改 i64 口径；页面 `?engine=js` 对照。
-- **实测**：用户设备 `loop_sum` A 25× / B 94×（同一解释器基线）；本机 E10 95.8×（Node 功能/门槛）；1M 负载待复测。
-- **闸门**：E10 PASS；默认 B 的 wasm 构建通过；crates.io 的 Cranelift 本机下载超时 ⇒ native `check.py`/`slowcheck` 待 CI。
-- **下一步**：1M 负载复测；补 `br_table`/块内联；更新 PR #132（需授权 push）。
+- **HEAD**：`8249b49b`（本笔之前；本轮 350）
+- **本轮**：JIT 白名单加 `COPY`/`SWAP`（native＋wasm＋A 同步）；`and`/`or` 短路与元组交换可整帧编译。
+- **实测**：native `andor` 47035、`orloop` 5、`swap(10)` 55；`PYAWA_JIT_TRACE` 已编译/0 回落；B/A wasm 同样 compiled=1、compiledRuns=1、fallbacks=0；E10 全 PASS（93.0×）。
+- **闸门**：native `cargo check --workspace --all-targets` 0 警告；`cargo test --release -p pyawa-jit` 全绿；E10 PASS；`check.py`/`slowcheck` 待跑。
+- **下一步**：一元 `+`（`CALL_INTRINSIC_1`）→ 调用 → 属性/全局 → 容器/range；PR #132 更新需授权 push。

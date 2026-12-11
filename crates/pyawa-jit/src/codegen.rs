@@ -499,6 +499,32 @@ impl Emitter<'_, '_> {
                 let kind = self.kind(KIND_BOOL);
                 self.push(sp - 1, payload, kind);
             }
+            "COPY" => {
+                let n = instruction.oparg as usize;
+                if n == 0 || n > sp {
+                    return Err(BlockReason::Malformed);
+                }
+                let source = sp - n;
+                let payload = self.builder.use_var(self.vars.stack_payload[source]);
+                let kind = self.builder.use_var(self.vars.stack_kind[source]);
+                self.push(sp, payload, kind);
+            }
+            "SWAP" => {
+                let n = instruction.oparg as usize;
+                if n == 0 || n > sp {
+                    return Err(BlockReason::Malformed);
+                }
+                let source = sp - n;
+                let top = sp - 1;
+                if source != top {
+                    let top_payload = self.builder.use_var(self.vars.stack_payload[top]);
+                    let top_kind = self.builder.use_var(self.vars.stack_kind[top]);
+                    let src_payload = self.builder.use_var(self.vars.stack_payload[source]);
+                    let src_kind = self.builder.use_var(self.vars.stack_kind[source]);
+                    self.push(top, src_payload, src_kind);
+                    self.push(source, top_payload, top_kind);
+                }
+            }
             "POP_TOP" => {
                 self.pop(sp);
             }

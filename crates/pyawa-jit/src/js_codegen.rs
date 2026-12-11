@@ -265,6 +265,28 @@ fn emit_simple(
                 "r=(s{slot}{condition}0)?1:0;s{slot}=r;t{slot}={KIND_BOOL};"
             );
         }
+        "COPY" => {
+            let n = instruction.oparg as usize;
+            if n == 0 || n > sp {
+                return Err(BlockReason::Malformed);
+            }
+            let source = sp - n;
+            let _ = writeln!(out, "s{sp}=s{source};t{sp}=t{source};");
+        }
+        "SWAP" => {
+            let n = instruction.oparg as usize;
+            if n == 0 || n > sp {
+                return Err(BlockReason::Malformed);
+            }
+            let source = sp - n;
+            let top = sp - 1;
+            if source != top {
+                let _ = writeln!(
+                    out,
+                    "r=s{top};q=t{top};s{top}=s{source};t{top}=t{source};s{source}=r;t{source}=q;"
+                );
+            }
+        }
         "POP_TOP" => {}
         _ => return Err(BlockReason::UnsupportedInstruction),
     }

@@ -466,6 +466,35 @@ impl<'a> Emitter<'a> {
         name: &str,
     ) -> Result<(), BlockReason> {
         match name {
+            "COPY" => {
+                let n = instruction.oparg as usize;
+                if n == 0 || n > sp {
+                    return Err(BlockReason::Malformed);
+                }
+                let source = sp - n;
+                self.local_get(self.sloc(source));
+                self.local_set(self.sloc(sp));
+                self.local_get(self.tloc(source));
+                self.local_set(self.tloc(sp));
+            }
+            "SWAP" => {
+                let n = instruction.oparg as usize;
+                if n == 0 || n > sp {
+                    return Err(BlockReason::Malformed);
+                }
+                let source = sp - n;
+                let top = sp - 1;
+                if source != top {
+                    self.local_get(self.sloc(top));
+                    self.local_get(self.sloc(source));
+                    self.local_set(self.sloc(top));
+                    self.local_set(self.sloc(source));
+                    self.local_get(self.tloc(top));
+                    self.local_get(self.tloc(source));
+                    self.local_set(self.tloc(top));
+                    self.local_set(self.tloc(source));
+                }
+            }
             "RESUME" | "NOP" | "NOT_TAKEN" | "POP_TOP" => {}
             "LOAD_SMALL_INT" => {
                 self.i64_const(i64::from(instruction.oparg));
