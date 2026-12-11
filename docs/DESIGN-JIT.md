@@ -85,7 +85,7 @@ JIT 若进了 core，wasm 目标就直接不可构建。
 `pyawa-jit` 是新成员，`crates/*` 的 workspace glob 会自动收纳，无需改根 `Cargo.toml`。
 `pyawa-runtime` 对它的依赖**不分目标**（两条后端都要装）：native 走 Cranelift（五件套只写在
 `pyawa-jit` 的 `cfg(not(target_arch = "wasm32"))` 表里 ⇒ wasm 不拉库），wasm 走 §11 的
-**JS 源码后端**（不依赖任何第三方 crate）。
+**wasm-to-wasm 后端**（默认；不依赖任何第三方 crate）；A 案 JS 源码后端保留在 `js-source-jit` feature 后，只作对照。
 
 ---
 
@@ -494,7 +494,7 @@ stack_effect` 与 `Instruction::jump_target()`（`BC-55` 唯一口径），不�
 | U3 | 是否给 JIT 开 `#[inline]` 安全 ABI 子集 | 决定能否进 §6 的 `fib26`／`method_call` 门 | 阶段 3 之后再议，先只做骨架 |
 | U4 | ~~Cranelift 版本与 `cranelift-jit` vs 手写 `region`~~ | 依赖面大小 | **已拍板（2026-12-09）**：锁 `0.138.0`（不跟 `0.139.0-rc.1`），用 `cranelift-jit` 管可执行内存（§7.4） |
 | U5 | JIT 代码缓存淘汰策略 | RSS 红线 | 提议 LRU ＋ 8 MB 上限 |
-| U6 | ~~wasm 目标下的编译条件~~ | `pyawa-runtime` 能否跨 wasm | **已拍板并落地（2026-12-10）**：`pyawa-jit` 在 wasm 上**编译**，但走 §11 的 JS 源码后端（零第三方依赖）；`pyawa-runtime` 的依赖边不再按目标分叉 |
+| U6 | ~~wasm 目标下的编译条件~~ | `pyawa-runtime` 能否跨 wasm | **已拍板并落地（2026-12-12）**：`pyawa-jit` 在 wasm 上**编译**，默认走 §11 的 wasm-to-wasm 后端（手写 wasm 模块，零第三方依赖）；A 案 JS 源码后端在 `js-source-jit` feature 后；`pyawa-runtime` 的依赖边仍不按目标分叉 |
 | U7 | 阶段 2 的 trace 数据是否入库 | 调试价值 vs 仓库体积 | 只在 `PYAWA_JIT_TRACE` 时输出，不入库 |
 | U8 | 阶段 3b 是否立项、`JitOutcome` 第三态怎么设计 | 决定「整帧」之外的收益 | **等阶段 3 收口**再单独评估；不在 v1 内预置 |
 
@@ -517,63 +517,69 @@ stack_effect` 与 `Instruction::jump_target()`（`BC-55` 唯一口径），不�
 
 ---
 
-## 11. wasm 后端：JS 源码 JIT（2026-12-10 落地）
+## 11. wasm 后端：wasm-to-wasm JIT（默认；2026-12-12 切换）
 
 wasm 没有「可写可执行内存」，Cranelift 那套（编译机器码 → `mmap` → 直接调）在浏览器里不可用。
-v1 换的是**代码形态**，不是**语义契约**：同一份谓词、同一套影子数组、同一条「守卫失败就从
-`ip = 0` 重跑」的两态规则，只把「机器码」换成「JS 函数」。
+v1 的 wasm 后端改成**生成一段独立的 wasm 模块**（B 案），由宿主的 `WebAssembly.Module` 编译；
+语义契约不变：同一份谓词、同一套影子槽、同一条「守卫失败就从 `ip = 0` 重跑」的两态规则。
+A 案（生成 JS 源码 ＋ `new Function`）保留在 `js-source-jit` feature 后，只作对照／回归。
 
 ### 11.1 形状
 
-| 环节 | native（Cranelift） | wasm（JS 源码） |
+| 环节 | native（Cranelift） | wasm（默认 B） |
 |---|---|---|
 | 形状判定 | `predicate::compile_plan` | **同一个**（白名单／码元上限／cell 检查都复用） |
 | 控制流分析 | `analysis.rs` | **同一个**（`starts`／`sp_before`／`index_of`） |
-| 生成物 | Cranelift IR → 机器码 | **纯 ASCII JS 源码**（`js_codegen.rs`） |
-| 编译 | `JITModule::define_function` | 宿主 `new Function`（`pa_host_jit_compile`） |
-| 执行 | 直接调函数指针 | 宿主派发（`pa_host_jit_run`） |
+| 生成物 | Cranelift IR → 机器码 | **wasm 模块字节**（`wasm_codegen.rs`，手写二进制、零第三方） |
+| 编译 | `JITModule::define_function` | 宿主 `WebAssembly.Module`（`pa_host_jit_compile` 按 `\0asm` 识别） |
+| 执行 | 直接调函数指针 | 宿主 `pa_host_jit_run` → `instance.exports.run(locals,kinds,out)` |
 | 缓存 | `thread_local` `JITModule` ＋ 8 MB 预算 | `thread_local` `token → 结论`（**无预算**） |
 
-生成函数的签名与语义（与 `codegen.rs` 逐项对齐）：
+模块形状：
 
 ```text
-function (S, L, K, out) -> 0 | 1 | 2
-  S    Number.isSafeInteger（2^53 之外 f64 不精确 ⇒ 必须回落）
-  L    局部槽载荷（Float64Array，直接是 wasm 线性内存的视图）
-  K    局部槽种类字（Uint8Array，0=int／1=bool／2=未绑定）
-  out  长度 1 的 Float64Array，返回载荷
+(module
+  (import "env" "memory" (memory 0))
+  (func (export "run") (param i32 i32 i32) (result i32)
+    ;; locals_ptr 每槽 8B（i64）、kinds_ptr u8（0=int／1=bool／2=未绑定）、out_ptr i64
+    ...
+  ))
 ```
 
-每个**块起点**一个 `case`，块尾 `pc=<下一块>;continue;` 重新派发；终结指令直接 `return`。
-`LOAD_FAST` 读到种类字 `2` ⇒ `return 0`；加减乘后用 `S(r)` 守卫越界；`RETURN_VALUE` 先认
-`bool` 再认 `int`（与 native 同序）。
+每个**块起点**一个 `if (pc == start)`，块尾 `pc=<下一块>; br` 回到 dispatch `loop`；终结指令
+直接 `return`。`LOAD_FAST` 读到种类字 `2` ⇒ `return 0`；加减乘/整除/取模/位运算/移位带守卫，
+失败一律 `return 0`。A 案的生成函数是 `function (S,L,K,out)`，受 JS 的 `2^53`／int32 限制；
+B 用 **i64 影子槽**，不受这两条限制。
 
 ### 11.2 开关
 
 wasm 读不到环境变量 ⇒ 默认**不装**入口；JS 显式调 `pyawa_wasm_jit_install(state)` 才装
-（`pyawa_jit::install_forced`）。这与 native「默认关」同口径，且默认路径零额外开销。
+（`pyawa_jit::install_forced`）。B 是默认构建；A 需要 `--features js-source-jit` 重新构建
+wasm。宿主 `js/pyawa-jit.js` 同时支持两种生成物：`pa_host_jit_compile` 看到 `\0asm` 走
+`WebAssembly.Module`，否则走 `new Function`。
 
 ### 11.3 如实边界
 
-- **中断不轮询回边**：wasm 单线程，`pa_interrupt` 只可能在进帧前置位 ⇒ `js_backend::run`
-  进帧时查一次 `Instance::interrupted()`，为真直接回落（解释器随即抛 `PA_ERR_INTERRUPT`）。
-- **CSP**：`new Function` 在无 `unsafe-eval` 的页面会抛错 ⇒ `pa_host_jit_compile` 返回非 0，
-  该 token 固定拒绝（台账记「本目标没有可用的 JIT 后端」），语义不受影响。
-- **`2^53` 边界**：常量或入口局部槽超界 ⇒ 整帧拒绝／回落（`BlockReason::UnsafeInteger`）；
-  循环中途越界 ⇒ `S(r)` 守卫失败回落。
-- **位运算是 int32**：JS 的 `&`／`|`／`^`／`~`／`<<`／`>>` 按 int32 截断。操作数超出
-  `±(2^31-1)`、或移位量不在 `0..31`、或左移移不回去 ⇒ 回落。native 仍是完整 `i64`
-  （移位上限 63）。两边语义相同，能跑完的整数范围不同。
-- **不消 dispatch**：每块仍一次 `switch(pc)` 派发（实测 ~8 ns/轮，见 §6 口径的 E10 读数）。
-- 不做 wasm-to-wasm JIT、不做热循环块（U8 仍开）。
+- **i64 全宽**：加减乘、`//`、`%`、位运算、移位都在 i64 上；溢出、除零、`i64::MIN / -1`、
+  负数或 ≥64 的移位、未绑定局部 ⇒ 整帧回落解释器。A 案的 `2^53`／int32 限制在 B 不存在。
+- **中断不轮询回边**：wasm 单线程，`pa_interrupt` 只可能在进帧前置位 ⇒ `wasm_backend::run`
+  进帧时查一次 `Instance::interrupted()`，为真直接回落。
+- **CSP**：B 只需要 wasm 编译许可（Chromium 的 `'wasm-unsafe-eval'`）；A 需要 `unsafe-eval`。
+  严格 CSP 下 B 仍可用、A 自动退化（台账记「本目标没有可用的 JIT 后端」，语义不变）。
+- **dispatch**：仍是每块一次 `if` 链（未消 dispatch，也未用 `br_table`）；后续可换结构化跳转。
+- **不覆盖**：CALL／生成器／属性／dict 等仍由谓词拦下，与 A 同。
 
 ### 11.4 验收
 
-`tests/wasm/e10_js_jit.js`：若干程序「JIT 关／开」各跑一遍比 `rc`＋`pa_errmsg`＋stdout＋
-stderr **逐字节相同**（覆盖溢出回落、未绑定局部、中断、int32 位运算回落），并断言
-`compiledRuns ≥ 1`／`compiled == 0`／`fallbacks ≥ 1` 落在预期格子上；最后设性能门
-**JIT ≤ 解释器的 1/3**。native 侧的覆盖率门是 `crates/pyawa-jit/tests/coverage.rs`
-（20 条整数循环全部 `CompileState::Compiled`）。
+`tests/wasm/e10_js_jit.js`（默认 B；用 `js-source-jit` 构建的 A 也能跑）：若干程序
+「JIT 关／开」各跑一遍比 `rc`＋`pa_errmsg`＋stdout＋stderr **逐字节相同**（溢出回落、
+未绑定局部、中断、i64 溢出），并断言 `compiledRuns ≥ 1`／`compiled == 0`／`fallbacks ≥ 1`
+落在预期格子上；最后设性能门 **JIT ≤ 解释器的 1/3**。native 侧的覆盖率门是
+`crates/pyawa-jit/tests/coverage.rs`（20 条整数循环全部 `CompileState::Compiled`）。
+
+**实测记录（如实）**：用户设备、默认 `loop_sum` 负载：A（JS 源码）**25×**、B（wasm-to-wasm）
+**94×**（同一解释器基线）；本机 E10 的 Node 功能/门测试：JIT **3.5 ns/轮** vs 解释器
+**331.1 ns/轮（95.8×）**，E10 全 PASS。更大负载（1M 迭代）的稳定复测待补。
 
 ---
 

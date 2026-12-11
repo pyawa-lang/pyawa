@@ -118,10 +118,7 @@ tools/ci/mobile_build.sh android   # 自动探测 NDK／linker；staticlib＋cdy
   `dict.update` 等）、`list(it)` 等**原生消费方**、`min`・`max` 的 **extreme 比较**、
   `coroutine`／`await`、`format`／f-string、用户脚本 `__new__` 等**未覆盖**路径仍可能
   撞宿主调用栈；⑨ wasm32 的 `usize` 是 32 位 ⇒ ABI 值线格式按 **wasm32 布局**（`pa_host` **12 字节**），JS 侧不得
-  按 64 位宿主布局读写；⑩ **JIT 默认不装**：wasm 读不到环境变量，须 JS 显式调
-  `pyawa_wasm_jit_install(state)`；`new Function` 在无 `unsafe-eval` 的 CSP 下会失败 ⇒ 自动退化为
-  纯解释器（台账记「本目标没有可用的 JIT 后端」，语义不变）；JIT 的整数范围上限是 **`2^53`**
-  （超出即回落解释器），回边**不**轮询中断（wasm 单线程，进帧前查一次即可），详见 `DESIGN-JIT` §11。
+  按 64 位宿主布局读写；⑩ **JIT 默认不装**：wasm 读不到环境变量，须 JS 显式调 `pyawa_wasm_jit_install(state)`；默认 wasm 后端是 **wasm-to-wasm**（生成 wasm 模块、宿主 `WebAssembly.Module` 编译），只需 wasm 编译许可，严格 CSP 下仍可用；A 案（JS 源码 ＋ `new Function`）在 `js-source-jit` feature 后，需要 `unsafe-eval`。B 的整数是 **i64 全宽**；溢出／除零／越界移位／未绑定局部回落解释器；回边**不**轮询中断（wasm 单线程，进帧前查一次即可），详见 `DESIGN-JIT` §11。
 - **Windows 上不做 memcheck（W6 口径）**：Windows 无 valgrind，Rust 1.98 stable 也无可用 ASan ⛔
   工具链 ⇒ 内存错误闸门仍以 **Linux `slowcheck`／valgrind** 为准；Windows CI job 只做**功能测试**
   （构建／provider／core＋lsp／参考宿主），**不声称内存验证**。

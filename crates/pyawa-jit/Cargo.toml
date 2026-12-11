@@ -21,5 +21,9 @@ cranelift-module = "0.138.0"
 cranelift-frontend = "0.138.0"
 cranelift-native = "0.138.0"
 
+[features]
+# A 案（JS 源码 JIT）仅作对照/回归用；默认走 wasm-to-wasm 后端。
+js-source-jit = []
+
 [dev-dependencies]
 # 阶段 2／3 的验收跑真实帧（`pyawa_core::execute`），不需要额外依赖。

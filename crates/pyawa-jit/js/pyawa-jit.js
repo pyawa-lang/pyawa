@@ -64,6 +64,7 @@ function createJit(wasm) {
     compiledRuns: 0, // JS 函数跑完整帧的次数
     fallbacks: 0, // JS 函数放弃（返回 0）的次数
     threw: 0, // 生成函数抛异常的次数（应恒 0）
+    lastError: '', // 最近一次编译/执行错误（诊断用）
   };
 
   /** 当前 wasm 内存的字节视图（**每次重建**，防 detached）。 */
@@ -103,15 +104,28 @@ function createJit(wasm) {
           return -1;
         }
         try {
+          var raw = new Uint8Array(wasm.memory.buffer, srcPointer, srcLength);
+          // **B 案**：生成物是 wasm 模块（`\0asm` 魔数）。模块导入解释器自己的线性内存，
+          // 导出 `run(locals_ptr: i32, kinds_ptr: i32, out_ptr: i32) -> i32`。
+          if (raw.length >= 4 && raw[0] === 0x00 && raw[1] === 0x61 &&
+              raw[2] === 0x73 && raw[3] === 0x6d) {
+            var module = new WebAssembly.Module(raw);
+            var instance = new WebAssembly.Instance(module, { env: { memory: wasm.memory } });
+            table[token] = { kind: 'wasm', instance: instance, nlocals: nlocals | 0 };
+            stats.compiled += 1;
+            return 0;
+          }
+          // **A 案**：JS 源码，交给 `new Function`。
           var source = decodeLatin1(srcPointer, srcLength);
           // 源码是 `function (S,L,K,out) {...}` 表达式：包进工厂函数再取出来。
           var factory = new Function('"use strict";return (' + source + '\n);');
           var fn = factory();
-          table[token] = { fn: fn, nlocals: nlocals | 0 };
+          table[token] = { kind: 'js', fn: fn, nlocals: nlocals | 0 };
           stats.compiled += 1;
           return 0;
         } catch (error) {
           unavailable = true;
+          stats.lastError = String(error && error.message ? error.message : error);
           stats.refused += 1;
           return -1;
         }
@@ -124,13 +138,18 @@ function createJit(wasm) {
           return 0;
         }
         stats.runs += 1;
-        var buffer = wasm.memory.buffer;
-        var locals = new Float64Array(buffer, localsPointer, entry.nlocals);
-        var kinds = new Uint8Array(buffer, kindsPointer, entry.nlocals);
-        var out = new Float64Array(buffer, outPointer, 1);
         var tag;
         try {
-          tag = entry.fn(isSafeInteger, locals, kinds, out);
+          if (entry.kind === 'wasm') {
+            // B 案：wasm 模块自己按指针读写线性内存；宿主只传指针。
+            tag = entry.instance.exports.run(localsPointer, kindsPointer, outPointer) | 0;
+          } else {
+            var buffer = wasm.memory.buffer;
+            var locals = new Float64Array(buffer, localsPointer, entry.nlocals);
+            var kinds = new Uint8Array(buffer, kindsPointer, entry.nlocals);
+            var out = new Float64Array(buffer, outPointer, 1);
+            tag = entry.fn(isSafeInteger, locals, kinds, out);
+          }
         } catch (error) {
           // 生成函数理论上不抛（越界都是 `return 0`）；真抛了就按回落处理并停用。
           unavailable = true;

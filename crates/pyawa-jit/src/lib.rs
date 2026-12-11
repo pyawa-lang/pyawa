@@ -17,7 +17,7 @@ use std::io::Write;
 use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome};
 
 mod analysis;
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(all(any(target_arch = "wasm32", test), feature = "js-source-jit"))]
 mod js_codegen;
 mod ledger;
 mod predicate;
@@ -30,7 +30,11 @@ mod codegen;
 #[cfg(not(target_arch = "wasm32"))]
 mod execute;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(feature = "js-source-jit")))]
+mod wasm_backend;
+#[cfg(all(target_arch = "wasm32", not(feature = "js-source-jit")))]
+mod wasm_codegen;
+#[cfg(all(target_arch = "wasm32", feature = "js-source-jit"))]
 mod js_backend;
 
 pub use ledger::{clear, entries, CompileState, EntryView};
@@ -120,6 +124,11 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
 ///
 /// 四步与 native 同构：`P1` → 谓词与热点计数 → 取（必要时生成源码并交宿主编译）→ 试跑整帧。
 /// 任何一步不成立都**不改帧**地交回解释器（`G4`）。
+#[cfg(all(target_arch = "wasm32", not(feature = "js-source-jit")))]
+use wasm_backend as wasm_jit;
+#[cfg(all(target_arch = "wasm32", feature = "js-source-jit"))]
+use js_backend as wasm_jit;
+
 #[cfg(target_arch = "wasm32")]
 fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOutcome<'a> {
     if !predicate::at_frame_start(frame) {
@@ -128,7 +137,7 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
     let Some(token) = ledger::observe(instance, code, frame) else {
         return JitOutcome::Fallback;
     };
-    let nlocals = match js_backend::prepare(instance, code, token) {
+    let nlocals = match wasm_jit::prepare(instance, code, token) {
         Ok(nlocals) => nlocals,
         Err(reason) => {
             ledger::note_rejected(token, reason);
@@ -136,7 +145,7 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         }
     };
     ledger::note_compiled(token);
-    match js_backend::run(instance, frame, token, nlocals) {
+    match wasm_jit::run(instance, frame, token, nlocals) {
         Some(value) => {
             ledger::note_run(token, true);
             JitOutcome::Compiled(value)

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// **E10 验收：wasm 目标的 JS JIT**（`docs/DESIGN-JIT.md` §11，A 方案）。
+// **E10 验收：wasm 目标的 JIT**（默认 wasm-to-wasm；A 案 JS 源码在 `js-source-jit` feature 后）。
 //
 // 两件事：
 //   1. **`G1` 语义零变化**：同一段脚本「JIT 关」与「JIT 开」各跑一遍，比 `rc`／`pa_errmsg`／
@@ -78,7 +78,7 @@ const PROGRAMS = [
   },
   {
     name: 'overflow_multiply',
-    // `2^60` 超出 JS 安全整数 ⇒ 守卫失败回落解释器；结果必须与关态**逐字节相同**。
+    // `2^63` 超出 i64（B）且远超 JS 安全整数（A）⇒ 守卫失败回落解释器；结果必须与关态**逐字节相同**。
     expect: 'fallback',
     source: [
       'def growth(n):',
@@ -88,7 +88,7 @@ const PROGRAMS = [
       '        x = x * 2',
       '        i = i + 1',
       '    return x',
-      'print(growth(60))',
+      'print(growth(63))',
     ].join('\n'),
   },
   {
@@ -123,7 +123,7 @@ const PROGRAMS = [
   },
   {
     name: 'int32_mask',
-    // `<<` 在 JS 里按 int32 截断。移到 2^31 之外必须回落，结果仍是 2^40 & 255。
+    // `<<` 在 A 里按 int32、在 B 里是 i64；2^64 超出两者 ⇒ 回落，结果仍是 2^64 & 255。
     expect: 'fallback',
     source: [
       'def mask(n):',
@@ -133,7 +133,7 @@ const PROGRAMS = [
       '        x = x << 1',
       '        i = i + 1',
       '    return x & 255',
-      'print(mask(40))',
+      'print(mask(64))',
     ].join('\n'),
   },
   {
@@ -303,10 +303,10 @@ function main() {
   if (overflowOn.stats.fallbacks < 1) {
     fail('overflow_multiply: 没有发生守卫失败回落（生成代码的 S(...) 守卫没生效？）');
   }
-  if (overflowOff.stdout.trim() !== '1152921504606846976') {
-    fail(`overflow_multiply: 2^60 的结果不对（${overflowOff.stdout.trim()}）`);
+  if (overflowOff.stdout.trim() !== '9223372036854775808') {
+    fail(`overflow_multiply: 2^63 的结果不对（${overflowOff.stdout.trim()}）`);
   }
-  console.log('E10 PASS: 溢出守卫（2^53 之外回落解释器，结果与关态相同）');
+  console.log('E10 PASS: 溢出守卫（超出 i64／JS 安全整数回落解释器，结果与关态相同）');
 
   // 中断：置位后两条路都必须抛同一个错误（JIT 在进帧时看到中断就交回解释器）。
   const interruptProgram = PROGRAMS[0];

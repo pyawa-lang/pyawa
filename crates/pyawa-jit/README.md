@@ -23,17 +23,19 @@
 wasm32 读不到环境变量 ⇒ 默认**不装**；JS 宿主显式调 `pyawa_wasm_jit_install(state)`
 （组合根导出，内部走 `install_forced`）。详见 `docs/DESIGN-JIT.md` §11。
 
-## 两条后端
+## 两条（wasm 目标下三条）后端
 
 | 目标 | 生成物 | 编译 | 执行 |
 |---|---|---|---|
 | 非 wasm | Cranelift 机器码 | 进程内 `JITModule`（8 MB 预算） | 直接调函数指针 |
-| wasm32 | **纯 ASCII 的 JS 源码** | 宿主 `new Function`（`pa_host_jit_compile`） | 宿主派发（`pa_host_jit_run`） |
+| wasm32（**默认 B**） | **wasm 模块字节**（`wasm_codegen.rs`，手写、零第三方） | 宿主 `WebAssembly.Module`（`\0asm` 识别） | 宿主 `pa_host_jit_run` → `instance.exports.run(locals,kinds,out)` |
+| wasm32（`js-source-jit` feature） | 纯 ASCII JS 源码（`js_codegen.rs`） | 宿主 `new Function` | 宿主派发（同上 import） |
 
-两条后端共用同一份谓词（`predicate.rs`）、同一份控制流分析（`analysis.rs`）与同一套影子数组
+三条后端共用同一份谓词（`predicate.rs`）、同一份控制流分析（`analysis.rs`）与同一套影子数组
 约定（载荷 ＋ 种类字 `0=int／1=bool／2=未绑定`）。整数面：加减乘、`//`、`%`、位运算、移位、
-一元 `-`／`~`、`JUMP_FORWARD`。wasm 的位运算与移位只覆盖 **int32**（超出回落）；native 是
-完整 `i64`。wasm 的现成 JS 宿主实现在 `js/pyawa-jit.js`（`createJit(wasm).imports`）。
+一元 `-`／`~`／`not`、比较、条件跳转。**B 用 i64 影子槽**（全宽；溢出/除零/越界移位回落），
+A 受 JS 的 `2^53`／int32 限制。wasm 的现成宿主实现在 `js/pyawa-jit.js`（`createJit(wasm).imports`；
+按 `\0asm` 魔数分流 A/B）。
 
 ## 第三方依赖与许可
 
@@ -43,7 +45,7 @@ wasm32 读不到环境变量 ⇒ 默认**不装**；JS 宿主显式调 `pyawa_wa
 
 只作依赖引入，不复制源码进仓库；`cranelift-*` 只在 `cfg(not(target_arch = "wasm32"))`
 下参与构建。**精确版本由入库的 `Cargo.lock` 固定**（当前解析到 `0.138.1`，仍是
-`0.138` 线）；升级 Cranelift 必须重跑 §7.2 的全部护栏。wasm32 的 JS 后端**零第三方依赖**
+`0.138` 线）；升级 Cranelift 必须重跑 §7.2 的全部护栏。wasm32 的两条后端**零第三方依赖**
 （只用 `std`；宿主侧 JS 库也不依赖任何 npm 包）。
 
 阶段与验收口径见 `docs/DESIGN-JIT.md` §7／§8。

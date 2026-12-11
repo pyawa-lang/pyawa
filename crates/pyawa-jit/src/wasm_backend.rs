@@ -1,0 +1,132 @@
+//! **wasm-to-wasm JIT（spike）**：与 [`crate::js_backend`] 同构，只把“生成物”换成
+//! [`crate::wasm_codegen`] 产出的 wasm 模块，并让宿主用 `WebAssembly.Module` 编译。
+//!
+//! 影子数组改用 **i64**（与 native 的 `execute.rs` 同口径），不再受 JS 的 `2^53`／int32
+//! 限制；wasm 代码直接读写 `locals_ptr`／`kinds_ptr`／`out_ptr` 所指的线性内存。
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use pyawa_core::{CodeObject, Frame, Instance, Value};
+
+use crate::predicate::{self, BlockReason};
+use crate::result::small_or_object;
+use crate::wasm_codegen;
+
+/// 标签：结果是 `int`（载荷在 `out[0]`）。
+const TAG_INT: i32 = 1;
+/// 标签：结果是 `bool`（载荷在 `out[0]`，`0`／`1`）。
+const TAG_BOOL: i32 = 2;
+
+/// 种类字：精确 `int`。
+const KIND_INT: u8 = 0;
+/// 种类字：**未绑定**。
+const KIND_UNBOUND: u8 = 2;
+
+#[link(wasm_import_module = "pyawa_host")]
+unsafe extern "C" {
+    /// **JIT 协议（编译）**：把一段生成物交给宿主。wasm 模块以 `\0asm` 开头，宿主据此
+    /// 走 `WebAssembly.Module`；JS 源码走 `new Function`。`0` ＝ 接受；非 `0` ＝ 拒绝。
+    fn pa_host_jit_compile(token: i32, src: *const u8, len: usize, nlocals: i32) -> i32;
+
+    /// **JIT 协议（执行）**：跑 token 对应的生成物。`locals`／`out` 是 **i64** 视图，
+    /// `kinds` 是 `u8` 视图；返回标签（`0` 回落／`1` int／`2` bool）。
+    fn pa_host_jit_run(token: i32, locals: *const i64, kinds: *const u8, out: *mut i64) -> i32;
+}
+
+#[derive(Default)]
+struct Scratch {
+    locals: Vec<i64>,
+    kinds: Vec<u8>,
+    out: Vec<i64>,
+}
+
+thread_local! {
+    static CACHE: RefCell<HashMap<u32, Result<usize, BlockReason>>> = RefCell::new(HashMap::new());
+    static SCRATCH: RefCell<Scratch> = const { RefCell::new(Scratch {
+        locals: Vec::new(),
+        kinds: Vec::new(),
+        out: Vec::new(),
+    }) };
+}
+
+pub(crate) fn prepare(
+    instance: &Instance,
+    code: &CodeObject,
+    token: u32,
+) -> Result<usize, BlockReason> {
+    CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if let Some(entry) = cache.get(&token) {
+            return *entry;
+        }
+        let entry = compile(instance, code, token);
+        cache.insert(token, entry);
+        entry
+    })
+}
+
+fn compile(instance: &Instance, code: &CodeObject, token: u32) -> Result<usize, BlockReason> {
+    let plan = predicate::compile_plan(instance, code)?;
+    let module = wasm_codegen::emit(&plan, token)?;
+    // SAFETY: 模块字节在本次调用期间存活；宿主只读这段线性内存。
+    let accepted =
+        unsafe { pa_host_jit_compile(token as i32, module.as_ptr(), module.len(), plan.nlocals as i32) };
+    if accepted == 0 {
+        Ok(plan.nlocals)
+    } else {
+        Err(BlockReason::UnsupportedTarget)
+    }
+}
+
+pub(crate) fn run<'a>(
+    instance: &'a Instance,
+    frame: &Frame,
+    token: u32,
+    nlocals: usize,
+) -> Option<Value<'a>> {
+    if instance.interrupted() {
+        return None;
+    }
+    if frame.local_count() != nlocals {
+        return None;
+    }
+    SCRATCH.with(|cell| {
+        let mut scratch = cell.borrow_mut();
+        let Scratch { locals, kinds, out } = &mut *scratch;
+        locals.clear();
+        locals.resize(nlocals, 0);
+        kinds.clear();
+        kinds.resize(nlocals, KIND_UNBOUND);
+        out.clear();
+        out.push(0);
+        for slot in 0..nlocals {
+            match frame.local(slot) {
+                Ok(Some(raw)) => {
+                    if instance.type_of(raw) != instance.singletons().int_type() {
+                        return None;
+                    }
+                    let value = instance.int_value(raw)?;
+                    locals[slot] = value;
+                    kinds[slot] = KIND_INT;
+                }
+                Ok(None) => {}
+                Err(_) => return None,
+            }
+        }
+        // SAFETY: 三个指针都指向本次调用存活的 `Vec`；宿主只在该调用期间使用。
+        let tag = unsafe {
+            pa_host_jit_run(
+                token as i32,
+                locals.as_ptr(),
+                kinds.as_ptr(),
+                out.as_mut_ptr(),
+            )
+        };
+        match tag {
+            TAG_INT => Some(small_or_object(instance, out[0])),
+            TAG_BOOL => Some(Value::Bool(out[0] != 0)),
+            _ => None,
+        }
+    })
+}
