@@ -69,7 +69,7 @@ impl<'a> Emitter<'a> {
         analysis: &'a Analysis,
         intrinsics: &'a std::collections::HashMap<usize, u8>,
     ) -> Self {
-        let nlocals = plan.nlocals;
+        let nlocals = plan.nlocals + plan.extra_locals;
         let stacksize = plan.stacksize;
         let i64_base = 6; // params: 0=locals_ptr, 1=kinds_ptr, 2=out_ptr, 3=globals_ptr,
                           //         4=state_ptr, 5=code_ptr

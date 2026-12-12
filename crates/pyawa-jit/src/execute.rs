@@ -51,8 +51,9 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
     // 影子数组：载荷与种类字各一份。精确 int 走 int；其余对象走 `KIND_OBJECT`
     // （只给 `LOAD_ATTR` 当 base 用；任何算术/比较/返回见到它都会回落）。
     // 末尾多留一格给 `LOAD_ATTR` 的 helper 写 payload。
-    let mut locals = vec![0i64; nlocals + 1 + CALL_SCRATCH];
-    let mut kinds = vec![KIND_UNBOUND; nlocals + 1 + CALL_SCRATCH];
+    let total = nlocals + machine.extra_locals;
+    let mut locals = vec![0i64; total + 1 + CALL_SCRATCH];
+    let mut kinds = vec![KIND_UNBOUND; total + 1 + CALL_SCRATCH];
     for slot in 0..nlocals {
         match frame.local(slot) {
             Ok(Some(raw)) => {
@@ -68,6 +69,23 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
             Ok(None) => {}
             Err(_) => return None,
         }
+    }
+
+    // for-x 改写：进帧时把容器长度填进隐藏槽（只接精确 list/tuple；否则回落）。
+    for &(container_slot, hidden_slot) in &machine.initialized_locals {
+        let raw = match frame.local(container_slot) {
+            Ok(Some(raw)) => raw,
+            _ => return None,
+        };
+        let ty = instance.type_of(raw);
+        let list = instance.type_named("list")?;
+        let tuple = instance.type_named("tuple")?;
+        if ty != list && ty != tuple {
+            return None;
+        }
+        let length = instance.length_of(raw)?;
+        locals[hidden_slot] = length as i64;
+        kinds[hidden_slot] = KIND_INT;
     }
 
     // 全局值在**进帧前**解析成 i64 数组；帧内没有 CALL，所以执行期间不会变。

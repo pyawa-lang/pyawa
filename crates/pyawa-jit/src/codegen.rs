@@ -200,8 +200,8 @@ impl Vars {
             (0..count).map(|_| builder.declare_var(types::I64)).collect()
         }
         Vars {
-            local_payload: block(builder, plan.nlocals),
-            local_kind: block(builder, plan.nlocals),
+            local_payload: block(builder, plan.nlocals + plan.extra_locals),
+            local_kind: block(builder, plan.nlocals + plan.extra_locals),
             stack_payload: block(builder, plan.stacksize),
             stack_kind: block(builder, plan.stacksize),
             // 三个跨块变量必须是**目标指针宽度**：`out` 要存一段内存、另两个要当函数指针调。
@@ -258,7 +258,7 @@ fn build_function(
     builder.def_var(vars.interrupt, params[6]);
 
     // 影子局部：进场一次性搬到 SSA 变量里（循环体里不再碰内存）。
-    for slot in 0..plan.nlocals {
+    for slot in 0..(plan.nlocals + plan.extra_locals) {
         let offset = i32::try_from(slot * 8).map_err(|_| BlockReason::Malformed)?;
         let payload = builder.ins().load(types::I64, trusted, locals_ptr, offset);
         let kind = builder.ins().load(types::I64, trusted, kinds_ptr, offset);
@@ -396,6 +396,10 @@ struct Emitter<'a, 'b> {
 }
 
 impl Emitter<'_, '_> {
+    fn total_locals(&self) -> usize {
+        self.plan.nlocals + self.plan.extra_locals
+    }
+
     /// 压一个值对到操作数栈的第 `sp` 槽。
     fn push(&mut self, sp: usize, payload: Value, kind: Value) {
         self.builder.def_var(self.vars.stack_payload[sp], payload);
@@ -491,10 +495,8 @@ impl Emitter<'_, '_> {
                 self.builder.ins().iconst(types::I64, 0),
             )
         };
-        let scratch = self
-            .builder
-            .ins()
-            .iadd_imm_s(self.locals_ptr, (self.plan.nlocals * 8 + 8) as i64);
+        let scratch_offset = (self.total_locals() * 8 + 8) as i64;
+        let scratch = self.builder.ins().iadd_imm_s(self.locals_ptr, scratch_offset);
         let ctx = self.builder.use_var(self.vars.ctx);
         let id = self.builder.ins().iconst(types::I64, i64::from(intrinsic));
         let call = self.builder.ins().call(
@@ -521,10 +523,8 @@ impl Emitter<'_, '_> {
         sp: usize,
     ) -> Result<(), BlockReason> {
         self.ensure_object(container_kind);
-        let scratch = self
-            .builder
-            .ins()
-            .iadd_imm_s(self.locals_ptr, (self.plan.nlocals * 8) as i64);
+        let scratch_offset = (self.total_locals() * 8) as i64;
+        let scratch = self.builder.ins().iadd_imm_s(self.locals_ptr, scratch_offset);
         let ctx = self.builder.use_var(self.vars.ctx);
         let call = self.builder.ins().call(
             self.subscr_func,
@@ -666,10 +666,8 @@ impl Emitter<'_, '_> {
                 let (container, container_kind) = self.pop(sp - 1);
                 self.ensure_object(container_kind);
                 self.ensure_int(index_kind);
-                let scratch = self
-                    .builder
-                    .ins()
-                    .iadd_imm_s(self.locals_ptr, (self.plan.nlocals * 8) as i64);
+                let scratch_offset = (self.total_locals() * 8) as i64;
+                let scratch = self.builder.ins().iadd_imm_s(self.locals_ptr, scratch_offset);
                 let ctx = self.builder.use_var(self.vars.ctx);
                 let call = self.builder.ins().call(
                     self.subscr_func,
@@ -706,10 +704,8 @@ impl Emitter<'_, '_> {
                 let (object, kind) = self.pop(sp);
                 self.ensure_object(kind);
                 let name = self.builder.ins().iconst(types::I64, name_index as i64);
-                let scratch = self
-                    .builder
-                    .ins()
-                    .iadd_imm_s(self.locals_ptr, (self.plan.nlocals * 8) as i64);
+                let scratch_offset = (self.total_locals() * 8) as i64;
+                let scratch = self.builder.ins().iadd_imm_s(self.locals_ptr, scratch_offset);
                 let ctx = self.builder.use_var(self.vars.ctx);
                 let code = self.builder.use_var(self.vars.code);
                 let call = self.builder.ins().call(
@@ -897,7 +893,7 @@ impl Emitter<'_, '_> {
         let callable = sp
             .checked_sub(nargs + 2)
             .ok_or(BlockReason::Malformed)?;
-        let base = self.plan.nlocals + 1;
+        let base = self.total_locals() + 1;
         for argument in 0..nargs {
             let slot = sp - nargs + argument;
             let payload = self.builder.use_var(self.vars.stack_payload[slot]);

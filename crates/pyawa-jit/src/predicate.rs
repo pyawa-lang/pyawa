@@ -257,6 +257,10 @@ pub struct Plan {
     pub stacksize: usize,
     /// `for ... in range(...)` 改写后要守卫的 `range` 名字下标。
     pub range_guards: Vec<usize>,
+    /// 改写新增的隐藏影子局部数（帧的真实 `nlocals` 之外）。
+    pub extra_locals: usize,
+    /// 进帧时要预填的隐藏局部：`(容器局部槽, 隐藏长度槽)`。
+    pub initialized_locals: Vec<(usize, usize)>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -275,16 +279,22 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         return Err(BlockReason::TooLarge);
     }
     let instructions = decode_all(code).ok_or(BlockReason::Malformed)?;
+    let nlocals = code.nlocals();
     let rewritten = crate::range::rewrite(code, &instructions);
     let (instructions, range_guards) = match rewritten? {
         Some((rewritten, guards)) => (rewritten, guards),
         None => (instructions, Vec::new()),
     };
+    let rewritten = crate::for_each::rewrite(code, &instructions, nlocals);
+    let (instructions, extra_locals, initialized_locals) = match rewritten? {
+        Some((rewritten, extra, initialized)) => (rewritten, extra, initialized),
+        None => (instructions, 0, Vec::new()),
+    };
     if !has_back_edge(&instructions) {
         return Err(BlockReason::NoBackEdge);
     }
+    let local_limit = nlocals + extra_locals;
     let boundaries: Vec<usize> = instructions.iter().map(|item| item.offset).collect();
-    let nlocals = code.nlocals();
     let intrinsics = intrinsic_calls(code, &instructions);
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
@@ -301,28 +311,28 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         }
         match name {
             "LOAD_FAST" | "LOAD_FAST_BORROW" | "STORE_FAST" => {
-                if instruction.oparg as usize >= nlocals {
+                if instruction.oparg as usize >= local_limit {
                     return Err(BlockReason::Malformed);
                 }
             }
             "LOAD_FAST_LOAD_FAST" | "LOAD_FAST_BORROW_LOAD_FAST_BORROW" => {
                 let high = (instruction.oparg >> 4) as usize;
                 let low = (instruction.oparg & 0x0F) as usize;
-                if high >= nlocals || low >= nlocals {
+                if high >= local_limit || low >= local_limit {
                     return Err(BlockReason::Malformed);
                 }
             }
             "STORE_FAST_LOAD_FAST" => {
                 let store = (instruction.oparg >> 4) as usize;
                 let load = (instruction.oparg & 0x0F) as usize;
-                if store >= nlocals || load >= nlocals {
+                if store >= local_limit || load >= local_limit {
                     return Err(BlockReason::Malformed);
                 }
             }
             "STORE_FAST_STORE_FAST" => {
                 let high = (instruction.oparg >> 4) as usize;
                 let low = (instruction.oparg & 0x0F) as usize;
-                if high >= nlocals || low >= nlocals {
+                if high >= local_limit || low >= local_limit {
                     return Err(BlockReason::Malformed);
                 }
             }
@@ -399,7 +409,15 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
     if !saw_return {
         return Err(BlockReason::Malformed);
     }
-    Ok(Plan { instructions, constants, nlocals, stacksize: code.stacksize(), range_guards })
+    Ok(Plan {
+        instructions,
+        constants,
+        nlocals,
+        stacksize: code.stacksize(),
+        range_guards,
+        extra_locals,
+        initialized_locals,
+    })
 }
 
 /// 解出全部指令；任何解码错误都当形状不合法（不猜）。

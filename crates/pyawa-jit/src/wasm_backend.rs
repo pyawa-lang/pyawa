@@ -49,7 +49,7 @@ struct Scratch {
 }
 
 thread_local! {
-    static CACHE: RefCell<HashMap<u32, Result<(usize, Vec<usize>, Vec<(usize, usize)>), BlockReason>>> =
+    static CACHE: RefCell<HashMap<u32, Result<(usize, Vec<usize>, Vec<(usize, usize)>, usize, Vec<(usize, usize)>), BlockReason>>> =
         RefCell::new(HashMap::new());
     static SCRATCH: RefCell<Scratch> = const { RefCell::new(Scratch {
         locals: Vec::new(),
@@ -63,7 +63,7 @@ pub(crate) fn prepare(
     instance: &Instance,
     code: &CodeObject,
     token: u32,
-) -> Result<(usize, Vec<usize>, Vec<(usize, usize)>), BlockReason> {
+) -> Result<(usize, Vec<usize>, Vec<(usize, usize)>, usize, Vec<(usize, usize)>), BlockReason> {
     CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         if let Some(entry) = cache.get(&token) {
@@ -79,7 +79,7 @@ fn compile(
     instance: &Instance,
     code: &CodeObject,
     token: u32,
-) -> Result<(usize, Vec<usize>, Vec<(usize, usize)>), BlockReason> {
+) -> Result<(usize, Vec<usize>, Vec<(usize, usize)>, usize, Vec<(usize, usize)>), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
     let intrinsics = predicate::intrinsic_calls(code, &plan.instructions);
     let mut intrinsic_guards = Vec::new();
@@ -116,6 +116,8 @@ fn compile(
             plan.nlocals,
             crate::analysis::global_slots(&plan),
             intrinsic_guards,
+            plan.extra_locals,
+            plan.initialized_locals.clone(),
         ))
     } else {
         Err(BlockReason::UnsupportedTarget)
@@ -130,6 +132,8 @@ pub(crate) fn run<'a>(
     nlocals: usize,
     global_indices: &[usize],
     intrinsic_guards: &[(usize, usize)],
+    extra_locals: usize,
+    initialized_locals: &[(usize, usize)],
 ) -> Option<Value<'a>> {
     if instance.interrupted() {
         return None;
@@ -194,6 +198,20 @@ pub(crate) fn run<'a>(
                 Ok(None) => {}
                 Err(_) => return None,
             }
+        }
+        for &(container_slot, hidden_slot) in initialized_locals {
+            let raw = match frame.local(container_slot) {
+                Ok(Some(raw)) => raw,
+                _ => return None,
+            };
+            let ty = instance.type_of(raw);
+            let list = instance.type_named("list")?;
+            let tuple = instance.type_named("tuple")?;
+            if ty != list && ty != tuple {
+                return None;
+            }
+            locals[hidden_slot] = instance.length_of(raw)? as i64;
+            kinds[hidden_slot] = KIND_INT;
         }
         // SAFETY: 三个指针都指向本次调用存活的 `Vec`；宿主只在该调用期间使用。
         let state = instance as *const Instance as i32;

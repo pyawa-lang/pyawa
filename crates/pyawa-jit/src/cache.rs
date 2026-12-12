@@ -30,6 +30,10 @@ pub struct MachineCode {
     pub globals: Vec<usize>,
     /// 纯内建调用守卫：`(co_names 下标, 编译时的内建函数对象地址)`。
     pub intrinsics: Vec<(usize, usize)>,
+    /// 改写新增的隐藏影子局部数（帧 `nlocals` 之外）。
+    pub extra_locals: usize,
+    /// 进帧时要预填的隐藏局部：`(容器局部槽, 隐藏长度槽)`。
+    pub initialized_locals: Vec<(usize, usize)>,
 }
 
 /// 一个 token 的编译结论（只判一次，结论固定）。
@@ -134,6 +138,8 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32, cache: &mut Cache
                 nlocals: plan.nlocals,
                 globals: crate::analysis::global_slots(&plan),
                 intrinsics: intrinsic_guards,
+                extra_locals: plan.extra_locals,
+                initialized_locals: plan.initialized_locals.clone(),
             })
         }
         Err(reason) => Entry::Rejected(reason),

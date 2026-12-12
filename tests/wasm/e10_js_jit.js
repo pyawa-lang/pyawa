@@ -137,6 +137,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'for_each',
+    // `for x in values`（精确 list/tuple）改写成隐藏下标 while；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def total(values):',
+      '    s = 0',
+      '    for x in values:',
+      '        s = s + x',
+      '    return s',
+      'print(total([10, 20, 30]))',
+    ].join('\n'),
+  },
+  {
     name: 'minmax',
     // 纯内建 min/max 双参；B 编译，A 回落。
     expect: 'run',
