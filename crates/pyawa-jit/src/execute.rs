@@ -92,6 +92,7 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
     // SAFETY: 入口由本线程的 `JITModule` 持有（`machine_code` 的生命周期覆盖本次调用），
     // 签名与 `codegen::compile` 声明的一致；三个指针都指向本次调用存活的局部缓冲。
     let function: CompiledFn = unsafe { core::mem::transmute(machine.entry) };
+    crate::attr::begin_frame();
     let tag = unsafe {
         function(
             locals.as_mut_ptr(),
@@ -104,11 +105,47 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
         )
     };
     match tag {
-        TAG_INT => Some(small_or_object(instance, out)),
-        TAG_BOOL => Some(Value::Bool(out != 0)),
-        // `TAG_FALLBACK`（以及任何越界标签）一律交回解释器：机器码没有写过帧。
-        _ => None,
+        TAG_INT => {
+            crate::attr::commit_frame(instance, code);
+            Some(small_or_object(instance, out))
+        }
+        TAG_BOOL => {
+            crate::attr::commit_frame(instance, code);
+            Some(Value::Bool(out != 0))
+        }
+        // `TAG_FALLBACK`：写缓冲丢弃，对象从未被改过。
+        _ => {
+            crate::attr::discard_frame();
+            None
+        }
     }
+}
+
+/// `STORE_ATTR` 的唯一 helper：只暂存普通实例字典的 int 写，帧成功才提交。
+#[allow(improper_ctypes_definitions)]
+pub(crate) unsafe extern "C" fn store_attr(
+    instance: *const (),
+    code: *const CodeObject,
+    object: i64,
+    name_index: i64,
+    payload: i64,
+) -> i64 {
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    let Some(code) = (unsafe { code.as_ref() }) else {
+        return 0;
+    };
+    let Some(object) = NonNull::new(object as *mut Header) else {
+        return 0;
+    };
+    i64::from(crate::attr::stage_store_attr(
+        instance,
+        code,
+        object,
+        name_index as usize,
+        payload,
+    ))
 }
 
 /// `LOAD_ATTR` 的唯一 helper：**只查实例字典**，只接精确 `int`。
@@ -130,23 +167,11 @@ pub(crate) unsafe extern "C" fn load_attr(
     let Some(code) = (unsafe { code.as_ref() }) else {
         return 0;
     };
-    let Some(name) = code.name_at(name_index as usize) else {
-        return 0;
-    };
     let Some(object) = NonNull::new(object as *mut Header) else {
         return 0;
     };
     // SAFETY: object 是帧里存活的对象（借用，帧持有引用）。
-    let Some(dict) = instance.instance_attributes_of(object) else {
-        return 0;
-    };
-    let Some(value) = instance.dict_get(dict, name) else {
-        return 0;
-    };
-    if instance.type_of(value) != instance.singletons().int_type() {
-        return 0;
-    }
-    let Some(payload) = instance.int_value(value) else {
+    let Some(payload) = crate::attr::load_attr_int(instance, code, object, name_index as usize) else {
         return 0;
     };
     if out.is_null() {

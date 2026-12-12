@@ -124,6 +124,10 @@ fn build_cache() -> Option<Cache> {
         "pyawa_jit_load_attr",
         crate::execute::load_attr as *const u8,
     );
+    builder.symbol(
+        "pyawa_jit_store_attr",
+        crate::execute::store_attr as *const u8,
+    );
     let module = JITModule::new(builder);
     Some(Cache { module, entries: HashMap::new(), code_bytes: 0, exhausted: false })
 }

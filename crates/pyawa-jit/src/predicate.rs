@@ -249,6 +249,11 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                     return Err(BlockReason::Malformed);
                 }
             }
+            "STORE_ATTR" => {
+                if instruction.oparg as usize >= code.name_count() {
+                    return Err(BlockReason::Malformed);
+                }
+            }
             "LOAD_CONST" => {
                 let index = instruction.oparg as usize;
                 let raw = code.constant(index).ok_or(BlockReason::NonIntegerConst)?;
@@ -341,6 +346,7 @@ fn is_supported(name: &str) -> bool {
             | "SWAP"
             | "LOAD_GLOBAL"
             | "LOAD_ATTR"
+            | "STORE_ATTR"
             | "UNARY_NEGATIVE"
             | "UNARY_INVERT"
             | "UNARY_NOT"

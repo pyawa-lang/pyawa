@@ -111,9 +111,12 @@ function createJit(wasm) {
               raw[2] === 0x73 && raw[3] === 0x6d) {
             var module = new WebAssembly.Module(raw);
             var imports = { env: { memory: wasm.memory } };
-            var helper = (wasm.exports || wasm).pyawa_wasm_jit_load_attr;
-            if (typeof helper === 'function') {
-              imports.env.pyawa_wasm_jit_load_attr = helper;
+            var exports = wasm.exports || wasm;
+            if (typeof exports.pyawa_wasm_jit_load_attr === 'function') {
+              imports.env.pyawa_wasm_jit_load_attr = exports.pyawa_wasm_jit_load_attr;
+            }
+            if (typeof exports.pyawa_wasm_jit_store_attr === 'function') {
+              imports.env.pyawa_wasm_jit_store_attr = exports.pyawa_wasm_jit_store_attr;
             }
             var instance = new WebAssembly.Instance(module, imports);
             table[token] = { kind: 'wasm', instance: instance, nlocals: nlocals | 0 };

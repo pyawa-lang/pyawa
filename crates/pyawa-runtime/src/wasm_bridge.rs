@@ -178,27 +178,44 @@ pub extern "C" fn pyawa_wasm_jit_load_attr(
     // SAFETY: instance 是本次 JIT 帧的 Instance 指针；code 是它的 CodeObject 指针。
     let instance = unsafe { &*instance };
     let code = unsafe { &*code.cast::<CodeObject>() };
-    let Some(name) = code.name_at(name_index as usize) else {
-        return 0;
-    };
     let Some(object) = NonNull::new(object as *mut Header) else {
         return 0;
     };
-    let Some(dict) = instance.instance_attributes_of(object) else {
-        return 0;
-    };
-    let Some(value) = instance.dict_get(dict, name) else {
-        return 0;
-    };
-    if instance.type_of(value) != instance.singletons().int_type() {
-        return 0;
-    }
-    let Some(payload) = instance.int_value(value) else {
+    let Some(payload) = pyawa_jit::attr::load_attr_int(instance, code, object, name_index as usize)
+    else {
         return 0;
     };
     // SAFETY: out 指向 JIT 影子数组末尾那一格（宿主编排保证）。
     unsafe { *out = payload };
     1
+}
+
+/// **JIT 属性写 helper**（wasm-to-wasm）：只暂存普通实例字典的 int 写，帧成功才提交。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_store_attr(
+    instance: *const Instance,
+    code: *const c_void,
+    object: i64,
+    name_index: i64,
+    payload: i64,
+) -> i32 {
+    if instance.is_null() || code.is_null() {
+        return 0;
+    }
+    // SAFETY: instance/code 由 JIT 帧保证存活。
+    let instance = unsafe { &*instance };
+    let code = unsafe { &*code.cast::<CodeObject>() };
+    let Some(object) = NonNull::new(object as *mut Header) else {
+        return 0;
+    };
+    i32::from(pyawa_jit::attr::stage_store_attr(
+        instance,
+        code,
+        object,
+        name_index as usize,
+        payload,
+    ))
 }
 
 /// **JS 侧基础签名构造**：`nparams` 个位置形参（未标注、无默认值），供 `pa_register`（`AB-25`

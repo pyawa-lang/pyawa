@@ -151,6 +151,7 @@ pub(crate) fn run<'a>(
         // SAFETY: 三个指针都指向本次调用存活的 `Vec`；宿主只在该调用期间使用。
         let state = instance as *const Instance as i32;
         let code_ptr = code as *const CodeObject as i32;
+        crate::attr::begin_frame();
         let tag = unsafe {
             pa_host_jit_run(
                 token as i32,
@@ -163,9 +164,18 @@ pub(crate) fn run<'a>(
             )
         };
         match tag {
-            TAG_INT => Some(small_or_object(instance, out[0])),
-            TAG_BOOL => Some(Value::Bool(out[0] != 0)),
-            _ => None,
+            TAG_INT => {
+                crate::attr::commit_frame(instance, code);
+                Some(small_or_object(instance, out[0]))
+            }
+            TAG_BOOL => {
+                crate::attr::commit_frame(instance, code);
+                Some(Value::Bool(out[0] != 0))
+            }
+            _ => {
+                crate::attr::discard_frame();
+                None
+            }
         }
     })
 }

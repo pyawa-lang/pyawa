@@ -86,6 +86,17 @@ pub fn compile(
         .declare_function("pyawa_jit_load_attr", Linkage::Import, &attr_signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
 
+    let mut store_signature = module.make_signature();
+    store_signature.params.push(AbiParam::new(pointer)); // Instance
+    store_signature.params.push(AbiParam::new(pointer)); // CodeObject
+    store_signature.params.push(AbiParam::new(types::I64)); // object
+    store_signature.params.push(AbiParam::new(types::I64)); // name index
+    store_signature.params.push(AbiParam::new(types::I64)); // payload
+    store_signature.returns.push(AbiParam::new(types::I64));
+    let store_func_id = module
+        .declare_function("pyawa_jit_store_attr", Linkage::Import, &store_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
+
     let analysis = analyze(plan)?;
 
     let mut context = module.make_context();
@@ -93,6 +104,7 @@ pub fn compile(
     context.func.name = UserFuncName::user(0, func.as_u32());
     let mut builder_context = FunctionBuilderContext::new();
     let attr_func = module.declare_func_in_func(attr_func_id, &mut context.func);
+    let store_func = module.declare_func_in_func(store_func_id, &mut context.func);
     build_function(
         &mut context.func,
         &mut builder_context,
@@ -100,6 +112,7 @@ pub fn compile(
         plan,
         &analysis,
         attr_func,
+        store_func,
     )?;
 
     module.define_function(func, &mut context).map_err(|_| BlockReason::UnsupportedTarget)?;
@@ -151,6 +164,7 @@ fn build_function(
     plan: &Plan,
     analysis: &Analysis,
     attr_func: FuncRef,
+    store_func: FuncRef,
 ) -> Result<(), BlockReason> {
     let pointer = target.pointer_type();
     let mut builder = FunctionBuilder::new(func, builder_context);
@@ -213,6 +227,7 @@ fn build_function(
         bail,
         interrupt_signature,
         attr_func,
+        store_func,
         locals_ptr,
         trusted,
     };
@@ -291,6 +306,7 @@ struct Emitter<'a, 'b> {
     bail: Block,
     interrupt_signature: SigRef,
     attr_func: FuncRef,
+    store_func: FuncRef,
     locals_ptr: Value,
     trusted: MemFlagsData,
 }
@@ -348,6 +364,15 @@ impl Emitter<'_, '_> {
         let a = self.builder.ins().icmp(IntCC::Equal, kind, zero);
         let b = self.builder.ins().icmp(IntCC::Equal, kind, one);
         let ok = self.builder.ins().bor(a, b);
+        let one8 = self.builder.ins().iconst(types::I8, 1);
+        let bad = self.builder.ins().bxor(ok, one8);
+        self.bail_if(bad);
+    }
+
+    /// 只接**精确 int**（`bool` 也不算；`STORE_ATTR` 的值不能把 `True` 写成 `1`）。
+    fn ensure_int(&mut self, kind: Value) {
+        let zero = self.kind(0);
+        let ok = self.builder.ins().icmp(IntCC::Equal, kind, zero);
         let one8 = self.builder.ins().iconst(types::I8, 1);
         let bad = self.builder.ins().bxor(ok, one8);
         self.bail_if(bad);
@@ -452,6 +477,24 @@ impl Emitter<'_, '_> {
                 let payload = self.builder.ins().load(types::I64, self.trusted, globals, offset);
                 let kind = self.kind(KIND_INT);
                 self.push(sp, payload, kind);
+            }
+            "STORE_ATTR" => {
+                let name_index = instruction.oparg as usize;
+                let (object, object_kind) = self.pop(sp);
+                let (value, value_kind) = self.pop(sp - 1);
+                self.ensure_object(object_kind);
+                self.ensure_int(value_kind);
+                let name = self.builder.ins().iconst(types::I64, name_index as i64);
+                let ctx = self.builder.use_var(self.vars.ctx);
+                let code = self.builder.use_var(self.vars.code);
+                let call = self.builder.ins().call(
+                    self.store_func,
+                    &[ctx, code, object, name, value],
+                );
+                let tag = self.builder.inst_results(call)[0];
+                let zero = self.builder.ins().iconst(types::I64, 0);
+                let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+                self.bail_if(bad);
             }
             "LOAD_ATTR" => {
                 let name_index = (instruction.oparg >> 1) as usize;

@@ -296,6 +296,17 @@ impl<'a> Emitter<'a> {
         self.end();
     }
 
+    /// 只接精确 int（bool 不算）。
+    fn ensure_int(&mut self, slot: usize) {
+        self.local_get(self.tloc(slot));
+        self.i32_const(0);
+        self.i32_eq();
+        self.i32_eqz();
+        self.if_empty();
+        self.return_zero();
+        self.end();
+    }
+
     /// `LOAD_ATTR` 的 base 必须是对象句柄。
     fn ensure_object(&mut self, slot: usize) {
         self.local_get(self.tloc(slot));
@@ -358,15 +369,17 @@ impl<'a> Emitter<'a> {
     fn finish(self) -> Vec<u8> {
         let mut module = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
         // type 0: run (locals,kinds,out,globals,state,code) -> i32
-        // type 1: helper (state,code,object,name_index,payload_ptr) -> i32
+        // type 1: load helper (state,code,object,name_index,payload_ptr) -> i32
+        // type 2: store helper (state,code,object,name_index,payload) -> i32
         let mut types = Vec::new();
-        types.push(0x02);
+        types.push(0x03);
         types.extend_from_slice(&[0x60, 0x06, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
+        types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7e, 0x01, 0x7f]);
         push_section(&mut module, 1, &types);
-        // imports: env.memory (min 0) + env.pyawa_wasm_jit_load_attr (type 1)
+        // imports: env.memory + env.pyawa_wasm_jit_load_attr + env.pyawa_wasm_jit_store_attr
         let mut import = Vec::new();
-        import.push(0x02);
+        import.push(0x03);
         import.push(0x03);
         import.extend_from_slice(b"env");
         import.push(0x06);
@@ -380,16 +393,22 @@ impl<'a> Emitter<'a> {
         import.extend_from_slice(b"pyawa_wasm_jit_load_attr");
         import.push(0x00); // func
         import.push(0x01); // type 1
+        import.push(0x03);
+        import.extend_from_slice(b"env");
+        import.push(25);
+        import.extend_from_slice(b"pyawa_wasm_jit_store_attr");
+        import.push(0x00); // func
+        import.push(0x02); // type 2
         push_section(&mut module, 2, &import);
         // function: one defined function, type 0
         push_section(&mut module, 3, &[0x01, 0x00]);
-        // export "run" = func index 1 (0 is the imported helper)
+        // export "run" = func index 2 (0/1 are the imported helpers)
         let mut export = Vec::new();
         export.push(0x01);
         export.push(0x03);
         export.extend_from_slice(b"run");
         export.push(0x00);
-        export.push(0x01);
+        export.push(0x02);
         push_section(&mut module, 7, &export);
         // code
         let mut body = Vec::new();
@@ -567,6 +586,22 @@ impl<'a> Emitter<'a> {
                 self.local_set(self.sloc(sp));
                 self.i32_const(KIND_INT);
                 self.local_set(self.tloc(sp));
+            }
+            "STORE_ATTR" => {
+                let object_slot = sp - 1;
+                let value_slot = sp - 2;
+                self.ensure_object(object_slot);
+                self.ensure_int(value_slot);
+                self.local_get(4); // state
+                self.local_get(5); // code
+                self.local_get(self.sloc(object_slot));
+                self.i64_const(instruction.oparg as i64);
+                self.local_get(self.sloc(value_slot));
+                self.call(1);
+                self.i32_eqz();
+                self.if_empty();
+                self.return_zero();
+                self.end();
             }
             "LOAD_ATTR" => {
                 let slot = sp - 1;

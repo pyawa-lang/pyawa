@@ -17,6 +17,7 @@ use std::io::Write;
 use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome};
 
 mod analysis;
+pub mod attr;
 #[cfg(all(any(target_arch = "wasm32", test), feature = "js-source-jit"))]
 mod js_codegen;
 mod ledger;
