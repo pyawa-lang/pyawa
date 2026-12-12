@@ -80,7 +80,8 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
         let ty = instance.type_of(raw);
         let list = instance.type_named("list")?;
         let tuple = instance.type_named("tuple")?;
-        if ty != list && ty != tuple {
+        let range = instance.type_named("range")?;
+        if ty != list && ty != tuple && ty != range {
             return None;
         }
         let length = instance.length_of(raw)?;

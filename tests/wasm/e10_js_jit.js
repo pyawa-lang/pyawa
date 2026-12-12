@@ -153,6 +153,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'for_range_obj',
+    // `for x in range_object`：核心 length_of/sequence_int_at 支持 range；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def total(values):',
+      '    s = 0',
+      '    for x in values:',
+      '        s = s + x',
+      '    return s',
+      'print(total(range(4)))',
+    ].join('\n'),
+  },
+  {
     name: 'for_each',
     // `for x in values`（精确 list/tuple）改写成隐藏下标 while；B 编译，A 回落。
     expect: 'run',

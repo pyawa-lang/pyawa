@@ -33,7 +33,23 @@ impl Instance {
     pub fn sequence_int_at(&self, object: NonNull<Header>, index: i64) -> Option<i64> {
         let list_type = self.hot_type(HotId::List)?;
         let tuple_type = self.hot_type(HotId::Tuple)?;
+        let range_type = self.hot_type(HotId::Range);
         let ty = self.type_of(object);
+        if Some(ty) == range_type {
+            // SAFETY: 类型身份已确认。
+            let range = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::RangeObject>() };
+            if range.long_range() {
+                return None;
+            }
+            let count = range.count();
+            let index = if index < 0 { index + count } else { index };
+            if index < 0 || index >= count {
+                return None;
+            }
+            return range
+                .start()
+                .checked_add(index.checked_mul(range.step())?);
+        }
         // SAFETY: 类型身份已确认。
         let item = if ty == list_type {
             let items = unsafe { &*object.as_ptr().cast::<ListObject>() }.items();
@@ -287,6 +303,11 @@ impl Instance {
         {
             // SAFETY: 同上。
             return Some(unsafe { &*object.as_ptr().cast::<TupleObject>() }.len());
+        }
+        if Some(ty) == self.hot_type(HotId::Range) {
+            // SAFETY: 类型身份已确认。
+            let range = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::RangeObject>() };
+            return usize::try_from(range.count()).ok();
         }
         None
     }
