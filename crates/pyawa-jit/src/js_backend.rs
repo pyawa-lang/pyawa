@@ -126,6 +126,7 @@ fn compile(
         || !plan.builtin_callables.is_empty()
         || !plan.object_globals.is_empty()
         || !plan.method_calls.is_empty()
+        || !plan.general_method_calls.is_empty()
     {
         return Err(BlockReason::UnsupportedInstruction);
     }

@@ -238,6 +238,52 @@ pub(crate) unsafe extern "C" fn call_tail(
     crate::call::call_tail_values(instance, code, callable_payload, callable_kind, &args, out)
 }
 
+/// **方法调用 helper**（tail/discard）：object/name/args 交给 `call_method_tail_values`。
+#[allow(unsafe_code)]
+pub(crate) unsafe extern "C" fn call_method(
+    instance: *const (),
+    code: *const CodeObject,
+    object_payload: i64,
+    object_kind: i64,
+    name_index: i64,
+    args_payload: *const i64,
+    args_kind: *const i64,
+    nargs: i64,
+    out: *mut i64,
+) -> i64 {
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    let Some(code) = (unsafe { code.as_ref() }) else {
+        return 0;
+    };
+    let Ok(nargs) = usize::try_from(nargs) else {
+        return 0;
+    };
+    let Ok(name_index) = usize::try_from(name_index) else {
+        return 0;
+    };
+    if nargs > CALL_SCRATCH {
+        return 0;
+    }
+    let mut args = Vec::with_capacity(nargs);
+    for index in 0..nargs {
+        args.push((
+            unsafe { *args_payload.add(index) },
+            unsafe { *args_kind.add(index) as u8 },
+        ));
+    }
+    crate::call::call_method_tail_values(
+        instance,
+        code,
+        object_payload,
+        object_kind,
+        name_index,
+        &args,
+        out,
+    )
+}
+
 /// for-each 的下标读取 helper：list/tuple/range/dict 键/set 元素（精确 int）。
 #[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn iter(

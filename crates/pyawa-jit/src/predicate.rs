@@ -287,6 +287,8 @@ pub struct Plan {
     pub iter_subscripts: Vec<usize>,
     /// 精确 int 方法调用：`(LOAD_ATTR 偏移, CALL 偏移, 内建 id)`。
     pub method_calls: Vec<(usize, usize, u8)>,
+    /// 通用方法调用（tail/discard）：`(LOAD_ATTR 偏移, CALL 偏移, 名字下标, 实参数)`。
+    pub general_method_calls: Vec<(usize, usize, usize, usize)>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -390,6 +392,60 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
             .find(|(load, call, _)| *load == offset || *call == offset)
             .map(|(_, _, id)| *id)
     };
+    let tail_or_discard = |call_index: usize| -> Option<()> {
+        let next = instructions.get(call_index + 1)?;
+        let next_name = opname(u16::from(next.opcode));
+        if next_name == Some("RETURN_VALUE") {
+            return (call_index + 2 == instructions.len()).then_some(());
+        }
+        if next_name == Some("POP_TOP") {
+            let load = instructions.get(call_index + 2)?;
+            let ret = instructions.get(call_index + 3)?;
+            let load_name = opname(u16::from(load.opcode));
+            let load_ok = load_name == Some("LOAD_SMALL_INT")
+                || matches!(load_name, Some("LOAD_FAST" | "LOAD_FAST_BORROW"));
+            return (load_ok
+                && opname(u16::from(ret.opcode)) == Some("RETURN_VALUE")
+                && call_index + 4 == instructions.len())
+            .then_some(());
+        }
+        None
+    };
+    let mut general_method_calls = Vec::new();
+    for index in 0..instructions.len().saturating_sub(1) {
+        let load = instructions[index];
+        if opname(u16::from(load.opcode)) != Some("LOAD_ATTR") || load.oparg & 1 == 0 {
+            continue;
+        }
+        let name_index = (load.oparg >> 1) as usize;
+        if matches!(code.name_at(name_index), Some("bit_length" | "bit_count")) {
+            continue;
+        }
+        let mut call_index = index + 1;
+        while call_index < instructions.len()
+            && opname(u16::from(instructions[call_index].opcode)) != Some("CALL")
+        {
+            call_index += 1;
+        }
+        if call_index >= instructions.len() {
+            continue;
+        }
+        let call = instructions[call_index];
+        if tail_or_discard(call_index).is_some() {
+            general_method_calls.push((
+                load.offset,
+                call.offset,
+                name_index,
+                call.oparg as usize,
+            ));
+        }
+    }
+    let general_at = |offset: usize| {
+        general_method_calls
+            .iter()
+            .find(|(load, call, _, _)| *load == offset || *call == offset)
+            .copied()
+    };
 
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
@@ -449,7 +505,10 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
             }
             "LOAD_ATTR" => {
                 // 低位是方法形态：只接精确 int 的 bit_length/bit_count（Plan 已配好 CALL）。
-                if instruction.oparg & 1 != 0 && method_at(instruction.offset).is_none() {
+                if instruction.oparg & 1 != 0
+                    && method_at(instruction.offset).is_none()
+                    && general_at(instruction.offset).is_none()
+                {
                     return Err(BlockReason::UnsupportedInstruction);
                 }
                 if (instruction.oparg >> 1) as usize >= code.name_count() {
@@ -467,6 +526,12 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                 }
                 if method_at(instruction.offset).is_some() {
                     if instruction.oparg != 0 {
+                        return Err(BlockReason::UnsupportedInstruction);
+                    }
+                    continue;
+                }
+                if let Some((_, _, _, nargs)) = general_at(instruction.offset) {
+                    if instruction.oparg as usize != nargs {
                         return Err(BlockReason::UnsupportedInstruction);
                     }
                     continue;
@@ -546,6 +611,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         object_globals,
         iter_subscripts,
         method_calls,
+        general_method_calls,
     })
 }
 

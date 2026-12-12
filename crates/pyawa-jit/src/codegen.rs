@@ -111,6 +111,21 @@ pub fn compile(
         .declare_function("pyawa_jit_call_tail", Linkage::Import, &call_signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
 
+    let mut method_signature = module.make_signature();
+    method_signature.params.push(AbiParam::new(pointer)); // Instance
+    method_signature.params.push(AbiParam::new(pointer)); // CodeObject
+    method_signature.params.push(AbiParam::new(types::I64)); // object payload
+    method_signature.params.push(AbiParam::new(types::I64)); // object kind
+    method_signature.params.push(AbiParam::new(types::I64)); // name index
+    method_signature.params.push(AbiParam::new(pointer)); // args payload
+    method_signature.params.push(AbiParam::new(pointer)); // args kinds
+    method_signature.params.push(AbiParam::new(types::I64)); // nargs
+    method_signature.params.push(AbiParam::new(pointer)); // out
+    method_signature.returns.push(AbiParam::new(types::I64));
+    let method_func_id = module
+        .declare_function("pyawa_jit_call_method", Linkage::Import, &method_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
+
     let mut subscr_signature = module.make_signature();
     subscr_signature.params.push(AbiParam::new(pointer)); // Instance
     subscr_signature.params.push(AbiParam::new(types::I64)); // object
@@ -167,6 +182,7 @@ pub fn compile(
     let attr_func = module.declare_func_in_func(attr_func_id, &mut context.func);
     let store_func = module.declare_func_in_func(store_func_id, &mut context.func);
     let call_func = module.declare_func_in_func(call_func_id, &mut context.func);
+    let method_func = module.declare_func_in_func(method_func_id, &mut context.func);
     let subscr_func = module.declare_func_in_func(subscr_func_id, &mut context.func);
     let iter_func = module.declare_func_in_func(iter_func_id, &mut context.func);
     let store_subscr_func = module.declare_func_in_func(store_subscr_func_id, &mut context.func);
@@ -180,6 +196,7 @@ pub fn compile(
         attr_func,
         store_func,
         call_func,
+        method_func,
         subscr_func,
         iter_func,
         store_subscr_func,
@@ -238,6 +255,7 @@ fn build_function(
     attr_func: FuncRef,
     store_func: FuncRef,
     call_func: FuncRef,
+    method_func: FuncRef,
     subscr_func: FuncRef,
     iter_func: FuncRef,
     store_subscr_func: FuncRef,
@@ -307,6 +325,7 @@ fn build_function(
         attr_func,
         store_func,
         call_func,
+        method_func,
         subscr_func,
         iter_func,
         store_subscr_func,
@@ -359,6 +378,25 @@ fn build_function(
                     break;
                 }
                 "CALL" => {
+                    if let Some((_, _, name_index, _)) = emitter
+                        .plan
+                        .general_method_calls
+                        .iter()
+                        .find(|(_, call, _, _)| *call == instruction.offset)
+                    {
+                        let discard = emitter
+                            .plan
+                            .instructions
+                            .get(index + 1)
+                            .map(|next| opcode::opname(u16::from(next.opcode)) == Some("POP_TOP"))
+                            .unwrap_or(false);
+                        emitter.emit_method_call(&instruction, sp, *name_index, discard)?;
+                        if discard {
+                            index += 2;
+                            continue;
+                        }
+                        break;
+                    }
                     if let Some((_, _, method)) = emitter
                         .plan
                         .method_calls
@@ -438,6 +476,7 @@ struct Emitter<'a, 'b> {
     attr_func: FuncRef,
     store_func: FuncRef,
     call_func: FuncRef,
+    method_func: FuncRef,
     subscr_func: FuncRef,
     iter_func: FuncRef,
     store_subscr_func: FuncRef,
@@ -825,6 +864,11 @@ impl Emitter<'_, '_> {
                         .method_calls
                         .iter()
                         .any(|(load, _, _)| *load == instruction.offset)
+                        || self
+                            .plan
+                            .general_method_calls
+                            .iter()
+                            .any(|(load, _, _, _)| *load == instruction.offset)
                     {
                         let null_payload = self.builder.ins().iconst(types::I64, 0);
                         let null_kind = self.kind(KIND_NULL);
@@ -1008,6 +1052,87 @@ impl Emitter<'_, '_> {
             }
             _ => return Err(BlockReason::UnsupportedInstruction),
         }
+        Ok(())
+    }
+
+    /// 方法调用：把 object/实参拷到影子数组尾部，交给 `call_method` helper。
+    fn emit_method_call(
+        &mut self,
+        instruction: &Instruction,
+        sp: usize,
+        name_index: usize,
+        discard: bool,
+    ) -> Result<(), BlockReason> {
+        let nargs = instruction.oparg as usize;
+        if nargs > CALL_SCRATCH {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        let object_slot = sp
+            .checked_sub(nargs + 2)
+            .ok_or(BlockReason::Malformed)?;
+        let base = self.total_locals() + 1;
+        for argument in 0..nargs {
+            let slot = sp - nargs + argument;
+            let payload = self.builder.use_var(self.vars.stack_payload[slot]);
+            let kind = self.builder.use_var(self.vars.stack_kind[slot]);
+            let offset =
+                i32::try_from((base + argument) * 8).map_err(|_| BlockReason::Malformed)?;
+            let address = self.builder.ins().iadd_imm_s(self.locals_ptr, i64::from(offset));
+            self.builder.ins().store(self.trusted, payload, address, 0);
+            let kind_address =
+                self.builder.ins().iadd_imm_s(self.kinds_ptr, i64::from(offset));
+            self.builder.ins().store(self.trusted, kind, kind_address, 0);
+        }
+        let object_payload = self.builder.use_var(self.vars.stack_payload[object_slot]);
+        let object_kind = self.builder.use_var(self.vars.stack_kind[object_slot]);
+        let base_offset = i32::try_from(base * 8).map_err(|_| BlockReason::Malformed)?;
+        let args_payload = self
+            .builder
+            .ins()
+            .iadd_imm_s(self.locals_ptr, i64::from(base_offset));
+        let args_kinds = self
+            .builder
+            .ins()
+            .iadd_imm_s(self.kinds_ptr, i64::from(base_offset));
+        let nargs_value = self.builder.ins().iconst(types::I64, nargs as i64);
+        let name = self.builder.ins().iconst(types::I64, name_index as i64);
+        let out = if discard {
+            self.builder.ins().iconst(types::I64, 0)
+        } else {
+            self.builder.use_var(self.vars.out)
+        };
+        let ctx = self.builder.use_var(self.vars.ctx);
+        let code = self.builder.use_var(self.vars.code);
+        let call = self.builder.ins().call(
+            self.method_func,
+            &[
+                ctx,
+                code,
+                object_payload,
+                object_kind,
+                name,
+                args_payload,
+                args_kinds,
+                nargs_value,
+                out,
+            ],
+        );
+        let tag = self.builder.inst_results(call)[0];
+        if !discard {
+            self.builder.ins().return_(&[tag]);
+            return Ok(());
+        }
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let fallback = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+        self.bail_if(fallback);
+        let four = self.builder.ins().iconst(types::I64, 4);
+        let raised = self.builder.ins().icmp(IntCC::Equal, tag, four);
+        let ret = self.builder.create_block();
+        let cont = self.builder.create_block();
+        self.builder.ins().brif(raised, ret, &[], cont, &[]);
+        self.builder.switch_to_block(ret);
+        self.builder.ins().return_(&[tag]);
+        self.builder.switch_to_block(cont);
         Ok(())
     }
 

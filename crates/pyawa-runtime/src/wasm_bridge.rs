@@ -259,6 +259,47 @@ pub extern "C" fn pyawa_wasm_jit_call_tail(
     ) as i32
 }
 
+/// **方法调用 helper**（wasm-to-wasm tail/discard）。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_call_method(
+    instance: *const Instance,
+    code: *const c_void,
+    object_payload: i64,
+    object_kind: i32,
+    name_index: i64,
+    args_payload: *const i64,
+    args_kinds: *const u8,
+    nargs: i32,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || code.is_null() || args_payload.is_null() || args_kinds.is_null() {
+        return 0;
+    }
+    if nargs < 0 || nargs as usize > pyawa_jit::CALL_SCRATCH {
+        return 0;
+    }
+    let instance = unsafe { &*instance };
+    let code = unsafe { &*code.cast::<CodeObject>() };
+    let nargs = nargs as usize;
+    let mut args = Vec::with_capacity(nargs);
+    for index in 0..nargs {
+        args.push((
+            unsafe { *args_payload.add(index) },
+            unsafe { *args_kinds.add(index) },
+        ));
+    }
+    pyawa_jit::call_method_tail_values(
+        instance,
+        code,
+        object_payload,
+        i64::from(object_kind),
+        usize::try_from(name_index).unwrap_or(usize::MAX),
+        &args,
+        out,
+    ) as i32
+}
+
 /// **for-each 下标 helper**：list/tuple/range/dict 键/set 元素（精确 int）。
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

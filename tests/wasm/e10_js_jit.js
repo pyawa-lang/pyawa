@@ -253,6 +253,22 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'method_general',
+    // 用户类实例方法 tail 调用：core 绑定 method+self；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'class Box:',
+      '    def get(self):',
+      '        return 7',
+      'def run(n, box):',
+      '    i = 0',
+      '    while i < n:',
+      '        i = i + 1',
+      '    return box.get()',
+      'print(run(3, Box()))',
+    ].join('\n'),
+  },
+  {
     name: 'int_methods',
     // 精确 int 的 bit_length()/bit_count() 方法调用（纯 int 结果）；B 编译，A 回落。
     expect: 'run',

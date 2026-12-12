@@ -397,7 +397,7 @@ impl<'a> Emitter<'a> {
         // type 5: store_subscr helper (instance,list,index,payload) -> i32
         // type 6: intrinsic helper (instance,id,payload,kind,out) -> i32
         let mut types = Vec::new();
-        types.push(0x07);
+        types.push(0x08);
         types.extend_from_slice(&[0x60, 0x06, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7e, 0x01, 0x7f]);
@@ -409,10 +409,15 @@ impl<'a> Emitter<'a> {
         types.extend_from_slice(&[
             0x60, 0x09, 0x7f, 0x7e, 0x7e, 0x7f, 0x7e, 0x7f, 0x7e, 0x7f, 0x7f, 0x01, 0x7f,
         ]);
+        // type 7: call_method(instance, code, object, object_kind, name, args_payload,
+        //                     args_kinds, nargs, out) -> i32
+        types.extend_from_slice(&[
+            0x60, 0x09, 0x7f, 0x7f, 0x7e, 0x7f, 0x7e, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f,
+        ]);
         push_section(&mut module, 1, &types);
         // imports: memory + load + store + call + subscr + store_subscr + intrinsic helpers
         let mut import = Vec::new();
-        import.push(0x08);
+        import.push(0x09);
         import.push(0x03);
         import.extend_from_slice(b"env");
         import.push(0x06);
@@ -462,16 +467,22 @@ impl<'a> Emitter<'a> {
         import.extend_from_slice(b"pyawa_wasm_jit_iter");
         import.push(0x00); // func
         import.push(0x04); // type 4（与 subscr 同形）
+        import.push(0x03);
+        import.extend_from_slice(b"env");
+        import.push(26);
+        import.extend_from_slice(b"pyawa_wasm_jit_call_method");
+        import.push(0x00); // func
+        import.push(0x07); // type 7
         push_section(&mut module, 2, &import);
         // function: one defined function, type 0
         push_section(&mut module, 3, &[0x01, 0x00]);
-        // export "run" = func index 7 (0..6 are the imported helpers)
+        // export "run" = func index 8 (0..7 are the imported helpers)
         let mut export = Vec::new();
         export.push(0x01);
         export.push(0x03);
         export.extend_from_slice(b"run");
         export.push(0x00);
-        export.push(0x07);
+        export.push(0x08);
         push_section(&mut module, 7, &export);
         // code
         let mut body = Vec::new();
@@ -509,6 +520,25 @@ impl<'a> Emitter<'a> {
             let name = opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
             match name {
                 "CALL" => {
+                    if let Some((_, _, name_index, _)) = self
+                        .plan
+                        .general_method_calls
+                        .iter()
+                        .find(|(_, call, _, _)| *call == instruction.offset)
+                    {
+                        let discard = self
+                            .plan
+                            .instructions
+                            .get(index + 1)
+                            .map(|next| opname(u16::from(next.opcode)) == Some("POP_TOP"))
+                            .unwrap_or(false);
+                        self.emit_method_call(&instruction, sp, *name_index, discard)?;
+                        if discard {
+                            index += 2;
+                            continue;
+                        }
+                        return Ok(());
+                    }
                     if let Some((_, _, method)) = self
                         .plan
                         .method_calls
@@ -797,6 +827,11 @@ impl<'a> Emitter<'a> {
                         .method_calls
                         .iter()
                         .any(|(load, _, _)| *load == instruction.offset)
+                        || self
+                            .plan
+                            .general_method_calls
+                            .iter()
+                            .any(|(load, _, _, _)| *load == instruction.offset)
                     {
                         self.i64_const(0);
                         self.local_set(self.sloc(sp));
@@ -1030,6 +1065,73 @@ impl<'a> Emitter<'a> {
     }
 
     /// 尾调用：copy callable/args 到影子数组尾部，调 `pyawa_wasm_jit_call_tail`，直接 return。
+    fn emit_method_call(
+        &mut self,
+        instruction: &Instruction,
+        sp: usize,
+        name_index: usize,
+        discard: bool,
+    ) -> Result<(), BlockReason> {
+        let nargs = instruction.oparg as usize;
+        if nargs > CALL_SCRATCH {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        let object_slot = sp
+            .checked_sub(nargs + 2)
+            .ok_or(BlockReason::Malformed)?;
+        let base = self.nlocals + 1;
+        for argument in 0..nargs {
+            let slot = sp - nargs + argument;
+            let offset = ((base + argument) * 8) as i32;
+            self.local_get(0);
+            self.i32_const(offset);
+            self.i32_add();
+            self.local_get(self.sloc(slot));
+            self.i64_store();
+            self.local_get(1);
+            self.i32_const((base + argument) as i32);
+            self.i32_add();
+            self.local_get(self.tloc(slot));
+            self.i32_store8();
+        }
+        self.local_get(4); // state
+        self.local_get(5); // code
+        self.local_get(self.sloc(object_slot));
+        self.local_get(self.tloc(object_slot));
+        self.i64_const(name_index as i64);
+        self.local_get(0);
+        self.i32_const((base * 8) as i32);
+        self.i32_add();
+        self.local_get(1);
+        self.i32_const(base as i32);
+        self.i32_add();
+        self.i32_const(nargs as i32);
+        if discard {
+            self.i32_const(0);
+        } else {
+            self.local_get(2);
+        }
+        self.call(7);
+        if !discard {
+            self.byte(0x0f);
+            return Ok(());
+        }
+        self.local_set(self.tloc(sp - 1));
+        self.local_get(self.tloc(sp - 1));
+        self.i32_eqz();
+        self.if_empty();
+        self.return_zero();
+        self.end();
+        self.local_get(self.tloc(sp - 1));
+        self.i32_const(4);
+        self.i32_eq();
+        self.if_empty();
+        self.local_get(self.tloc(sp - 1));
+        self.byte(0x0f);
+        self.end();
+        Ok(())
+    }
+
     fn emit_call(
         &mut self,
         instruction: &Instruction,

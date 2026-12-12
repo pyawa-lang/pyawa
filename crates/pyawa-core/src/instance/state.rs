@@ -43,6 +43,40 @@ impl Instance {
         }))
     }
 
+    /// **JIT 方法调用**（tail/discard）：按名字绑定方法（函数＋self）或普通可调用属性。
+    ///
+    /// 参数 `args` 是**所有权**（与 [`Self::call_for_jit`] 同契约）；`Attribute::Owned` 的
+    /// 新引用在调用后释放。
+    pub fn call_method_for_jit<'a>(
+        &'a self,
+        object: NonNull<Header>,
+        name: &str,
+        args: Vec<crate::Value<'a>>,
+    ) -> Result<crate::Value<'a>, ExecError> {
+        use crate::executor::Attribute;
+        let attribute =
+            crate::executor::attribute::attribute_lookup(self, object, name)?;
+        match attribute {
+            Attribute::Method { function, this } => {
+                // `this` 是借用；call_for_jit 会为 Object 参数接管所有权 ⇒ 先 retain 一份。
+                let this = self.retain(this);
+                let mut values = Vec::with_capacity(args.len() + 1);
+                values.push(crate::Value::Object(unsafe {
+                    crate::PyRef::from_raw(this, self)
+                }));
+                values.extend(args);
+                self.call_for_jit(function, values)
+            }
+            Attribute::Owned(value) => {
+                let result = self.call_for_jit(value, args);
+                // SAFETY: `Owned` 是 lookup 交出的新引用，调用期间已经用完。
+                unsafe { self.release_object(value.as_ptr()) };
+                result
+            }
+            Attribute::Value(value) => self.call_for_jit(value, args),
+        }
+    }
+
     /// 装/取**模块表**（与 `sys.modules` 同一份 ✓；返回旧的，调用方负责释放）。
     pub fn set_modules(&self, mapping: Option<NonNull<Header>>) -> Option<NonNull<Header>> {
         // **本方法自己 `retain` 新的那一份** ✓（第 199 轮**真 bug 修复** ✗）：模块表有**两处**持有者 ✓

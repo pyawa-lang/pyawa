@@ -152,6 +152,81 @@ fn sum_iterable(instance: &Instance, object: NonNull<Header>, start: i64) -> Opt
     Some(total)
 }
 
+/// **共享方法调用实现**（tail/discard）：`object.name(args)` 经 core 绑定后调用。
+pub fn call_method_tail_values(
+    instance: &Instance,
+    code: &CodeObject,
+    object_payload: i64,
+    object_kind: i64,
+    name_index: usize,
+    args: &[(i64, u8)],
+    out: *mut i64,
+) -> i64 {
+    if args.len() > CALL_SCRATCH || object_kind != i64::from(KIND_OBJECT) {
+        return 0;
+    }
+    let Some(object) = NonNull::new(object_payload as *mut Header) else {
+        return 0;
+    };
+    let Some(name) = code.name_at(name_index) else {
+        return 0;
+    };
+    let mut values = Vec::with_capacity(args.len());
+    for &(payload, kind) in args {
+        match kind {
+            KIND_INT => {
+                if (pyawa_core::SMALL_INT_MIN..=pyawa_core::SMALL_INT_MAX).contains(&payload) {
+                    values.push(Value::small_int(payload));
+                } else {
+                    let pointer = instance.new_int(payload);
+                    values.push(Value::Object(unsafe { PyRef::from_raw(pointer, instance) }));
+                }
+            }
+            1 => values.push(Value::Bool(payload != 0)),
+            KIND_OBJECT => {
+                let Some(pointer) = NonNull::new(payload as *mut Header) else {
+                    return 0;
+                };
+                let held = instance.retain(pointer);
+                values.push(Value::Object(unsafe { PyRef::from_raw(held, instance) }));
+            }
+            _ => return 0,
+        }
+    }
+    crate::attr::commit_frame(instance, code);
+    match instance.call_method_for_jit(object, name, values) {
+        Ok(value) => {
+            if out.is_null() {
+                drop(value);
+                return TAG_INT as i64;
+            }
+            match value {
+                Value::Int(payload) => {
+                    unsafe { *out = payload };
+                    TAG_INT as i64
+                }
+                Value::Bool(flag) => {
+                    unsafe { *out = if flag { 1 } else { 0 } };
+                    TAG_BOOL as i64
+                }
+                Value::None => {
+                    let pointer = instance.retain(instance.singletons().none());
+                    unsafe { *out = pointer.as_ptr() as i64 };
+                    TAG_OBJECT as i64
+                }
+                Value::Object(reference) => {
+                    unsafe { *out = reference.into_raw().as_ptr() as i64 };
+                    TAG_OBJECT as i64
+                }
+            }
+        }
+        Err(error) => {
+            set_error(error);
+            TAG_RAISED as i64
+        }
+    }
+}
+
 /// 纯内建 `len`/`abs` 的求值（无副作用；失败返回 0 让整帧回落）。
 pub fn intrinsic_value(
     instance: &Instance,
