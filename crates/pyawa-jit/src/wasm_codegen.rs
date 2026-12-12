@@ -509,6 +509,16 @@ impl<'a> Emitter<'a> {
             let name = opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
             match name {
                 "CALL" => {
+                    if let Some((_, _, method)) = self
+                        .plan
+                        .method_calls
+                        .iter()
+                        .find(|(_, call, _)| *call == instruction.offset)
+                    {
+                        self.emit_intrinsic(*method, sp);
+                        index += 1;
+                        continue;
+                    }
                     if let Some(intrinsic) = self.intrinsics.get(&instruction.offset) {
                         self.emit_intrinsic(*intrinsic, sp);
                         index += 1;
@@ -781,6 +791,21 @@ impl<'a> Emitter<'a> {
                 self.end();
             }
             "LOAD_ATTR" => {
+                if instruction.oparg & 1 != 0 {
+                    if self
+                        .plan
+                        .method_calls
+                        .iter()
+                        .any(|(load, _, _)| *load == instruction.offset)
+                    {
+                        self.i64_const(0);
+                        self.local_set(self.sloc(sp));
+                        self.i32_const(KIND_NULL);
+                        self.local_set(self.tloc(sp));
+                        return Ok(());
+                    }
+                    return Err(BlockReason::UnsupportedInstruction);
+                }
                 let slot = sp - 1;
                 self.ensure_object(slot);
                 self.local_get(4); // state
@@ -957,7 +982,11 @@ impl<'a> Emitter<'a> {
     /// 纯内建 len/abs：调 import 5，结果压回 callable 槽。
     fn emit_intrinsic(&mut self, intrinsic: u8, sp: usize) {
         let arity = crate::predicate::intrinsic_arity(intrinsic);
-        let first = sp - arity;
+        let (first, result_slot) = if arity == 0 {
+            (sp - 2, sp - 2)
+        } else {
+            (sp - arity, sp - arity - 2)
+        };
         let offset = ((self.nlocals + 1) * 8) as i32;
         self.local_get(4); // state
         self.i64_const(i64::from(intrinsic));
@@ -991,13 +1020,13 @@ impl<'a> Emitter<'a> {
         self.i32_const(offset);
         self.i32_add();
         self.i64_load();
-        self.local_set(self.sloc(sp - arity - 2));
+        self.local_set(self.sloc(result_slot));
         self.i32_const(if crate::predicate::intrinsic_result_is_bool(intrinsic) {
             KIND_BOOL
         } else {
             KIND_INT
         });
-        self.local_set(self.tloc(sp - arity - 2));
+        self.local_set(self.tloc(result_slot));
     }
 
     /// 尾调用：copy callable/args 到影子数组尾部，调 `pyawa_wasm_jit_call_tail`，直接 return。

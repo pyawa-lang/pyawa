@@ -253,6 +253,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'int_methods',
+    // 精确 int 的 bit_length()/bit_count() 方法调用（纯 int 结果）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def work(n):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < n:',
+      '        s = s + i.bit_length() + i.bit_count()',
+      '        i = i + 1',
+      '    return s',
+      'print(work(6))',
+    ].join('\n'),
+  },
+  {
     name: 'sum_bool',
     // sum 容器的 bool 元素按 1/0 求和（bool 是 int）；B 编译，A 回落。
     expect: 'run',

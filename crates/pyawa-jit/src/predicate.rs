@@ -222,6 +222,7 @@ pub(crate) fn intrinsic_arity(id: u8) -> usize {
     match id {
         3 | 4 | 10 | 13 => 2,
         8 | 9 | 11 => 3,
+        14 | 15 => 0,
         _ => 1,
     }
 }
@@ -284,6 +285,8 @@ pub struct Plan {
     pub object_globals: Vec<usize>,
     /// for-each 改写的下标读取点（`BINARY_OP NB_SUBSCR` 偏移）；走 `iter_at` helper。
     pub iter_subscripts: Vec<usize>,
+    /// 精确 int 方法调用：`(LOAD_ATTR 偏移, CALL 偏移, 内建 id)`。
+    pub method_calls: Vec<(usize, usize, u8)>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -364,6 +367,30 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         }
     }
 
+    let mut method_calls = Vec::new();
+    for index in 0..instructions.len().saturating_sub(1) {
+        let load = instructions[index];
+        if opname(u16::from(load.opcode)) != Some("LOAD_ATTR") || load.oparg & 1 == 0 {
+            continue;
+        }
+        let name_index = (load.oparg >> 1) as usize;
+        let id = match code.name_at(name_index) {
+            Some("bit_length") => 14u8,
+            Some("bit_count") => 15,
+            Some(_) | None => continue,
+        };
+        let call = instructions[index + 1];
+        if opname(u16::from(call.opcode)) == Some("CALL") && call.oparg == 0 {
+            method_calls.push((load.offset, call.offset, id));
+        }
+    }
+    let method_at = |offset: usize| {
+        method_calls
+            .iter()
+            .find(|(load, call, _)| *load == offset || *call == offset)
+            .map(|(_, _, id)| *id)
+    };
+
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
     for (index, instruction) in instructions.iter().enumerate() {
@@ -421,8 +448,8 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                 }
             }
             "LOAD_ATTR" => {
-                // 低位是方法形态（后面要 CALL）；帧内没有 CALL ⇒ 拒绝。
-                if instruction.oparg & 1 != 0 {
+                // 低位是方法形态：只接精确 int 的 bit_length/bit_count（Plan 已配好 CALL）。
+                if instruction.oparg & 1 != 0 && method_at(instruction.offset).is_none() {
                     return Err(BlockReason::UnsupportedInstruction);
                 }
                 if (instruction.oparg >> 1) as usize >= code.name_count() {
@@ -437,6 +464,12 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
             "CALL" => {
                 if instruction.oparg as usize > crate::call::CALL_SCRATCH {
                     return Err(BlockReason::UnsupportedInstruction);
+                }
+                if method_at(instruction.offset).is_some() {
+                    if instruction.oparg != 0 {
+                        return Err(BlockReason::UnsupportedInstruction);
+                    }
+                    continue;
                 }
                 // 纯内建 len/abs：任意位置（结果 int，无副作用）。
                 if let Some(id) = intrinsics.get(&instruction.offset) {
@@ -512,6 +545,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         builtin_callables,
         object_globals,
         iter_subscripts,
+        method_calls,
     })
 }
 

@@ -1,7 +1,7 @@
-# NEXT（2026-12-12 · JIT sum bool 元素）
+# NEXT（2026-12-13 · JIT int 方法 bit_length/bit_count）
 
-- **HEAD**：`742c8e66`（本轮 383 之前）
-- **本轮**：sum 容器 bool 元素（1/0）；A 回落。
-- **实测**：native/B sum bool=4 编译；E10 `sum_bool` PASS（71.4×）。
+- **HEAD**：`10cdb90a`（本轮 384 之前）
+- **本轮**：精确 int 的 bit_length()/bit_count() 方法调用；A 回落。
+- **实测**：native/B work=18 编译；E10 `int_methods` PASS（71.0×）。
 - **闸门**：native check 0 警告、cargo test 待结果；check.py 20/20；slowcheck 待跑。
-- **下一步**：对象比较/算术、方法调用、一般非尾结果使用。
+- **下一步**：其它精确 int 方法、对象方法绑定、一般非尾结果使用。

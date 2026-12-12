@@ -359,6 +359,16 @@ fn build_function(
                     break;
                 }
                 "CALL" => {
+                    if let Some((_, _, method)) = emitter
+                        .plan
+                        .method_calls
+                        .iter()
+                        .find(|(_, call, _)| *call == instruction.offset)
+                    {
+                        emitter.emit_intrinsic(*method, sp)?;
+                        index += 1;
+                        continue;
+                    }
                     if let Some(intrinsic) = emitter.intrinsics.get(&instruction.offset) {
                         emitter.emit_intrinsic(*intrinsic, sp)?;
                         index += 1;
@@ -524,7 +534,11 @@ impl Emitter<'_, '_> {
         if sp < arity + 2 {
             return Err(BlockReason::Malformed);
         }
-        let first = sp - arity;
+        let (first, result_slot) = if arity == 0 {
+            (sp - 2, sp - 2)
+        } else {
+            (sp - arity, sp - arity - 2)
+        };
         let a_payload = self.builder.use_var(self.vars.stack_payload[first]);
         let a_kind = self.builder.use_var(self.vars.stack_kind[first]);
         let (b_payload, b_kind) = if arity >= 2 {
@@ -567,7 +581,7 @@ impl Emitter<'_, '_> {
         } else {
             KIND_INT
         });
-        self.push(sp - arity - 2, value, kind);
+        self.push(result_slot, value, kind);
         Ok(())
     }
 
@@ -804,6 +818,21 @@ impl Emitter<'_, '_> {
                 self.bail_if(bad);
             }
             "LOAD_ATTR" => {
+                if instruction.oparg & 1 != 0 {
+                    // 方法形态：只接 Plan 里配置好的精确 int bit_length/bit_count。
+                    if self
+                        .plan
+                        .method_calls
+                        .iter()
+                        .any(|(load, _, _)| *load == instruction.offset)
+                    {
+                        let null_payload = self.builder.ins().iconst(types::I64, 0);
+                        let null_kind = self.kind(KIND_NULL);
+                        self.push(sp, null_payload, null_kind);
+                        return Ok(());
+                    }
+                    return Err(BlockReason::UnsupportedInstruction);
+                }
                 let name_index = (instruction.oparg >> 1) as usize;
                 let (object, kind) = self.pop(sp);
                 self.ensure_object(kind);

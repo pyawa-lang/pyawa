@@ -209,6 +209,19 @@ pub fn intrinsic_value(
             unsafe { *out = value };
             1
         }
+        14 | 15 => {
+            if a_kind != 0 && a_kind != 1 {
+                return 0;
+            }
+            let magnitude = a_payload.unsigned_abs();
+            let value = if intrinsic == 14 {
+                i64::from(64 - magnitude.leading_zeros())
+            } else {
+                i64::from(magnitude.count_ones())
+            };
+            unsafe { *out = value };
+            1
+        }
         12 => {
             if a_kind != i64::from(KIND_OBJECT) {
                 return 0;
