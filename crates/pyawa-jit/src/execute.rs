@@ -162,6 +162,28 @@ pub(crate) unsafe extern "C" fn call_tail(
     crate::call::call_tail_values(instance, code, callable_payload, callable_kind, &args, out)
 }
 
+/// `STORE_SUBSCR` 的唯一 helper：只暂存精确 list 的精确 int 写。
+#[allow(improper_ctypes_definitions)]
+pub(crate) unsafe extern "C" fn store_subscr(
+    instance: *const (),
+    list: i64,
+    index: i64,
+    payload: i64,
+) -> i64 {
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    let Some(list) = NonNull::new(list as *mut Header) else {
+        return 0;
+    };
+    i64::from(crate::attr::stage_store_subscr(
+        instance,
+        list,
+        index,
+        payload,
+    ))
+}
+
 /// `BINARY_SUBSCR` 的唯一 helper：只读精确 list/tuple 的精确 int 元素。
 #[allow(improper_ctypes_definitions)]
 pub(crate) unsafe extern "C" fn subscr(
@@ -176,7 +198,7 @@ pub(crate) unsafe extern "C" fn subscr(
     let Some(object) = NonNull::new(object as *mut Header) else {
         return 0;
     };
-    let Some(payload) = instance.sequence_int_at(object, index) else {
+    let Some(payload) = crate::attr::load_subscr_int(instance, object, index) else {
         return 0;
     };
     if out.is_null() {

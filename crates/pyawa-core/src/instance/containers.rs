@@ -55,6 +55,38 @@ impl Instance {
         self.int_value(value)
     }
 
+    /// **只读/只写 list 的精确 int 元素**（JIT 快路）：写第 `index` 项为 `payload`。
+    ///
+    /// 只接**精确 list**（不碰子类的 `__setitem__`）；负下标按 Python 口径；越界 ⇒ `false`
+    /// （调用方回落，让解释器抛 `IndexError`）。新 int 由本方法创建，字典/list 接管引用。
+    pub fn list_int_set(&self, list: NonNull<Header>, index: i64, payload: i64) -> bool {
+        let Some(list_type) = self.hot_type(HotId::List) else {
+            return false;
+        };
+        if self.type_of(list) != list_type {
+            return false;
+        }
+        let Some(length) = self.length_of(list) else {
+            return false;
+        };
+        let index = if index < 0 { index + length as i64 } else { index };
+        let Ok(index) = usize::try_from(index) else {
+            return false;
+        };
+        if index >= length {
+            return false;
+        }
+        let value = self.new_int(payload);
+        // SAFETY: 类型身份刚确认是精确 list。
+        let replaced = unsafe { &*list.as_ptr().cast::<ListObject>() }.replace(index, value);
+        let Some(old) = replaced else {
+            self.release(value);
+            return false;
+        };
+        self.release(old);
+        true
+    }
+
     /// 摊开一个 `dict` 的键值对。
     pub fn dict_entries(
         &self,

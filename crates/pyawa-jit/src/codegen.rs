@@ -118,6 +118,16 @@ pub fn compile(
         .declare_function("pyawa_jit_subscr", Linkage::Import, &subscr_signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
 
+    let mut store_subscr_signature = module.make_signature();
+    store_subscr_signature.params.push(AbiParam::new(pointer)); // Instance
+    store_subscr_signature.params.push(AbiParam::new(types::I64)); // list
+    store_subscr_signature.params.push(AbiParam::new(types::I64)); // index
+    store_subscr_signature.params.push(AbiParam::new(types::I64)); // payload
+    store_subscr_signature.returns.push(AbiParam::new(types::I64));
+    let store_subscr_func_id = module
+        .declare_function("pyawa_jit_store_subscr", Linkage::Import, &store_subscr_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
+
     let analysis = analyze(plan)?;
 
     let mut context = module.make_context();
@@ -128,6 +138,7 @@ pub fn compile(
     let store_func = module.declare_func_in_func(store_func_id, &mut context.func);
     let call_func = module.declare_func_in_func(call_func_id, &mut context.func);
     let subscr_func = module.declare_func_in_func(subscr_func_id, &mut context.func);
+    let store_subscr_func = module.declare_func_in_func(store_subscr_func_id, &mut context.func);
     build_function(
         &mut context.func,
         &mut builder_context,
@@ -138,6 +149,7 @@ pub fn compile(
         store_func,
         call_func,
         subscr_func,
+        store_subscr_func,
     )?;
 
     module.define_function(func, &mut context).map_err(|_| BlockReason::UnsupportedTarget)?;
@@ -192,6 +204,7 @@ fn build_function(
     store_func: FuncRef,
     call_func: FuncRef,
     subscr_func: FuncRef,
+    store_subscr_func: FuncRef,
 ) -> Result<(), BlockReason> {
     let pointer = target.pointer_type();
     let mut builder = FunctionBuilder::new(func, builder_context);
@@ -257,6 +270,7 @@ fn build_function(
         store_func,
         call_func,
         subscr_func,
+        store_subscr_func,
         locals_ptr,
         kinds_ptr,
         trusted,
@@ -343,6 +357,7 @@ struct Emitter<'a, 'b> {
     store_func: FuncRef,
     call_func: FuncRef,
     subscr_func: FuncRef,
+    store_subscr_func: FuncRef,
     locals_ptr: Value,
     kinds_ptr: Value,
     trusted: MemFlagsData,
@@ -549,6 +564,23 @@ impl Emitter<'_, '_> {
                 let payload = self.builder.ins().load(types::I64, self.trusted, globals, offset);
                 let kind = self.kind(KIND_INT);
                 self.push(sp, payload, kind);
+            }
+            "STORE_SUBSCR" => {
+                let (index, index_kind) = self.pop(sp);
+                let (container, container_kind) = self.pop(sp - 1);
+                let (value, value_kind) = self.pop(sp - 2);
+                self.ensure_object(container_kind);
+                self.ensure_int(index_kind);
+                self.ensure_int(value_kind);
+                let ctx = self.builder.use_var(self.vars.ctx);
+                let call = self.builder.ins().call(
+                    self.store_subscr_func,
+                    &[ctx, container, index, value],
+                );
+                let tag = self.builder.inst_results(call)[0];
+                let zero = self.builder.ins().iconst(types::I64, 0);
+                let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+                self.bail_if(bad);
             }
             "BINARY_SUBSCR" => {
                 let (index, index_kind) = self.pop(sp);

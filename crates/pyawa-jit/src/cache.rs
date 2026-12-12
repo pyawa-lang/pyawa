@@ -136,6 +136,10 @@ fn build_cache() -> Option<Cache> {
         "pyawa_jit_subscr",
         crate::execute::subscr as *const u8,
     );
+    builder.symbol(
+        "pyawa_jit_store_subscr",
+        crate::execute::store_subscr as *const u8,
+    );
     let module = JITModule::new(builder);
     Some(Cache { module, entries: HashMap::new(), code_bytes: 0, exhausted: false })
 }

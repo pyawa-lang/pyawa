@@ -362,6 +362,7 @@ fn is_supported(name: &str) -> bool {
             | "STORE_ATTR"
             | "PUSH_NULL"
             | "BINARY_SUBSCR"
+            | "STORE_SUBSCR"
             | "CALL"
             | "UNARY_NEGATIVE"
             | "UNARY_INVERT"

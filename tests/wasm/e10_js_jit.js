@@ -137,6 +137,22 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'store_subscr',
+    // list 下标写缓冲：帧成功才提交；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def setitem(values, index, value):',
+      '    n = 1',
+      '    while n > 0:',
+      '        n = n - 1',
+      '    values[index] = value',
+      '    return values[index]',
+      'data = [1, 2, 3]',
+      'print(setitem(data, 1, 9))',
+      'print(data)',
+    ].join('\n'),
+  },
+  {
     name: 'subscript',
     // 只读 list/tuple 的精确 int 下标；B 编译，A 回落。
     expect: 'run',

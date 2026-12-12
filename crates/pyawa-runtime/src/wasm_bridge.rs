@@ -275,12 +275,34 @@ pub extern "C" fn pyawa_wasm_jit_subscr(
     let Some(object) = NonNull::new(object as *mut Header) else {
         return 0;
     };
-    let Some(payload) = instance.sequence_int_at(object, index) else {
+    let Some(payload) = pyawa_jit::attr::load_subscr_int(instance, object, index) else {
         return 0;
     };
     // SAFETY: out 指向影子数组末尾的 scratch 槽。
     unsafe { *out = payload };
     1
+}
+
+/// **JIT list 下标写 helper**（wasm-to-wasm）：只暂存精确 list 的精确 int 写。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_store_subscr(
+    instance: *const Instance,
+    list: i64,
+    index: i64,
+    payload: i64,
+) -> i32 {
+    if instance.is_null() {
+        return 0;
+    }
+    // SAFETY: instance 由 JIT 帧保证存活。
+    let instance = unsafe { &*instance };
+    let Some(list) = NonNull::new(list as *mut Header) else {
+        return 0;
+    };
+    i32::from(pyawa_jit::attr::stage_store_subscr(
+        instance, list, index, payload,
+    ))
 }
 
 /// **JS 侧基础签名构造**：`nparams` 个位置形参（未标注、无默认值），供 `pa_register`（`AB-25`

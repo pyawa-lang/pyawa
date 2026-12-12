@@ -382,8 +382,9 @@ impl<'a> Emitter<'a> {
         // type 2: store helper (state,code,object,name_index,payload) -> i32
         // type 3: call helper (state,code,callable,kind,args,argkinds,nargs,out) -> i32
         // type 4: subscr helper (instance,object,index,out) -> i32
+        // type 5: store_subscr helper (instance,list,index,payload) -> i32
         let mut types = Vec::new();
-        types.push(0x05);
+        types.push(0x06);
         types.extend_from_slice(&[0x60, 0x06, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7e, 0x01, 0x7f]);
@@ -391,10 +392,11 @@ impl<'a> Emitter<'a> {
             0x60, 0x08, 0x7f, 0x7f, 0x7e, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f,
         ]);
         types.extend_from_slice(&[0x60, 0x04, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
+        types.extend_from_slice(&[0x60, 0x04, 0x7f, 0x7e, 0x7e, 0x7e, 0x01, 0x7f]);
         push_section(&mut module, 1, &types);
-        // imports: memory + load + store + call + subscr helpers
+        // imports: memory + load + store + call + subscr + store_subscr helpers
         let mut import = Vec::new();
-        import.push(0x05);
+        import.push(0x06);
         import.push(0x03);
         import.extend_from_slice(b"env");
         import.push(0x06);
@@ -426,16 +428,22 @@ impl<'a> Emitter<'a> {
         import.extend_from_slice(b"pyawa_wasm_jit_subscr");
         import.push(0x00); // func
         import.push(0x04); // type 4
+        import.push(0x03);
+        import.extend_from_slice(b"env");
+        import.push(27);
+        import.extend_from_slice(b"pyawa_wasm_jit_store_subscr");
+        import.push(0x00); // func
+        import.push(0x05); // type 5
         push_section(&mut module, 2, &import);
         // function: one defined function, type 0
         push_section(&mut module, 3, &[0x01, 0x00]);
-        // export "run" = func index 4 (0/1/2/3 are the imported helpers)
+        // export "run" = func index 5 (0/1/2/3/4 are the imported helpers)
         let mut export = Vec::new();
         export.push(0x01);
         export.push(0x03);
         export.extend_from_slice(b"run");
         export.push(0x00);
-        export.push(0x04);
+        export.push(0x05);
         push_section(&mut module, 7, &export);
         // code
         let mut body = Vec::new();
@@ -697,6 +705,23 @@ impl<'a> Emitter<'a> {
                 let low = (instruction.oparg & 0x0f) as usize;
                 self.emit_store_local(high, sp - 1);
                 self.emit_store_local(low, sp - 2);
+            }
+            "STORE_SUBSCR" => {
+                let index_slot = sp - 1;
+                let container_slot = sp - 2;
+                let value_slot = sp - 3;
+                self.ensure_object(container_slot);
+                self.ensure_int(index_slot);
+                self.ensure_int(value_slot);
+                self.local_get(4); // state
+                self.local_get(self.sloc(container_slot));
+                self.local_get(self.sloc(index_slot));
+                self.local_get(self.sloc(value_slot));
+                self.call(4);
+                self.i32_eqz();
+                self.if_empty();
+                self.return_zero();
+                self.end();
             }
             "BINARY_OP" => {
                 let index = instruction.oparg as usize;
