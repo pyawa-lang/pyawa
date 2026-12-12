@@ -136,10 +136,18 @@ fn sum_iterable(instance: &Instance, object: NonNull<Header>, start: i64) -> Opt
     let mut total = start;
     for index in 0..length {
         let (value, kind) = instance.iter_value_at(object, index as i64)?;
-        if kind != 0 {
-            return None;
+        if kind == 0 {
+            total = total.checked_add(value)?;
+        } else {
+            // Python 的 bool 是 int：True/False 按 1/0 求和（其它对象仍回落）。
+            let pointer = NonNull::new(value as *mut Header)?;
+            let bool_type = instance.type_named("bool")?;
+            if instance.type_of(pointer) != bool_type {
+                return None;
+            }
+            let flag = instance.bool_value(pointer)?;
+            total = total.checked_add(i64::from(flag))?;
         }
-        total = total.checked_add(value)?;
     }
     Some(total)
 }

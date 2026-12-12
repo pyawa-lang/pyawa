@@ -253,6 +253,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'sum_bool',
+    // sum 容器的 bool 元素按 1/0 求和（bool 是 int）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def total(values):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < 2:',
+      '        s = s + sum(values)',
+      '        i = i + 1',
+      '    return s',
+      'print(total([True, False, True]))',
+    ].join('\n'),
+  },
+  {
     name: 'sum_start',
     // 纯内建 sum(容器, start)；B 编译，A 回落。
     expect: 'run',
