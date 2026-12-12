@@ -49,7 +49,7 @@ struct Scratch {
 }
 
 thread_local! {
-    static CACHE: RefCell<HashMap<u32, Result<(usize, Vec<usize>), BlockReason>>> =
+    static CACHE: RefCell<HashMap<u32, Result<(usize, Vec<usize>, Vec<(usize, usize)>), BlockReason>>> =
         RefCell::new(HashMap::new());
     static SCRATCH: RefCell<Scratch> = const { RefCell::new(Scratch {
         locals: Vec::new(),
@@ -63,7 +63,7 @@ pub(crate) fn prepare(
     instance: &Instance,
     code: &CodeObject,
     token: u32,
-) -> Result<(usize, Vec<usize>), BlockReason> {
+) -> Result<(usize, Vec<usize>, Vec<(usize, usize)>), BlockReason> {
     CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         if let Some(entry) = cache.get(&token) {
@@ -79,14 +79,32 @@ fn compile(
     instance: &Instance,
     code: &CodeObject,
     token: u32,
-) -> Result<(usize, Vec<usize>), BlockReason> {
+) -> Result<(usize, Vec<usize>, Vec<(usize, usize)>), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
-    let module = wasm_codegen::emit(&plan, token)?;
+    let intrinsics = predicate::intrinsic_calls(code, &plan.instructions);
+    let mut intrinsic_guards = Vec::new();
+    for name_index in predicate::intrinsic_names(code, &plan.instructions) {
+        let Some(name) = code.name_at(name_index) else {
+            return Err(BlockReason::Malformed);
+        };
+        let Some(expected) = instance
+            .builtins()
+            .and_then(|builtins| instance.dict_get(builtins, name))
+        else {
+            return Err(BlockReason::UnsupportedInstruction);
+        };
+        intrinsic_guards.push((name_index, expected.as_ptr() as usize));
+    }
+    let module = wasm_codegen::emit(&plan, token, &intrinsics)?;
     // SAFETY: 模块字节在本次调用期间存活；宿主只读这段线性内存。
     let accepted =
         unsafe { pa_host_jit_compile(token as i32, module.as_ptr(), module.len(), plan.nlocals as i32) };
     if accepted == 0 {
-        Ok((plan.nlocals, crate::analysis::global_slots(&plan)))
+        Ok((
+            plan.nlocals,
+            crate::analysis::global_slots(&plan),
+            intrinsic_guards,
+        ))
     } else {
         Err(BlockReason::UnsupportedTarget)
     }
@@ -99,6 +117,7 @@ pub(crate) fn run<'a>(
     token: u32,
     nlocals: usize,
     global_indices: &[usize],
+    intrinsic_guards: &[(usize, usize)],
 ) -> Option<Value<'a>> {
     if instance.interrupted() {
         return None;
@@ -106,6 +125,26 @@ pub(crate) fn run<'a>(
     if frame.local_count() != nlocals {
         return None;
     }
+    for &(name_index, expected) in intrinsic_guards {
+        let Some(name) = code.name_at(name_index) else {
+            return None;
+        };
+        let current = frame
+            .effective_globals()
+            .and_then(|globals| instance.dict_get(globals, name))
+            .or_else(|| {
+                instance
+                    .builtins()
+                    .and_then(|builtins| instance.dict_get(builtins, name))
+            });
+        let Some(current) = current else {
+            return None;
+        };
+        if current.as_ptr() as usize != expected {
+            return None;
+        }
+    }
+
     let mut global_values = Vec::with_capacity(global_indices.len());
     if !global_indices.is_empty() {
         let mapping = frame.effective_globals()?;

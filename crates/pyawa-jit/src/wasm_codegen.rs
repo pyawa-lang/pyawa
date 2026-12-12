@@ -32,11 +32,17 @@ const KIND_UNBOUND: i32 = 2;
 const KIND_OBJECT: i32 = 3;
 /// 召唤协议 NULL 占位（`PUSH_NULL`）。
 const KIND_NULL: i32 = 4;
+/// 纯内建调用 token。
+const KIND_INTRINSIC: i32 = 5;
 
 /// 生成一份 wasm 模块。
-pub(crate) fn emit(plan: &Plan, _token: u32) -> Result<Vec<u8>, BlockReason> {
+pub(crate) fn emit(
+    plan: &Plan,
+    _token: u32,
+    intrinsics: &std::collections::HashMap<usize, u8>,
+) -> Result<Vec<u8>, BlockReason> {
     let analysis = analyze(plan)?;
-    let mut emitter = Emitter::new(plan, &analysis);
+    let mut emitter = Emitter::new(plan, &analysis, intrinsics);
     emitter.emit()?;
     Ok(emitter.finish())
 }
@@ -54,10 +60,15 @@ struct Emitter<'a> {
     tmp_c: usize,
     tmp_d: usize,
     pc: usize,
+    intrinsics: &'a std::collections::HashMap<usize, u8>,
 }
 
 impl<'a> Emitter<'a> {
-    fn new(plan: &'a Plan, analysis: &'a Analysis) -> Self {
+    fn new(
+        plan: &'a Plan,
+        analysis: &'a Analysis,
+        intrinsics: &'a std::collections::HashMap<usize, u8>,
+    ) -> Self {
         let nlocals = plan.nlocals;
         let stacksize = plan.stacksize;
         let i64_base = 6; // params: 0=locals_ptr, 1=kinds_ptr, 2=out_ptr, 3=globals_ptr,
@@ -82,6 +93,7 @@ impl<'a> Emitter<'a> {
             tmp_c,
             tmp_d,
             pc,
+            intrinsics,
         }
     }
 
@@ -383,8 +395,9 @@ impl<'a> Emitter<'a> {
         // type 3: call helper (state,code,callable,kind,args,argkinds,nargs,out) -> i32
         // type 4: subscr helper (instance,object,index,out) -> i32
         // type 5: store_subscr helper (instance,list,index,payload) -> i32
+        // type 6: intrinsic helper (instance,id,payload,kind,out) -> i32
         let mut types = Vec::new();
-        types.push(0x06);
+        types.push(0x07);
         types.extend_from_slice(&[0x60, 0x06, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7e, 0x01, 0x7f]);
@@ -393,10 +406,11 @@ impl<'a> Emitter<'a> {
         ]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7e, 0x01, 0x7f]);
+        types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7f, 0x01, 0x7f]);
         push_section(&mut module, 1, &types);
-        // imports: memory + load + store + call + subscr + store_subscr helpers
+        // imports: memory + load + store + call + subscr + store_subscr + intrinsic helpers
         let mut import = Vec::new();
-        import.push(0x06);
+        import.push(0x07);
         import.push(0x03);
         import.extend_from_slice(b"env");
         import.push(0x06);
@@ -434,16 +448,22 @@ impl<'a> Emitter<'a> {
         import.extend_from_slice(b"pyawa_wasm_jit_store_subscr");
         import.push(0x00); // func
         import.push(0x05); // type 5
+        import.push(0x03);
+        import.extend_from_slice(b"env");
+        import.push(24);
+        import.extend_from_slice(b"pyawa_wasm_jit_intrinsic");
+        import.push(0x00); // func
+        import.push(0x06); // type 6
         push_section(&mut module, 2, &import);
         // function: one defined function, type 0
         push_section(&mut module, 3, &[0x01, 0x00]);
-        // export "run" = func index 5 (0/1/2/3/4 are the imported helpers)
+        // export "run" = func index 6 (0/1/2/3/4/5 are the imported helpers)
         let mut export = Vec::new();
         export.push(0x01);
         export.push(0x03);
         export.extend_from_slice(b"run");
         export.push(0x00);
-        export.push(0x05);
+        export.push(0x06);
         push_section(&mut module, 7, &export);
         // code
         let mut body = Vec::new();
@@ -481,6 +501,11 @@ impl<'a> Emitter<'a> {
             let name = opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
             match name {
                 "CALL" => {
+                    if let Some(intrinsic) = self.intrinsics.get(&instruction.offset) {
+                        self.emit_intrinsic(*intrinsic, sp);
+                        index += 1;
+                        continue;
+                    }
                     self.emit_tail_call(&instruction, sp)?;
                     return Ok(());
                 }
@@ -621,6 +646,17 @@ impl<'a> Emitter<'a> {
                 self.local_set(self.tloc(sp));
             }
             "LOAD_GLOBAL" => {
+                if let Some(intrinsic) = self.intrinsics.get(&instruction.offset) {
+                    self.i64_const(i64::from(*intrinsic));
+                    self.local_set(self.sloc(sp));
+                    self.i32_const(KIND_INTRINSIC);
+                    self.local_set(self.tloc(sp));
+                    self.i64_const(0);
+                    self.local_set(self.sloc(sp + 1));
+                    self.i32_const(KIND_NULL);
+                    self.local_set(self.tloc(sp + 1));
+                    return Ok(());
+                }
                 let name_index = (instruction.oparg >> 1) as usize;
                 let slot = crate::analysis::global_slot(self.plan, name_index)
                     .ok_or(BlockReason::Malformed)?;
@@ -819,6 +855,31 @@ impl<'a> Emitter<'a> {
             _ => return Err(BlockReason::UnsupportedInstruction),
         }
         Ok(())
+    }
+
+    /// 纯内建 len/abs：调 import 5，结果压回 callable 槽。
+    fn emit_intrinsic(&mut self, intrinsic: u8, sp: usize) {
+        let argument = sp - 1;
+        let offset = ((self.nlocals + 1) * 8) as i32;
+        self.local_get(4); // state
+        self.i64_const(i64::from(intrinsic));
+        self.local_get(self.sloc(argument));
+        self.local_get(self.tloc(argument));
+        self.local_get(0);
+        self.i32_const(offset);
+        self.i32_add();
+        self.call(5);
+        self.i32_eqz();
+        self.if_empty();
+        self.return_zero();
+        self.end();
+        self.local_get(0);
+        self.i32_const(offset);
+        self.i32_add();
+        self.i64_load();
+        self.local_set(self.sloc(sp - 3));
+        self.i32_const(KIND_INT);
+        self.local_set(self.tloc(sp - 3));
     }
 
     /// 尾调用：copy callable/args 到影子数组尾部，调 `pyawa_wasm_jit_call_tail`，直接 return。

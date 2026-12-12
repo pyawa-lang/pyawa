@@ -44,6 +44,8 @@ const KIND_UNBOUND: i64 = 2;
 const KIND_OBJECT: i64 = 3;
 /// 召唤协议里的 NULL 占位（`PUSH_NULL`；只用于尾调用栈形状）。
 const KIND_NULL: i64 = 4;
+/// 纯内建调用 token（载荷是 intrinsic id）。
+const KIND_INTRINSIC: i64 = 5;
 
 /// 编译一份 [`Plan`]：成功返回函数号与机器码字节数。
 ///
@@ -52,6 +54,7 @@ pub fn compile(
     module: &mut JITModule,
     plan: &Plan,
     token: u32,
+    intrinsics: &std::collections::HashMap<usize, u8>,
 ) -> Result<(FuncId, usize), BlockReason> {
     let target = module.target_config();
     let pointer = target.pointer_type();
@@ -130,6 +133,17 @@ pub fn compile(
         .declare_function("pyawa_jit_store_subscr", Linkage::Import, &store_subscr_signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
 
+    let mut intrinsic_signature = module.make_signature();
+    intrinsic_signature.params.push(AbiParam::new(pointer)); // Instance
+    intrinsic_signature.params.push(AbiParam::new(types::I64)); // intrinsic id
+    intrinsic_signature.params.push(AbiParam::new(types::I64)); // payload
+    intrinsic_signature.params.push(AbiParam::new(types::I64)); // kind
+    intrinsic_signature.params.push(AbiParam::new(pointer)); // out
+    intrinsic_signature.returns.push(AbiParam::new(types::I64));
+    let intrinsic_func_id = module
+        .declare_function("pyawa_jit_intrinsic", Linkage::Import, &intrinsic_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
+
     let analysis = analyze(plan)?;
 
     let mut context = module.make_context();
@@ -141,6 +155,7 @@ pub fn compile(
     let call_func = module.declare_func_in_func(call_func_id, &mut context.func);
     let subscr_func = module.declare_func_in_func(subscr_func_id, &mut context.func);
     let store_subscr_func = module.declare_func_in_func(store_subscr_func_id, &mut context.func);
+    let intrinsic_func = module.declare_func_in_func(intrinsic_func_id, &mut context.func);
     build_function(
         &mut context.func,
         &mut builder_context,
@@ -152,6 +167,8 @@ pub fn compile(
         call_func,
         subscr_func,
         store_subscr_func,
+        intrinsic_func,
+        intrinsics,
     )?;
 
     module.define_function(func, &mut context).map_err(|_| BlockReason::UnsupportedTarget)?;
@@ -207,6 +224,8 @@ fn build_function(
     call_func: FuncRef,
     subscr_func: FuncRef,
     store_subscr_func: FuncRef,
+    intrinsic_func: FuncRef,
+    intrinsics: &std::collections::HashMap<usize, u8>,
 ) -> Result<(), BlockReason> {
     let pointer = target.pointer_type();
     let mut builder = FunctionBuilder::new(func, builder_context);
@@ -273,6 +292,8 @@ fn build_function(
         call_func,
         subscr_func,
         store_subscr_func,
+        intrinsic_func,
+        intrinsics,
         locals_ptr,
         kinds_ptr,
         trusted,
@@ -320,6 +341,11 @@ fn build_function(
                     break;
                 }
                 "CALL" => {
+                    if let Some(intrinsic) = emitter.intrinsics.get(&instruction.offset) {
+                        emitter.emit_intrinsic(*intrinsic, sp)?;
+                        index += 1;
+                        continue;
+                    }
                     emitter.emit_tail_call(&instruction, sp)?;
                     break;
                 }
@@ -360,6 +386,8 @@ struct Emitter<'a, 'b> {
     call_func: FuncRef,
     subscr_func: FuncRef,
     store_subscr_func: FuncRef,
+    intrinsic_func: FuncRef,
+    intrinsics: &'b std::collections::HashMap<usize, u8>,
     locals_ptr: Value,
     kinds_ptr: Value,
     trusted: MemFlagsData,
@@ -439,6 +467,34 @@ impl Emitter<'_, '_> {
         let one8 = self.builder.ins().iconst(types::I8, 1);
         let bad = self.builder.ins().bxor(ok, one8);
         self.bail_if(bad);
+    }
+
+    /// 纯内建 `len`/`abs`：调用 helper，把 int 结果压回 callable 槽；无副作用。
+    fn emit_intrinsic(&mut self, intrinsic: u8, sp: usize) -> Result<(), BlockReason> {
+        if sp < 3 {
+            return Err(BlockReason::Malformed);
+        }
+        let argument = sp - 1;
+        let payload = self.builder.use_var(self.vars.stack_payload[argument]);
+        let kind = self.builder.use_var(self.vars.stack_kind[argument]);
+        let scratch = self
+            .builder
+            .ins()
+            .iadd_imm_s(self.locals_ptr, (self.plan.nlocals * 8 + 8) as i64);
+        let ctx = self.builder.use_var(self.vars.ctx);
+        let id = self.builder.ins().iconst(types::I64, i64::from(intrinsic));
+        let call = self.builder.ins().call(
+            self.intrinsic_func,
+            &[ctx, id, payload, kind, scratch],
+        );
+        let tag = self.builder.inst_results(call)[0];
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+        self.bail_if(bad);
+        let value = self.builder.ins().load(types::I64, self.trusted, scratch, 0);
+        let kind = self.kind(KIND_INT);
+        self.push(sp - 3, value, kind);
+        Ok(())
     }
 
     /// `NB_SUBSCR`：只读 list/tuple 的精确 int 元素（失败整帧回落）。
@@ -557,6 +613,15 @@ impl Emitter<'_, '_> {
                 self.push(sp, payload, kind);
             }
             "LOAD_GLOBAL" => {
+                if let Some(intrinsic) = self.intrinsics.get(&instruction.offset) {
+                    let payload = self.builder.ins().iconst(types::I64, i64::from(*intrinsic));
+                    let kind = self.kind(KIND_INTRINSIC);
+                    self.push(sp, payload, kind);
+                    let null_payload = self.builder.ins().iconst(types::I64, 0);
+                    let null_kind = self.kind(KIND_NULL);
+                    self.push(sp + 1, null_payload, null_kind);
+                    return Ok(());
+                }
                 let name_index = (instruction.oparg >> 1) as usize;
                 let slot = crate::analysis::global_slot(self.plan, name_index)
                     .ok_or(BlockReason::Malformed)?;

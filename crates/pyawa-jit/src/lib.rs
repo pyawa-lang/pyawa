@@ -19,7 +19,7 @@ use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome};
 mod analysis;
 pub mod attr;
 mod call;
-pub use call::{call_tail_values, take_error, CALL_SCRATCH};
+pub use call::{call_tail_values, intrinsic_value, take_error, CALL_SCRATCH};
 #[cfg(all(any(target_arch = "wasm32", test), feature = "js-source-jit"))]
 mod js_codegen;
 mod ledger;
@@ -143,7 +143,7 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
     let Some(token) = ledger::observe(instance, code, frame) else {
         return JitOutcome::Fallback;
     };
-    let (nlocals, globals) = match wasm_jit::prepare(instance, code, token) {
+    let (nlocals, globals, intrinsic_guards) = match wasm_jit::prepare(instance, code, token) {
         Ok(compiled) => compiled,
         Err(reason) => {
             ledger::note_rejected(token, reason);
@@ -151,7 +151,15 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         }
     };
     ledger::note_compiled(token);
-    match wasm_jit::run(instance, code, frame, token, nlocals, &globals) {
+    match wasm_jit::run(
+        instance,
+        code,
+        frame,
+        token,
+        nlocals,
+        &globals,
+        &intrinsic_guards,
+    ) {
         Some(value) => {
             ledger::note_run(token, true);
             JitOutcome::Compiled(value)

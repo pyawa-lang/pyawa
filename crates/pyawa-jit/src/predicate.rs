@@ -157,6 +157,78 @@ fn banned_raise() -> &'static [u16] {
     BANNED.get_or_init(|| vec![opcode_id("RAISE_VARARGS")])
 }
 
+/// 纯内建 `len`／`abs` 的**调用点**：`LOAD_GLOBAL(name|NULL); <简单实参>; CALL 1`。
+///
+/// 返回值：码元偏移 → 内建 id（1=len，2=abs）。它们无副作用、只返回 int ⇒ 调用后即使
+/// 守卫失败也可以安全回落。
+#[allow(dead_code)] // A 案的 wasm 构建不使用
+pub(crate) fn intrinsic_calls(
+    code: &CodeObject,
+    instructions: &[Instruction],
+) -> std::collections::HashMap<usize, u8> {
+    let mut calls = std::collections::HashMap::new();
+    let mut index = 0;
+    while index + 2 < instructions.len() {
+        let load = instructions[index];
+        let name = opname(u16::from(load.opcode));
+        if name == Some("LOAD_GLOBAL") && load.oparg & 1 != 0 {
+            let name_index = (load.oparg >> 1) as usize;
+            let id = match code.name_at(name_index) {
+                Some("len") => 1,
+                Some("abs") => 2,
+                _ => {
+                    index += 1;
+                    continue;
+                }
+            };
+            let argument = instructions[index + 1];
+            let call = instructions[index + 2];
+            if is_simple_intrinsic_arg(argument)
+                && opname(u16::from(call.opcode)) == Some("CALL")
+                && call.oparg == 1
+            {
+                calls.insert(load.offset, id);
+                calls.insert(call.offset, id);
+                index += 3;
+                continue;
+            }
+        }
+        index += 1;
+    }
+    calls
+}
+
+/// 内建调用的唯一实参：单条、不会把栈搞乱、且是整数/局部/对象来源。
+fn is_simple_intrinsic_arg(instruction: Instruction) -> bool {
+    match opname(u16::from(instruction.opcode)) {
+        Some("LOAD_FAST" | "LOAD_FAST_BORROW" | "LOAD_SMALL_INT" | "LOAD_CONST") => true,
+        Some("LOAD_GLOBAL") => instruction.oparg & 1 == 0,
+        _ => false,
+    }
+}
+
+/// 内建调用涉及的名字下标（入口做“仍是内建”的守卫）。
+#[allow(dead_code)]
+pub(crate) fn intrinsic_names(
+    code: &CodeObject,
+    instructions: &[Instruction],
+) -> Vec<usize> {
+    let mut names = Vec::new();
+    for instruction in instructions {
+        if opname(u16::from(instruction.opcode)) == Some("LOAD_GLOBAL")
+            && instruction.oparg & 1 != 0
+        {
+            let name_index = (instruction.oparg >> 1) as usize;
+            if matches!(code.name_at(name_index), Some("len" | "abs"))
+                && !names.contains(&name_index)
+            {
+                names.push(name_index);
+            }
+        }
+    }
+    names
+}
+
 /// 可编译单元的**形状计划**：解码一次，`codegen` 直接用（不再解第二遍）。
 #[derive(Clone, Debug)]
 pub struct Plan {
@@ -191,6 +263,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
     }
     let boundaries: Vec<usize> = instructions.iter().map(|item| item.offset).collect();
     let nlocals = code.nlocals();
+    let intrinsics = intrinsic_calls(code, &instructions);
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
     for (index, instruction) in instructions.iter().enumerate() {
@@ -232,12 +305,12 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                 }
             }
             "LOAD_GLOBAL" => {
-                // 低位是"调用前压 NULL"；帧内没有 CALL，带低位的形态直接拒绝。
-                if instruction.oparg & 1 != 0 {
-                    return Err(BlockReason::UnsupportedInstruction);
-                }
                 if (instruction.oparg >> 1) as usize >= code.name_count() {
                     return Err(BlockReason::Malformed);
+                }
+                // 低位 1 = 调用前压 NULL：只接纯内建 len/abs（由 intrinsic_calls 认出来）。
+                if instruction.oparg & 1 != 0 && !intrinsics.contains_key(&instruction.offset) {
+                    return Err(BlockReason::UnsupportedInstruction);
                 }
             }
             "LOAD_ATTR" => {
@@ -255,16 +328,23 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                 }
             }
             "CALL" => {
-                // 只接**尾调用**：`CALL` 后紧跟 `RETURN_VALUE`，且是整个码元的最后两条。
                 if instruction.oparg as usize > crate::call::CALL_SCRATCH {
                     return Err(BlockReason::UnsupportedInstruction);
                 }
-                let next = instructions.get(index + 1).ok_or(BlockReason::Malformed)?;
-                if opname(u16::from(next.opcode)) != Some("RETURN_VALUE") {
-                    return Err(BlockReason::UnsupportedInstruction);
-                }
-                if index + 2 != instructions.len() {
-                    return Err(BlockReason::UnsupportedInstruction);
+                // 纯内建 len/abs：任意位置（结果 int，无副作用）。
+                if intrinsics.contains_key(&instruction.offset) {
+                    if instruction.oparg != 1 {
+                        return Err(BlockReason::UnsupportedInstruction);
+                    }
+                } else {
+                    // 其余只接**尾调用**：`CALL` 后紧跟 `RETURN_VALUE`，且是码元最后两条。
+                    let next = instructions.get(index + 1).ok_or(BlockReason::Malformed)?;
+                    if opname(u16::from(next.opcode)) != Some("RETURN_VALUE") {
+                        return Err(BlockReason::UnsupportedInstruction);
+                    }
+                    if index + 2 != instructions.len() {
+                        return Err(BlockReason::UnsupportedInstruction);
+                    }
                 }
             }
             "LOAD_CONST" => {

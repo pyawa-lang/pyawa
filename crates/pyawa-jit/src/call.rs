@@ -111,3 +111,48 @@ pub fn call_tail_values(
         }
     }
 }
+
+/// 纯内建 `len`/`abs` 的求值（无副作用；失败返回 0 让整帧回落）。
+pub fn intrinsic_value(
+    instance: &Instance,
+    intrinsic: i64,
+    payload: i64,
+    kind: i64,
+    out: *mut i64,
+) -> i64 {
+    if out.is_null() {
+        return 0;
+    }
+    match intrinsic {
+        1 => {
+            if kind != i64::from(KIND_OBJECT) {
+                return 0;
+            }
+            let Some(object) = NonNull::new(payload as *mut Header) else {
+                return 0;
+            };
+            let ty = instance.type_of(object);
+            for name in ["list", "tuple", "str", "dict", "bytes", "bytearray"] {
+                if instance.type_named(name) == Some(ty) {
+                    let Some(length) = instance.length_of(object) else {
+                        return 0;
+                    };
+                    unsafe { *out = length as i64 };
+                    return 1;
+                }
+            }
+            0
+        }
+        2 => {
+            if kind != 0 && kind != 1 {
+                return 0;
+            }
+            let Some(value) = payload.checked_abs() else {
+                return 0;
+            };
+            unsafe { *out = value };
+            1
+        }
+        _ => 0,
+    }
+}

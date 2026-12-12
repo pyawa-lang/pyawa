@@ -137,6 +137,22 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'len_loop',
+    // 纯内建 len 调用 + list 下标；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def total(values):',
+      '    n = len(values)',
+      '    i = 0',
+      '    s = 0',
+      '    while i < n:',
+      '        s = s + values[i]',
+      '        i = i + 1',
+      '    return s',
+      'print(total([10, 20, 30]))',
+    ].join('\n'),
+  },
+  {
     name: 'dict_subscr',
     // 精确 dict 的 str 键 + int 值；B 编译，A 回落。
     expect: 'run',

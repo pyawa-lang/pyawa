@@ -147,7 +147,9 @@ fn is_terminator(name: &str) -> bool {
 pub(crate) fn global_slots(plan: &Plan) -> Vec<usize> {
     let mut slots = Vec::new();
     for instruction in &plan.instructions {
-        if opcode::opname(u16::from(instruction.opcode)) == Some("LOAD_GLOBAL") {
+        if opcode::opname(u16::from(instruction.opcode)) == Some("LOAD_GLOBAL")
+            && instruction.oparg & 1 == 0
+        {
             let index = (instruction.oparg >> 1) as usize;
             if !slots.contains(&index) {
                 slots.push(index);

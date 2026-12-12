@@ -28,6 +28,8 @@ pub struct MachineCode {
     pub nlocals: usize,
     /// 进帧前要预解析的 `LOAD_GLOBAL` 名字下标（槽序与生成代码一致）。
     pub globals: Vec<usize>,
+    /// 纯内建调用守卫：`(co_names 下标, 编译时的内建函数对象地址)`。
+    pub intrinsics: Vec<(usize, usize)>,
 }
 
 /// 一个 token 的编译结论（只判一次，结论固定）。
@@ -94,7 +96,21 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32, cache: &mut Cache
         Ok(plan) => plan,
         Err(reason) => return Entry::Rejected(reason),
     };
-    match codegen::compile(&mut cache.module, &plan, token) {
+    let intrinsics = predicate::intrinsic_calls(code, &plan.instructions);
+    let mut intrinsic_guards = Vec::new();
+    for name_index in predicate::intrinsic_names(code, &plan.instructions) {
+        let Some(name) = code.name_at(name_index) else {
+            return Entry::Rejected(BlockReason::Malformed);
+        };
+        let expected = instance
+            .builtins()
+            .and_then(|builtins| instance.dict_get(builtins, name));
+        let Some(expected) = expected else {
+            return Entry::Rejected(BlockReason::UnsupportedInstruction);
+        };
+        intrinsic_guards.push((name_index, expected.as_ptr() as usize));
+    }
+    match codegen::compile(&mut cache.module, &plan, token, &intrinsics) {
         Ok((function, size)) => {
             cache.code_bytes += size;
             if cache.code_bytes >= CODE_BUDGET {
@@ -105,6 +121,7 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32, cache: &mut Cache
                 entry,
                 nlocals: plan.nlocals,
                 globals: crate::analysis::global_slots(&plan),
+                intrinsics: intrinsic_guards,
             })
         }
         Err(reason) => Entry::Rejected(reason),
@@ -139,6 +156,10 @@ fn build_cache() -> Option<Cache> {
     builder.symbol(
         "pyawa_jit_store_subscr",
         crate::execute::store_subscr as *const u8,
+    );
+    builder.symbol(
+        "pyawa_jit_intrinsic",
+        crate::execute::intrinsic as *const u8,
     );
     let module = JITModule::new(builder);
     Some(Cache { module, entries: HashMap::new(), code_bytes: 0, exhausted: false })

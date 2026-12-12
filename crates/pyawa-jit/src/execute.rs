@@ -85,6 +85,27 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
         }
     }
 
+    // 内建调用守卫：全局/内建里 `len`/`abs` 必须仍编译时那个对象，否则整帧回落。
+    for &(name_index, expected) in &machine.intrinsics {
+        let Some(name) = code.name_at(name_index) else {
+            return None;
+        };
+        let current = frame
+            .effective_globals()
+            .and_then(|globals| instance.dict_get(globals, name))
+            .or_else(|| {
+                instance
+                    .builtins()
+                    .and_then(|builtins| instance.dict_get(builtins, name))
+            });
+        let Some(current) = current else {
+            return None;
+        };
+        if current.as_ptr() as usize != expected {
+            return None;
+        }
+    }
+
     let mut out = 0i64;
     let context = (instance as *const Instance).cast::<()>();
     let interrupt = interrupt_probe as *const ();
@@ -160,6 +181,21 @@ pub(crate) unsafe extern "C" fn call_tail(
         ));
     }
     crate::call::call_tail_values(instance, code, callable_payload, callable_kind, &args, out)
+}
+
+/// 纯内建 `len`/`abs` 的 helper（无副作用，失败整帧回落）。
+#[allow(improper_ctypes_definitions)]
+pub(crate) unsafe extern "C" fn intrinsic(
+    instance: *const (),
+    intrinsic: i64,
+    payload: i64,
+    kind: i64,
+    out: *mut i64,
+) -> i64 {
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    crate::call::intrinsic_value(instance, intrinsic, payload, kind, out)
 }
 
 /// `STORE_SUBSCR` 的唯一 helper：只暂存精确 list 的精确 int 写。
