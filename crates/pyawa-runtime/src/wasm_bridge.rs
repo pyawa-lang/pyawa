@@ -277,11 +277,11 @@ pub extern "C" fn pyawa_wasm_jit_iter(
     let Some(object) = core::ptr::NonNull::new(object as *mut pyawa_core::Header) else {
         return 0;
     };
-    let Some(value) = instance.iter_int_at(object, index) else {
+    let Some((value, kind)) = instance.iter_value_at(object, index) else {
         return 0;
     };
     unsafe { *out = value };
-    1
+    if kind == 0 { 1 } else { 2 }
 }
 
 /// **JIT 序列下标 helper**（wasm-to-wasm）：只读精确 list/tuple 的精确 int。

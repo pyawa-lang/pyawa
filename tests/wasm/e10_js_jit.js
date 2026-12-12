@@ -235,6 +235,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'for_object_len',
+    // 非 int 元素（dict 字符串键/列表字符串）用 len(x) 只读消费；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def total(values):',
+      '    s = 0',
+      '    for x in values:',
+      '        s = s + len(x)',
+      '    return s',
+      'print(total({"a": 1, "bb": 2}))',
+    ].join('\n'),
+  },
+  {
     name: 'for_dict_set',
     // for x in dict（int 键）/set/frozenset（int 元素）：iter_at helper；B 编译，A 回落。
     expect: 'run',

@@ -75,13 +75,49 @@ impl Instance {
     /// 精确 dict 取第 index 个**键**（只接精确 int 键）；精确 set/frozenset 取第 index 个元素
     /// （只接精确 int 元素）。顺序与解释器迭代的底层存储顺序一致。
     pub fn iter_int_at(&self, object: NonNull<Header>, index: i64) -> Option<i64> {
+        match self.iter_value_at(object, index)? {
+            (value, 0) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// **for-each 的“第 index 个元素”（含对象）**：返回 `(payload, kind)`。
+    ///
+    /// kind `0` = 精确 int（payload 是值）；kind `3` = 对象（payload 是**借用**指针）。
+    /// list/tuple/range 先走 int 快路；list/tuple 的非 int 元素、dict 的键、set/frozenset 的
+    /// 元素都可返回对象（只用于只读 body，例如 `len(x)`）。
+    pub fn iter_value_at(&self, object: NonNull<Header>, index: i64) -> Option<(i64, u8)> {
         if let Some(value) = self.sequence_int_at(object, index) {
-            return Some(value);
+            return Some((value, 0));
         }
         let ty = self.type_of(object);
+        let list_type = self.hot_type(HotId::List);
+        let tuple_type = self.hot_type(HotId::Tuple);
         let dict_type = self.hot_type(HotId::Dict);
-        if Some(ty) == dict_type {
+        let set_type = self.hot_type(HotId::Set);
+        let frozen_type = self.hot_type(HotId::FrozenSet);
+        let element = if Some(ty) == list_type {
             // SAFETY: 类型身份已确认。
+            let items = unsafe { &*object.as_ptr().cast::<ListObject>() }.items();
+            let normalized = if index < 0 {
+                index + items.len() as i64
+            } else {
+                index
+            };
+            let index = usize::try_from(normalized).ok()?;
+            *items.get(index)?
+        } else if Some(ty) == tuple_type {
+            // SAFETY: 类型身份已确认。
+            let tuple = unsafe { &*object.as_ptr().cast::<TupleObject>() };
+            let normalized = if index < 0 {
+                index + tuple.len() as i64
+            } else {
+                index
+            };
+            let index = usize::try_from(normalized).ok()?;
+            tuple.item(index)?
+        } else if Some(ty) == dict_type {
+            // SAFETY: 同上。
             let entries = unsafe { &*object.as_ptr().cast::<DictObject>() }.entries();
             let normalized = if index < 0 {
                 index + entries.len() as i64
@@ -89,16 +125,9 @@ impl Instance {
                 index
             };
             let index = usize::try_from(normalized).ok()?;
-            let (key, _) = entries.get(index)?;
-            if self.type_of(*key) != self.singletons().int_type() {
-                return None;
-            }
-            return self.int_value(*key);
-        }
-        let set_type = self.hot_type(HotId::Set);
-        let frozen_type = self.hot_type(HotId::FrozenSet);
-        if Some(ty) == set_type || Some(ty) == frozen_type {
-            // SAFETY: set/frozenset 布局同形（`SetObject`）。
+            entries.get(index)?.0
+        } else if Some(ty) == set_type || Some(ty) == frozen_type {
+            // SAFETY: set/frozenset 布局同形。
             let items = unsafe { &*object.as_ptr().cast::<SetObject>() }.items().to_vec();
             let normalized = if index < 0 {
                 index + items.len() as i64
@@ -106,13 +135,15 @@ impl Instance {
                 index
             };
             let index = usize::try_from(normalized).ok()?;
-            let item = *items.get(index)?;
-            if self.type_of(item) != self.singletons().int_type() {
-                return None;
-            }
-            return self.int_value(item);
+            *items.get(index)?
+        } else {
+            return None;
+        };
+        if self.type_of(element) == self.singletons().int_type() {
+            Some((self.int_value(element)?, 0))
+        } else {
+            Some((element.as_ptr() as i64, 3))
         }
-        None
     }
 
     /// **只读/只写 list 的精确 int 元素**（JIT 快路）：写第 `index` 项为 `payload`。

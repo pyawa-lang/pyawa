@@ -579,7 +579,15 @@ impl Emitter<'_, '_> {
         let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
         self.bail_if(bad);
         let value = self.builder.ins().load(types::I64, self.trusted, scratch, 0);
-        let kind = self.kind(KIND_INT);
+        let kind = if iter {
+            let one = self.builder.ins().iconst(types::I64, 1);
+            let is_int = self.builder.ins().icmp(IntCC::Equal, tag, one);
+            let int_kind = self.kind(KIND_INT);
+            let object_kind = self.kind(KIND_OBJECT);
+            self.builder.ins().select(is_int, int_kind, object_kind)
+        } else {
+            self.kind(KIND_INT)
+        };
         self.push(sp - 2, value, kind);
         Ok(())
     }

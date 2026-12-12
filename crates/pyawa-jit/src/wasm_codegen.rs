@@ -1065,6 +1065,8 @@ impl<'a> Emitter<'a> {
         self.i32_const((self.nlocals * 8) as i32);
         self.i32_add();
         self.call(if iter { 6 } else { 3 });
+        self.local_set(self.tloc(container));
+        self.local_get(self.tloc(container));
         self.i32_eqz();
         self.if_empty();
         self.return_zero();
@@ -1074,8 +1076,22 @@ impl<'a> Emitter<'a> {
         self.i32_add();
         self.i64_load();
         self.local_set(self.sloc(container));
-        self.i32_const(KIND_INT);
-        self.local_set(self.tloc(container));
+        if iter {
+            // 1 = int，2 = 对象（借用指针）。
+            self.local_get(self.tloc(container));
+            self.i32_const(1);
+            self.i32_eq();
+            self.if_empty();
+            self.i32_const(KIND_INT);
+            self.local_set(self.tloc(container));
+            self.else_empty();
+            self.i32_const(KIND_OBJECT);
+            self.local_set(self.tloc(container));
+            self.end();
+        } else {
+            self.i32_const(KIND_INT);
+            self.local_set(self.tloc(container));
+        }
     }
 
     fn emit_mul(&mut self, left: usize, right: usize) {

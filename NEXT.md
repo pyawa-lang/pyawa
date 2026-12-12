@@ -1,7 +1,7 @@
-# NEXT（2026-12-12 · JIT dict/set int 迭代）
+# NEXT（2026-12-12 · JIT for-each 对象元素 len）
 
-- **HEAD**：`df5d610b`（本轮 375 之前）
-- **本轮**：for-each 支持 dict int 键 / set/frozenset int 元素（iter_at helper）；A 回落。
-- **实测**：native/B dict=6、set=60、frozenset=6 编译；字符串键回落；E10 `for_dict_set` PASS（68.2×）。
+- **HEAD**：`591e680c`（本轮 376 之前）
+- **本轮**：for-each 非 int 对象元素（借用）＋ `len` 只读消费；A 回落。
+- **实测**：native/B dict/list/set 字符串元素 len 和=3 编译；算术/返回回落；E10 `for_object_len` PASS（67.8×）。
 - **闸门**：native check 0 警告、cargo test 待结果；check.py 20/20；slowcheck 待跑。
-- **下一步**：非 int 元素、结果参与后续计算的非尾调用、方法调用、无条件 break。
+- **下一步**：对象比较/算术、结果参与后续计算的非尾调用、方法调用、无条件 break。

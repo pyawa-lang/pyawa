@@ -256,11 +256,11 @@ pub(crate) unsafe extern "C" fn iter(
     let Some(object) = NonNull::new(object as *mut Header) else {
         return 0;
     };
-    let Some(value) = instance.iter_int_at(object, index) else {
+    let Some((value, kind)) = instance.iter_value_at(object, index) else {
         return 0;
     };
     unsafe { *out = value };
-    1
+    if kind == 0 { 1 } else { 2 }
 }
 
 /// 纯内建 `len`/`abs` 的 helper（无副作用，失败整帧回落）。
