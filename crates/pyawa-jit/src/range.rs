@@ -73,8 +73,8 @@ pub(crate) fn rewrite(
         if code.name_at(range_name) != Some("range") {
             continue;
         }
-        // 只接 range(stop) 与 range(start, stop)：3 参数（step）暂不接。
-        for nargs in 1..=2 {
+        // 1/2 参；3 参只接**常量正 step**（LOAD_SMALL_INT）。
+        for nargs in 1..=3 {
             let call_index = index + 1 + nargs;
             if call_index + 3 >= instructions.len() {
                 continue;
@@ -147,6 +147,18 @@ pub(crate) fn rewrite(
         .chain(instructions[after_index..].iter())
         .any(|instruction| instruction.jump_target().is_some())
     {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
+    let step = if nargs == 3 {
+        let step_instruction = instructions[setup + 3];
+        if name(&step_instruction) != Some("LOAD_SMALL_INT") || step_instruction.oparg == 0 {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        step_instruction.oparg as i64
+    } else {
+        1
+    };
+    if step <= 0 {
         return Err(BlockReason::UnsupportedInstruction);
     }
     let start_instruction = if nargs == 1 {
@@ -256,7 +268,7 @@ pub(crate) fn rewrite(
         }
     }
     rewritten.push(make("LOAD_FAST", loop_slot as u32, increment_start));
-    rewritten.push(make("LOAD_SMALL_INT", 1, increment_start + 1));
+    rewritten.push(make("LOAD_SMALL_INT", step as u32, increment_start + 1));
     rewritten.push(make("BINARY_OP", nb_index("NB_ADD"), increment_start + 2));
     rewritten.push(make("STORE_FAST", loop_slot as u32, increment_start + 3));
     let jump_oparg = ((jump_offset + 1) - loop_head) as u32;

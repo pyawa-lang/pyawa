@@ -137,6 +137,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'range_step',
+    // `range(start, stop, 2)` 常量正 step；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def sumstep(start, stop):',
+      '    s = 0',
+      '    for i in range(start, stop, 2):',
+      '        s = s + i',
+      '    return s',
+      'print(sumstep(1, 10))',
+    ].join('\n'),
+  },
+  {
     name: 'range_2arg',
     // `range(a, b)` 两参数；B 编译，A 回落。
     expect: 'run',
