@@ -290,6 +290,10 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         Some((rewritten, extra, initialized)) => (rewritten, extra, initialized),
         None => (instructions, 0, Vec::new()),
     };
+    let instructions = match crate::tail_call::rewrite(&instructions) {
+        Some(rewritten) => rewritten,
+        None => instructions,
+    };
     if !has_back_edge(&instructions) {
         return Err(BlockReason::NoBackEdge);
     }

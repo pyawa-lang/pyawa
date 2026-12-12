@@ -25,6 +25,7 @@ pub use call::{call_tail_values, intrinsic_value, take_error, CALL_SCRATCH};
 mod js_codegen;
 mod ledger;
 mod predicate;
+mod tail_call;
 mod range;
 mod result;
 

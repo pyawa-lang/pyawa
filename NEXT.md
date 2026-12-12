@@ -1,7 +1,7 @@
-# NEXT（2026-12-12 · JIT for x in list/tuple）
+# NEXT（2026-12-12 · JIT x=f();return x 尾化）
 
-- **HEAD**：`1867b7d6`（本轮 367 之前）
-- **本轮**：`for x in values`（精确 list/tuple）隐藏下标改写（native＋wasm B）；Plan 增 extra/initialized locals；A 回落。
-- **实测**：native/B total 60/6、sum_if 50、break 1、continue 8 编译；非 int 元素回落；E10 `for_each` PASS（65.3×）。
+- **HEAD**：`44650b5b`（本轮 368 之前）
+- **本轮**：`x=f();return x` 尾化（native＋wasm B）；对象结果/异常走尾调用；A 回落。
+- **实测**：native/B apply=42、abs=7；对象 "value"；异常 ValueError；E10 `call_tail_store` PASS（70.0×）。
 - **闸门**：native check 0 警告、cargo test 待结果；check.py 20/20；slowcheck 待跑。
-- **下一步**：其它可迭代、无条件 break、一般非尾调用/方法调用。
+- **下一步**：真正一般非尾调用、其它可迭代、无条件 break。

@@ -137,6 +137,22 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'call_tail_store',
+    // `result = f(x); return result` 尾化：删掉 STORE/LOAD，CALL 变尾调用。
+    expect: 'run',
+    source: [
+      'def twice(x):',
+      '    return x + x',
+      'def apply(f, x):',
+      '    n = 1',
+      '    while n > 0:',
+      '        n = n - 1',
+      '    result = f(x)',
+      '    return result',
+      'print(apply(twice, 21))',
+    ].join('\n'),
+  },
+  {
     name: 'for_each',
     // `for x in values`（精确 list/tuple）改写成隐藏下标 while；B 编译，A 回落。
     expect: 'run',
