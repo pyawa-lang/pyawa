@@ -665,6 +665,23 @@ impl Emitter<'_, '_> {
                     return Ok(());
                 }
                 let name_index = (instruction.oparg >> 1) as usize;
+                if instruction.oparg & 1 != 0 {
+                    let Some((_, pointer)) = self
+                        .plan
+                        .builtin_callables
+                        .iter()
+                        .find(|(index, _)| *index == name_index)
+                    else {
+                        return Err(BlockReason::UnsupportedInstruction);
+                    };
+                    let payload = self.builder.ins().iconst(types::I64, *pointer as i64);
+                    let kind = self.kind(KIND_OBJECT);
+                    self.push(sp, payload, kind);
+                    let null_payload = self.builder.ins().iconst(types::I64, 0);
+                    let null_kind = self.kind(KIND_NULL);
+                    self.push(sp + 1, null_payload, null_kind);
+                    return Ok(());
+                }
                 let slot = crate::analysis::global_slot(self.plan, name_index)
                     .ok_or(BlockReason::Malformed)?;
                 let offset = i32::try_from(slot * 8).map_err(|_| BlockReason::Malformed)?;

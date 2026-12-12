@@ -670,6 +670,25 @@ impl<'a> Emitter<'a> {
                     return Ok(());
                 }
                 let name_index = (instruction.oparg >> 1) as usize;
+                if instruction.oparg & 1 != 0 {
+                    let Some((_, pointer)) = self
+                        .plan
+                        .builtin_callables
+                        .iter()
+                        .find(|(index, _)| *index == name_index)
+                    else {
+                        return Err(BlockReason::UnsupportedInstruction);
+                    };
+                    self.i64_const(*pointer as i64);
+                    self.local_set(self.sloc(sp));
+                    self.i32_const(KIND_OBJECT);
+                    self.local_set(self.tloc(sp));
+                    self.i64_const(0);
+                    self.local_set(self.sloc(sp + 1));
+                    self.i32_const(KIND_NULL);
+                    self.local_set(self.tloc(sp + 1));
+                    return Ok(());
+                }
                 let slot = crate::analysis::global_slot(self.plan, name_index)
                     .ok_or(BlockReason::Malformed)?;
                 self.local_get(3);

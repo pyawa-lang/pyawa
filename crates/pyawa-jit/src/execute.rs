@@ -125,6 +125,27 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
         }
     }
 
+    // 可调用内建守卫：全局/内建里 `print` 等必须仍编译时那个对象。
+    for &(name_index, expected) in &machine.builtin_callables {
+        let Some(name) = code.name_at(name_index) else {
+            return None;
+        };
+        let current = frame
+            .effective_globals()
+            .and_then(|globals| instance.dict_get(globals, name))
+            .or_else(|| {
+                instance
+                    .builtins()
+                    .and_then(|builtins| instance.dict_get(builtins, name))
+            });
+        let Some(current) = current else {
+            return None;
+        };
+        if current.as_ptr() as usize != expected {
+            return None;
+        }
+    }
+
     let mut out = 0i64;
     let context = (instance as *const Instance).cast::<()>();
     let interrupt = interrupt_probe as *const ();

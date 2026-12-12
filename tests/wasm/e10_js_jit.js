@@ -137,6 +137,22 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'call_discard_global',
+    // 全局内建 print 的丢弃调用：入口守卫 builtin 身份；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def run(n):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < n:',
+      '        s = s + i',
+      '        i = i + 1',
+      '    print(s)',
+      '    return 0',
+      'print(run(4))',
+    ].join('\n'),
+  },
+  {
     name: 'call_discard',
     // 非尾调用但丢弃结果：f(x); return 0（调用后只剩常量返回）。B 编译，A 回落。
     expect: 'run',

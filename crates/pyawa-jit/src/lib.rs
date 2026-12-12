@@ -146,8 +146,14 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
     let Some(token) = ledger::observe(instance, code, frame) else {
         return JitOutcome::Fallback;
     };
-    let (nlocals, globals, intrinsic_guards, extra_locals, initialized_locals) =
-        match wasm_jit::prepare(instance, code, token) {
+    let (
+        nlocals,
+        globals,
+        intrinsic_guards,
+        extra_locals,
+        initialized_locals,
+        builtin_callables,
+    ) = match wasm_jit::prepare(instance, code, token) {
         Ok(compiled) => compiled,
         Err(reason) => {
             ledger::note_rejected(token, reason);
@@ -165,6 +171,7 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         &intrinsic_guards,
         extra_locals,
         &initialized_locals,
+        &builtin_callables,
     ) {
         Some(value) => {
             ledger::note_run(token, true);

@@ -49,7 +49,14 @@ struct Scratch {
 }
 
 thread_local! {
-    static CACHE: RefCell<HashMap<u32, Result<(usize, Vec<usize>, Vec<(usize, usize)>, usize, Vec<(usize, usize)>), BlockReason>>> =
+    static CACHE: RefCell<HashMap<u32, Result<(
+        usize,
+        Vec<usize>,
+        Vec<(usize, usize)>,
+        usize,
+        Vec<(usize, usize)>,
+        Vec<(usize, usize)>,
+    ), BlockReason>>> =
         RefCell::new(HashMap::new());
     static SCRATCH: RefCell<Scratch> = const { RefCell::new(Scratch {
         locals: Vec::new(),
@@ -63,7 +70,14 @@ pub(crate) fn prepare(
     instance: &Instance,
     code: &CodeObject,
     token: u32,
-) -> Result<(usize, Vec<usize>, Vec<(usize, usize)>, usize, Vec<(usize, usize)>), BlockReason> {
+) -> Result<(
+        usize,
+        Vec<usize>,
+        Vec<(usize, usize)>,
+        usize,
+        Vec<(usize, usize)>,
+        Vec<(usize, usize)>,
+    ), BlockReason> {
     CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         if let Some(entry) = cache.get(&token) {
@@ -79,7 +93,14 @@ fn compile(
     instance: &Instance,
     code: &CodeObject,
     token: u32,
-) -> Result<(usize, Vec<usize>, Vec<(usize, usize)>, usize, Vec<(usize, usize)>), BlockReason> {
+) -> Result<(
+        usize,
+        Vec<usize>,
+        Vec<(usize, usize)>,
+        usize,
+        Vec<(usize, usize)>,
+        Vec<(usize, usize)>,
+    ), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
     let intrinsics = predicate::intrinsic_calls(code, &plan.instructions);
     let mut intrinsic_guards = Vec::new();
@@ -118,6 +139,7 @@ fn compile(
             intrinsic_guards,
             plan.extra_locals,
             plan.initialized_locals.clone(),
+            plan.builtin_callables.clone(),
         ))
     } else {
         Err(BlockReason::UnsupportedTarget)
@@ -134,6 +156,7 @@ pub(crate) fn run<'a>(
     intrinsic_guards: &[(usize, usize)],
     extra_locals: usize,
     initialized_locals: &[(usize, usize)],
+    builtin_callables: &[(usize, usize)],
 ) -> Option<Value<'a>> {
     if instance.interrupted() {
         return None;
@@ -213,6 +236,25 @@ pub(crate) fn run<'a>(
             }
             locals[hidden_slot] = instance.length_of(raw)? as i64;
             kinds[hidden_slot] = KIND_INT;
+        }
+        for &(name_index, expected) in builtin_callables {
+            let Some(name) = code.name_at(name_index) else {
+                return None;
+            };
+            let current = frame
+                .effective_globals()
+                .and_then(|globals| instance.dict_get(globals, name))
+                .or_else(|| {
+                    instance
+                        .builtins()
+                        .and_then(|builtins| instance.dict_get(builtins, name))
+                });
+            let Some(current) = current else {
+                return None;
+            };
+            if current.as_ptr() as usize != expected {
+                return None;
+            }
         }
         // SAFETY: 三个指针都指向本次调用存活的 `Vec`；宿主只在该调用期间使用。
         let state = instance as *const Instance as i32;

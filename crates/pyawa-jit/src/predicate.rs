@@ -276,6 +276,8 @@ pub struct Plan {
     pub extra_locals: usize,
     /// 进帧时要预填的隐藏局部：`(容器局部槽, 隐藏长度槽)`。
     pub initialized_locals: Vec<(usize, usize)>,
+    /// 可调用内建（`print` 等）的 `(co_names 下标, 对象地址)`；入口守卫同一对象。
+    pub builtin_callables: Vec<(usize, usize)>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -315,6 +317,27 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
     let local_limit = nlocals + extra_locals;
     let boundaries: Vec<usize> = instructions.iter().map(|item| item.offset).collect();
     let intrinsics = intrinsic_calls(code, &instructions);
+    let mut builtin_callables = Vec::new();
+    for instruction in &instructions {
+        if opname(u16::from(instruction.opcode)) == Some("LOAD_GLOBAL")
+            && instruction.oparg & 1 != 0
+            && !intrinsics.contains_key(&instruction.offset)
+        {
+            let name_index = (instruction.oparg >> 1) as usize;
+            if builtin_callables.iter().any(|(index, _)| *index == name_index) {
+                continue;
+            }
+            let Some(name) = code.name_at(name_index) else {
+                continue;
+            };
+            let expected = instance
+                .builtins()
+                .and_then(|builtins| instance.dict_get(builtins, name));
+            if let Some(expected) = expected {
+                builtin_callables.push((name_index, expected.as_ptr() as usize));
+            }
+        }
+    }
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
     for (index, instruction) in instructions.iter().enumerate() {
@@ -359,8 +382,14 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                 if (instruction.oparg >> 1) as usize >= code.name_count() {
                     return Err(BlockReason::Malformed);
                 }
-                // 低位 1 = 调用前压 NULL：只接纯内建 len/abs（由 intrinsic_calls 认出来）。
-                if instruction.oparg & 1 != 0 && !intrinsics.contains_key(&instruction.offset) {
+                // 低位 1 = 调用前压 NULL：纯内建由 intrinsic_calls 认，其它只接可调用内建
+                // （print 等，入口守卫同一对象）。
+                if instruction.oparg & 1 != 0
+                    && !intrinsics.contains_key(&instruction.offset)
+                    && !builtin_callables
+                        .iter()
+                        .any(|(name_index, _)| *name_index == (instruction.oparg >> 1) as usize)
+                {
                     return Err(BlockReason::UnsupportedInstruction);
                 }
             }
@@ -450,6 +479,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         range_guards,
         extra_locals,
         initialized_locals,
+        builtin_callables,
     })
 }
 
