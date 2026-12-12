@@ -235,6 +235,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'pow3',
+    // 纯内建 pow(a,b,m)（模幂，int 结果；b<0/m<=0 回落）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def work(n):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < n:',
+      '        s = s + pow(2, i, 1000)',
+      '        i = i + 1',
+      '    return s',
+      'print(work(5))',
+    ].join('\n'),
+  },
+  {
     name: 'pow',
     // 纯内建 pow(2, i)（int 结果，溢出/负指数回落）；B 编译，A 回落。
     expect: 'run',

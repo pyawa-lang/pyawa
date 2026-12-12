@@ -176,6 +176,32 @@ pub fn intrinsic_value(
             unsafe { *out = value };
             1
         }
+        11 => {
+            if (a_kind != 0 && a_kind != 1)
+                || (b_kind != 0 && b_kind != 1)
+                || (c_kind != 0 && c_kind != 1)
+                || b_payload < 0
+                || c_payload <= 0
+            {
+                return 0;
+            }
+            let modulus = c_payload as u128;
+            let mut base = (a_payload.rem_euclid(c_payload)) as u128;
+            let mut exponent = b_payload as u128;
+            let mut accumulator = 1u128 % modulus;
+            while exponent > 0 {
+                if exponent & 1 != 0 {
+                    accumulator = accumulator * base % modulus;
+                }
+                base = base * base % modulus;
+                exponent >>= 1;
+            }
+            let Ok(value) = i64::try_from(accumulator) else {
+                return 0;
+            };
+            unsafe { *out = value };
+            1
+        }
         10 => {
             if (a_kind != 0 && a_kind != 1) || (b_kind != 0 && b_kind != 1) {
                 return 0;
