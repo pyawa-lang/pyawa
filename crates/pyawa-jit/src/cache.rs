@@ -36,6 +36,8 @@ pub struct MachineCode {
     pub initialized_locals: Vec<(usize, usize)>,
     /// 可调用内建守卫：`(co_names 下标, 编译时的对象地址)`。
     pub builtin_callables: Vec<(usize, usize)>,
+    /// 普通对象全局：名字下标；globals 数组里存对象指针。
+    pub object_globals: Vec<usize>,
 }
 
 /// 一个 token 的编译结论（只判一次，结论固定）。
@@ -143,6 +145,7 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32, cache: &mut Cache
                 extra_locals: plan.extra_locals,
                 initialized_locals: plan.initialized_locals.clone(),
                 builtin_callables: plan.builtin_callables.clone(),
+                object_globals: plan.object_globals.clone(),
             })
         }
         Err(reason) => Entry::Rejected(reason),

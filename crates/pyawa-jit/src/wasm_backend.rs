@@ -56,6 +56,7 @@ thread_local! {
         usize,
         Vec<(usize, usize)>,
         Vec<(usize, usize)>,
+        Vec<usize>,
     ), BlockReason>>> =
         RefCell::new(HashMap::new());
     static SCRATCH: RefCell<Scratch> = const { RefCell::new(Scratch {
@@ -77,6 +78,7 @@ pub(crate) fn prepare(
         usize,
         Vec<(usize, usize)>,
         Vec<(usize, usize)>,
+        Vec<usize>,
     ), BlockReason> {
     CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
@@ -100,6 +102,7 @@ fn compile(
         usize,
         Vec<(usize, usize)>,
         Vec<(usize, usize)>,
+        Vec<usize>,
     ), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
     let intrinsics = predicate::intrinsic_calls(code, &plan.instructions);
@@ -140,6 +143,7 @@ fn compile(
             plan.extra_locals,
             plan.initialized_locals.clone(),
             plan.builtin_callables.clone(),
+            plan.object_globals.clone(),
         ))
     } else {
         Err(BlockReason::UnsupportedTarget)
@@ -157,6 +161,7 @@ pub(crate) fn run<'a>(
     extra_locals: usize,
     initialized_locals: &[(usize, usize)],
     builtin_callables: &[(usize, usize)],
+    object_globals: &[usize],
 ) -> Option<Value<'a>> {
     if instance.interrupted() {
         return None;
@@ -189,6 +194,17 @@ pub(crate) fn run<'a>(
         let mapping = frame.effective_globals()?;
         for &name_index in global_indices {
             let name = code.name_at(name_index)?;
+            if object_globals.contains(&name_index) {
+                let object = instance
+                    .dict_get(mapping, name)
+                    .or_else(|| {
+                        instance
+                            .builtins()
+                            .and_then(|builtins| instance.dict_get(builtins, name))
+                    })?;
+                global_values.push(object.as_ptr() as i64);
+                continue;
+            }
             let object = instance.dict_get(mapping, name)?;
             if instance.type_of(object) != instance.singletons().int_type() {
                 return None;

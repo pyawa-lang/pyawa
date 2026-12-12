@@ -67,6 +67,7 @@ thread_local! {
         usize,
         Vec<(usize, usize)>,
         Vec<(usize, usize)>,
+        Vec<usize>,
     ), BlockReason>>> =
         RefCell::new(HashMap::new());
     /// 影子数组缓冲。
@@ -91,6 +92,7 @@ pub(crate) fn prepare(
         usize,
         Vec<(usize, usize)>,
         Vec<(usize, usize)>,
+        Vec<usize>,
     ), BlockReason> {
     CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
@@ -115,12 +117,14 @@ fn compile(
         usize,
         Vec<(usize, usize)>,
         Vec<(usize, usize)>,
+        Vec<usize>,
     ), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
     // A 案没有隐藏槽/全局守卫；改写后的帧必须回落。
     if plan.extra_locals > 0
         || !plan.range_guards.is_empty()
         || !plan.builtin_callables.is_empty()
+        || !plan.object_globals.is_empty()
     {
         return Err(BlockReason::UnsupportedInstruction);
     }
@@ -130,7 +134,15 @@ fn compile(
         unsafe { pa_host_jit_compile(token as i32, source.as_ptr(), source.len(), plan.nlocals as i32) };
     if accepted == 0 {
         // A 案不支持 LOAD_GLOBAL；此处没有全局槽。
-        Ok((plan.nlocals, Vec::new(), Vec::new(), 0, Vec::new(), Vec::new()))
+        Ok((
+            plan.nlocals,
+            Vec::new(),
+            Vec::new(),
+            0,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        ))
     } else {
         // 宿主没有 JIT（CSP／引擎不支持／没接桩）⇒ 记成「本目标没有可用的 JIT 后端」。
         Err(BlockReason::UnsupportedTarget)
@@ -152,6 +164,7 @@ pub(crate) fn run<'a>(
     _extra_locals: usize,
     _initialized_locals: &[(usize, usize)],
     _builtin_callables: &[(usize, usize)],
+    _object_globals: &[usize],
 ) -> Option<Value<'a>> {
     // wasm 单线程 ⇒ 中断只可能在进帧前置位；生成代码不轮询回边，这里先查一次。
     if instance.interrupted() {

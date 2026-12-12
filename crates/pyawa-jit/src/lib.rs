@@ -153,6 +153,7 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         extra_locals,
         initialized_locals,
         builtin_callables,
+        object_globals,
     ) = match wasm_jit::prepare(instance, code, token) {
         Ok(compiled) => compiled,
         Err(reason) => {
@@ -172,6 +173,7 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         extra_locals,
         &initialized_locals,
         &builtin_callables,
+        &object_globals,
     ) {
         Some(value) => {
             ledger::note_run(token, true);

@@ -278,6 +278,8 @@ pub struct Plan {
     pub initialized_locals: Vec<(usize, usize)>,
     /// 可调用内建（`print` 等）的 `(co_names 下标, 对象地址)`；入口守卫同一对象。
     pub builtin_callables: Vec<(usize, usize)>,
+    /// 普通对象全局（用户函数等）的名字下标；入口解析成对象指针放进 globals 数组。
+    pub object_globals: Vec<usize>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -338,6 +340,24 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
             }
         }
     }
+    let mut object_globals = Vec::new();
+    for instruction in &instructions {
+        if opname(u16::from(instruction.opcode)) == Some("LOAD_GLOBAL")
+            && instruction.oparg & 1 != 0
+            && !intrinsics.contains_key(&instruction.offset)
+        {
+            let name_index = (instruction.oparg >> 1) as usize;
+            if builtin_callables
+                .iter()
+                .any(|(index, _)| *index == name_index)
+                || object_globals.contains(&name_index)
+            {
+                continue;
+            }
+            object_globals.push(name_index);
+        }
+    }
+
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
     for (index, instruction) in instructions.iter().enumerate() {
@@ -389,6 +409,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                     && !builtin_callables
                         .iter()
                         .any(|(name_index, _)| *name_index == (instruction.oparg >> 1) as usize)
+                    && !object_globals.contains(&((instruction.oparg >> 1) as usize))
                 {
                     return Err(BlockReason::UnsupportedInstruction);
                 }
@@ -480,6 +501,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         extra_locals,
         initialized_locals,
         builtin_callables,
+        object_globals,
     })
 }
 

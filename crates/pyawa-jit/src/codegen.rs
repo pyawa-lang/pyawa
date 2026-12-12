@@ -666,21 +666,41 @@ impl Emitter<'_, '_> {
                 }
                 let name_index = (instruction.oparg >> 1) as usize;
                 if instruction.oparg & 1 != 0 {
-                    let Some((_, pointer)) = self
+                    if let Some((_, pointer)) = self
                         .plan
                         .builtin_callables
                         .iter()
                         .find(|(index, _)| *index == name_index)
-                    else {
-                        return Err(BlockReason::UnsupportedInstruction);
-                    };
-                    let payload = self.builder.ins().iconst(types::I64, *pointer as i64);
-                    let kind = self.kind(KIND_OBJECT);
-                    self.push(sp, payload, kind);
-                    let null_payload = self.builder.ins().iconst(types::I64, 0);
-                    let null_kind = self.kind(KIND_NULL);
-                    self.push(sp + 1, null_payload, null_kind);
-                    return Ok(());
+                    {
+                        let payload = self.builder.ins().iconst(types::I64, *pointer as i64);
+                        let kind = self.kind(KIND_OBJECT);
+                        self.push(sp, payload, kind);
+                        let null_payload = self.builder.ins().iconst(types::I64, 0);
+                        let null_kind = self.kind(KIND_NULL);
+                        self.push(sp + 1, null_payload, null_kind);
+                        return Ok(());
+                    }
+                    if self
+                        .plan
+                        .object_globals
+                        .iter()
+                        .any(|index| *index == name_index)
+                    {
+                        let slot = crate::analysis::global_slot(self.plan, name_index)
+                            .ok_or(BlockReason::Malformed)?;
+                        let offset =
+                            i32::try_from(slot * 8).map_err(|_| BlockReason::Malformed)?;
+                        let globals = self.builder.use_var(self.vars.globals);
+                        let payload =
+                            self.builder.ins().load(types::I64, self.trusted, globals, offset);
+                        let kind = self.kind(KIND_OBJECT);
+                        self.push(sp, payload, kind);
+                        let null_payload = self.builder.ins().iconst(types::I64, 0);
+                        let null_kind = self.kind(KIND_NULL);
+                        self.push(sp + 1, null_payload, null_kind);
+                        return Ok(());
+                    }
+                    return Err(BlockReason::UnsupportedInstruction);
                 }
                 let slot = crate::analysis::global_slot(self.plan, name_index)
                     .ok_or(BlockReason::Malformed)?;

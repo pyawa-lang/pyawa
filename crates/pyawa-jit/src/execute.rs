@@ -96,6 +96,17 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
         let mapping = frame.effective_globals()?;
         for &name_index in &machine.globals {
             let name = code.name_at(name_index)?;
+            if machine.object_globals.contains(&name_index) {
+                let object = instance
+                    .dict_get(mapping, name)
+                    .or_else(|| {
+                        instance
+                            .builtins()
+                            .and_then(|builtins| instance.dict_get(builtins, name))
+                    })?;
+                globals.push(object.as_ptr() as i64);
+                continue;
+            }
             let object = instance.dict_get(mapping, name)?;
             if instance.type_of(object) != instance.singletons().int_type() {
                 return None;
