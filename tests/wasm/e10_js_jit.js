@@ -153,6 +153,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'conv',
+    // 纯内建 int/ord/bool；bool 结果是 bool kind。B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def work(x, ch):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < 3:',
+      '        s = s + int(x) + ord(ch) + bool(x)',
+      '        i = i + 1',
+      '    return s',
+      'print(work(2, "a"))',
+    ].join('\n'),
+  },
+  {
     name: 'for_range_obj',
     // `for x in range_object`：核心 length_of/sequence_int_at 支持 range；B 编译，A 回落。
     expect: 'run',

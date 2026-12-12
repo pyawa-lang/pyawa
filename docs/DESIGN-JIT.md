@@ -432,7 +432,7 @@ type CompiledFn =
 **只读 `LOAD_ATTR`**（对象局部＋实例字典里的精确 `int`）；**`STORE_ATTR`**（同样只碰普通
 实例字典的精确 int；写先记在帧内缓冲，帧成功才提交，回落就丢弃 ⇒ 对象从未被改过）；
 **尾调用 `CALL`**（含 `x = f(); return x` 的尾化：局部 x 只做搬运，删掉 `STORE_FAST/LOAD_FAST` 后变尾调用）（`PUSH_NULL` 协议，必须紧跟 `RETURN_VALUE` 且是码元最后两条；调用前提交
-写缓冲，调用成功/异常都**不再回落**）；**纯内建 `len`/`abs`/`min`/`max`**（`LOAD_GLOBAL(name|NULL)`＋简单实参＋`CALL n`，**非尾也可**；
+写缓冲，调用成功/异常都**不再回落**）；**纯内建 `len`/`abs`/`min`/`max`/`int`/`ord`/`bool`**（`LOAD_GLOBAL(name|NULL)`＋简单实参＋`CALL n`，**非尾也可**；
 无副作用、只返回 int，失败安全回落；入口守卫全局/内建仍是同一对象）。
 **只读 `NB_SUBSCR`**（精确 list/tuple 的精确 int 元素，或精确 dict 的精确 str 键 + int 值；
 负下标按 Python 口径；越界／非 int／子类都回落；helper 只读、不跑用户代码）。

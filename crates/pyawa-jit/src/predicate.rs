@@ -178,6 +178,9 @@ pub(crate) fn intrinsic_calls(
                 Some("abs") => (2, 1),
                 Some("min") => (3, 2),
                 Some("max") => (4, 2),
+                Some("int") => (5, 1),
+                Some("ord") => (6, 1),
+                Some("bool") => (7, 1),
                 Some(_) | None => {
                     index += 1;
                     continue;
@@ -214,6 +217,11 @@ pub(crate) fn intrinsic_arity(id: u8) -> usize {
     }
 }
 
+/// 内建结果的 shadow kind：`bool()` 返回 bool，其余 int。
+pub(crate) fn intrinsic_result_is_bool(id: u8) -> bool {
+    id == 7
+}
+
 fn is_simple_intrinsic_arg(instruction: Instruction) -> bool {
     match opname(u16::from(instruction.opcode)) {
         Some("LOAD_FAST" | "LOAD_FAST_BORROW" | "LOAD_SMALL_INT" | "LOAD_CONST") => true,
@@ -234,7 +242,7 @@ pub(crate) fn intrinsic_names(
             && instruction.oparg & 1 != 0
         {
             let name_index = (instruction.oparg >> 1) as usize;
-            if matches!(code.name_at(name_index), Some("len" | "abs" | "min" | "max"))
+            if matches!(code.name_at(name_index), Some("len" | "abs" | "min" | "max" | "int" | "ord" | "bool"))
                 && !names.contains(&name_index)
             {
                 names.push(name_index);

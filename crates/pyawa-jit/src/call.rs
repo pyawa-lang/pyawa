@@ -167,6 +167,46 @@ pub fn intrinsic_value(
             unsafe { *out = value };
             1
         }
+        5 => {
+            if a_kind != 0 && a_kind != 1 {
+                return 0;
+            }
+            unsafe { *out = a_payload };
+            1
+        }
+        6 => {
+            if a_kind != i64::from(KIND_OBJECT) {
+                return 0;
+            }
+            let Some(object) = NonNull::new(a_payload as *mut Header) else {
+                return 0;
+            };
+            let Some(str_type) = instance.type_named("str") else {
+                return 0;
+            };
+            if instance.type_of(object) != str_type {
+                return 0;
+            }
+            let Some(text) = instance.text_of(object) else {
+                return 0;
+            };
+            let mut chars = text.chars();
+            let Some(character) = chars.next() else {
+                return 0;
+            };
+            if chars.next().is_some() {
+                return 0;
+            }
+            unsafe { *out = character as i64 };
+            1
+        }
+        7 => {
+            if a_kind != 0 && a_kind != 1 {
+                return 0;
+            }
+            unsafe { *out = i64::from(a_payload != 0) };
+            1
+        }
         _ => 0,
     }
 }

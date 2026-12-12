@@ -888,7 +888,11 @@ impl<'a> Emitter<'a> {
         self.i32_add();
         self.i64_load();
         self.local_set(self.sloc(sp - arity - 2));
-        self.i32_const(KIND_INT);
+        self.i32_const(if crate::predicate::intrinsic_result_is_bool(intrinsic) {
+            KIND_BOOL
+        } else {
+            KIND_INT
+        });
         self.local_set(self.tloc(sp - arity - 2));
     }
 

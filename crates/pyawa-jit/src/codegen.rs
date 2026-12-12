@@ -508,7 +508,11 @@ impl Emitter<'_, '_> {
         let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
         self.bail_if(bad);
         let value = self.builder.ins().load(types::I64, self.trusted, scratch, 0);
-        let kind = self.kind(KIND_INT);
+        let kind = self.kind(if crate::predicate::intrinsic_result_is_bool(intrinsic) {
+            KIND_BOOL
+        } else {
+            KIND_INT
+        });
         self.push(sp - arity - 2, value, kind);
         Ok(())
     }
