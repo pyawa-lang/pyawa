@@ -259,6 +259,31 @@ pub extern "C" fn pyawa_wasm_jit_call_tail(
     ) as i32
 }
 
+/// **for-each 下标 helper**：list/tuple/range/dict 键/set 元素（精确 int）。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_iter(
+    instance: *const Instance,
+    object: i64,
+    index: i64,
+    index_kind: i32,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || out.is_null() || index_kind != 0 {
+        return 0;
+    }
+    // SAFETY: instance 由 JIT 帧保证存活；object 是帧持有的对象。
+    let instance = unsafe { &*instance };
+    let Some(object) = core::ptr::NonNull::new(object as *mut pyawa_core::Header) else {
+        return 0;
+    };
+    let Some(value) = instance.iter_int_at(object, index) else {
+        return 0;
+    };
+    unsafe { *out = value };
+    1
+}
+
 /// **JIT 序列下标 helper**（wasm-to-wasm）：只读精确 list/tuple 的精确 int。
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

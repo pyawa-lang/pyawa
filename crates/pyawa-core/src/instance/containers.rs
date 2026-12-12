@@ -71,6 +71,50 @@ impl Instance {
         self.int_value(value)
     }
 
+    /// **for-each 的“第 index 个元素”**（JIT）：list/tuple/range 走 `sequence_int_at`；
+    /// 精确 dict 取第 index 个**键**（只接精确 int 键）；精确 set/frozenset 取第 index 个元素
+    /// （只接精确 int 元素）。顺序与解释器迭代的底层存储顺序一致。
+    pub fn iter_int_at(&self, object: NonNull<Header>, index: i64) -> Option<i64> {
+        if let Some(value) = self.sequence_int_at(object, index) {
+            return Some(value);
+        }
+        let ty = self.type_of(object);
+        let dict_type = self.hot_type(HotId::Dict);
+        if Some(ty) == dict_type {
+            // SAFETY: 类型身份已确认。
+            let entries = unsafe { &*object.as_ptr().cast::<DictObject>() }.entries();
+            let normalized = if index < 0 {
+                index + entries.len() as i64
+            } else {
+                index
+            };
+            let index = usize::try_from(normalized).ok()?;
+            let (key, _) = entries.get(index)?;
+            if self.type_of(*key) != self.singletons().int_type() {
+                return None;
+            }
+            return self.int_value(*key);
+        }
+        let set_type = self.hot_type(HotId::Set);
+        let frozen_type = self.hot_type(HotId::FrozenSet);
+        if Some(ty) == set_type || Some(ty) == frozen_type {
+            // SAFETY: set/frozenset 布局同形（`SetObject`）。
+            let items = unsafe { &*object.as_ptr().cast::<SetObject>() }.items().to_vec();
+            let normalized = if index < 0 {
+                index + items.len() as i64
+            } else {
+                index
+            };
+            let index = usize::try_from(normalized).ok()?;
+            let item = *items.get(index)?;
+            if self.type_of(item) != self.singletons().int_type() {
+                return None;
+            }
+            return self.int_value(item);
+        }
+        None
+    }
+
     /// **只读/只写 list 的精确 int 元素**（JIT 快路）：写第 `index` 项为 `payload`。
     ///
     /// 只接**精确 list**（不碰子类的 `__setitem__`）；负下标按 Python 口径；越界 ⇒ `false`

@@ -412,7 +412,7 @@ impl<'a> Emitter<'a> {
         push_section(&mut module, 1, &types);
         // imports: memory + load + store + call + subscr + store_subscr + intrinsic helpers
         let mut import = Vec::new();
-        import.push(0x07);
+        import.push(0x08);
         import.push(0x03);
         import.extend_from_slice(b"env");
         import.push(0x06);
@@ -456,16 +456,22 @@ impl<'a> Emitter<'a> {
         import.extend_from_slice(b"pyawa_wasm_jit_intrinsic");
         import.push(0x00); // func
         import.push(0x06); // type 6
+        import.push(0x03);
+        import.extend_from_slice(b"env");
+        import.push(19);
+        import.extend_from_slice(b"pyawa_wasm_jit_iter");
+        import.push(0x00); // func
+        import.push(0x04); // type 4（与 subscr 同形）
         push_section(&mut module, 2, &import);
         // function: one defined function, type 0
         push_section(&mut module, 3, &[0x01, 0x00]);
-        // export "run" = func index 6 (0/1/2/3/4/5 are the imported helpers)
+        // export "run" = func index 7 (0..6 are the imported helpers)
         let mut export = Vec::new();
         export.push(0x01);
         export.push(0x03);
         export.extend_from_slice(b"run");
         export.push(0x00);
-        export.push(0x06);
+        export.push(0x07);
         push_section(&mut module, 7, &export);
         // code
         let mut body = Vec::new();
@@ -842,7 +848,8 @@ impl<'a> Emitter<'a> {
                 let left = sp - 2;
                 let right = sp - 1;
                 if matches!(*binary, "NB_SUBSCR") {
-                    self.emit_subscr(left, right);
+                    let iter = self.plan.iter_subscripts.contains(&instruction.offset);
+                    self.emit_subscr(left, right, iter);
                 } else {
                     self.ensure_intlike(left);
                     self.ensure_intlike(right);
@@ -1048,7 +1055,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// `NB_SUBSCR`：只读精确 list/tuple 的精确 int 元素。
-    fn emit_subscr(&mut self, container: usize, index: usize) {
+    fn emit_subscr(&mut self, container: usize, index: usize, iter: bool) {
         self.ensure_object(container);
         self.local_get(4); // state
         self.local_get(self.sloc(container));
@@ -1057,7 +1064,7 @@ impl<'a> Emitter<'a> {
         self.local_get(0);
         self.i32_const((self.nlocals * 8) as i32);
         self.i32_add();
-        self.call(3);
+        self.call(if iter { 6 } else { 3 });
         self.i32_eqz();
         self.if_empty();
         self.return_zero();

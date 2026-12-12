@@ -1,7 +1,7 @@
-# NEXT（2026-12-12 · JIT 普通对象全局/用户函数）
+# NEXT（2026-12-12 · JIT dict/set int 迭代）
 
-- **HEAD**：`e2b64787`（本轮 374 之前）
-- **本轮**：用户全局函数对象全局数组（动态加载，重绑正确）；A 回落。
-- **实测**：native/B show 6/0、尾调用7、重绑30；E10 `call_global_user` PASS（65.6×）。
+- **HEAD**：`df5d610b`（本轮 375 之前）
+- **本轮**：for-each 支持 dict int 键 / set/frozenset int 元素（iter_at helper）；A 回落。
+- **实测**：native/B dict=6、set=60、frozenset=6 编译；字符串键回落；E10 `for_dict_set` PASS（68.2×）。
 - **闸门**：native check 0 警告、cargo test 待结果；check.py 20/20；slowcheck 待跑。
-- **下一步**：结果参与后续计算的非尾调用、方法调用、无条件 break。
+- **下一步**：非 int 元素、结果参与后续计算的非尾调用、方法调用、无条件 break。

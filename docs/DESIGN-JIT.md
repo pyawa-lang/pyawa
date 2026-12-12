@@ -436,7 +436,7 @@ type CompiledFn =
 无副作用、只返回 int，失败安全回落；入口守卫全局/内建仍是同一对象）。
 **只读 `NB_SUBSCR`**（精确 list/tuple 的精确 int 元素，或精确 dict 的精确 str 键 + int 值；
 负下标按 Python 口径；越界／非 int／子类都回落；helper 只读、不跑用户代码）。
-**`for x in values`**（精确 list/tuple/range；改写成隐藏下标的 while，长度在进帧时由 Rust 侧从
+**`for x in values`**（精确 list/tuple/range，dict 的 int 键，set/frozenset 的 int 元素；改写成隐藏下标的 while，长度在进帧时由 Rust 侧从
 容器局部预填；body 可 if/else/continue/if-break；元素非 int/容器子类回落）。
 **`for i in range(...)`**（窄改写：`range(stop)`／`range(start, stop)`／`range(start, stop, step)`，start/stop/step 为简单局部/常量；
 body 可带 if/else/continue/内层 while（跳转按新偏移重映射）、`if cond: break`（POP_TOP 换成跳出口）、body 不写 i/界、循环后不读 i；

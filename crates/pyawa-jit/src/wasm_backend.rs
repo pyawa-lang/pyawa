@@ -247,7 +247,11 @@ pub(crate) fn run<'a>(
             let list = instance.type_named("list")?;
             let tuple = instance.type_named("tuple")?;
             let range = instance.type_named("range")?;
-            if ty != list && ty != tuple && ty != range {
+            let dict = instance.type_named("dict")?;
+            let set = instance.type_named("set")?;
+            let frozenset = instance.type_named("frozenset")?;
+            if ty != list && ty != tuple && ty != range && ty != dict && ty != set && ty != frozenset
+            {
                 return None;
             }
             locals[hidden_slot] = instance.length_of(raw)? as i64;

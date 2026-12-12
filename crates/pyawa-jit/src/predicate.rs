@@ -280,6 +280,8 @@ pub struct Plan {
     pub builtin_callables: Vec<(usize, usize)>,
     /// 普通对象全局（用户函数等）的名字下标；入口解析成对象指针放进 globals 数组。
     pub object_globals: Vec<usize>,
+    /// for-each 改写的下标读取点（`BINARY_OP NB_SUBSCR` 偏移）；走 `iter_at` helper。
+    pub iter_subscripts: Vec<usize>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -305,9 +307,11 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         None => (instructions, Vec::new()),
     };
     let rewritten = crate::for_each::rewrite(code, &instructions, nlocals);
-    let (instructions, extra_locals, initialized_locals) = match rewritten? {
-        Some((rewritten, extra, initialized)) => (rewritten, extra, initialized),
-        None => (instructions, 0, Vec::new()),
+    let (instructions, extra_locals, initialized_locals, iter_subscripts) = match rewritten? {
+        Some((rewritten, extra, initialized, subscripts)) => {
+            (rewritten, extra, initialized, subscripts)
+        }
+        None => (instructions, 0, Vec::new(), Vec::new()),
     };
     let instructions = match crate::tail_call::rewrite(&instructions) {
         Some(rewritten) => rewritten,
@@ -502,6 +506,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         initialized_locals,
         builtin_callables,
         object_globals,
+        iter_subscripts,
     })
 }
 

@@ -81,7 +81,11 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
         let list = instance.type_named("list")?;
         let tuple = instance.type_named("tuple")?;
         let range = instance.type_named("range")?;
-        if ty != list && ty != tuple && ty != range {
+        let dict = instance.type_named("dict")?;
+        let set = instance.type_named("set")?;
+        let frozenset = instance.type_named("frozenset")?;
+        if ty != list && ty != tuple && ty != range && ty != dict && ty != set && ty != frozenset
+        {
             return None;
         }
         let length = instance.length_of(raw)?;
@@ -232,6 +236,31 @@ pub(crate) unsafe extern "C" fn call_tail(
         ));
     }
     crate::call::call_tail_values(instance, code, callable_payload, callable_kind, &args, out)
+}
+
+/// for-each 的下标读取 helper：list/tuple/range/dict 键/set 元素（精确 int）。
+#[allow(unsafe_code)]
+pub(crate) unsafe extern "C" fn iter(
+    instance: *const (),
+    object: i64,
+    index: i64,
+    index_kind: i64,
+    out: *mut i64,
+) -> i64 {
+    if instance.is_null() || out.is_null() || index_kind != 0 {
+        return 0;
+    }
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    let Some(object) = NonNull::new(object as *mut Header) else {
+        return 0;
+    };
+    let Some(value) = instance.iter_int_at(object, index) else {
+        return 0;
+    };
+    unsafe { *out = value };
+    1
 }
 
 /// 纯内建 `len`/`abs` 的 helper（无副作用，失败整帧回落）。

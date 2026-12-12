@@ -47,7 +47,7 @@ pub(crate) fn rewrite(
     _code: &CodeObject,
     instructions: &[Instruction],
     nlocals: usize,
-) -> Result<Option<(Vec<Instruction>, usize, Vec<(usize, usize)>)>, BlockReason> {
+) -> Result<Option<(Vec<Instruction>, usize, Vec<(usize, usize)>, Vec<usize>)>, BlockReason> {
     let mut found: Option<(usize, usize, usize, usize, usize)> = None;
     for index in 0..instructions.len().saturating_sub(5) {
         let container = instructions[index];
@@ -215,5 +215,6 @@ pub(crate) fn rewrite(
         rewritten,
         2,
         vec![(container_slot, hidden_length)],
+        vec![value_start + 2],
     )))
 }

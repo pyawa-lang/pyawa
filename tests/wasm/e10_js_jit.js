@@ -235,6 +235,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'for_dict_set',
+    // for x in dict（int 键）/set/frozenset（int 元素）：iter_at helper；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def total(values):',
+      '    s = 0',
+      '    for x in values:',
+      '        s = s + x',
+      '    return s',
+      'print(total({1: 10, 2: 20, 3: 30}))',
+    ].join('\n'),
+  },
+  {
     name: 'for_range_obj',
     // `for x in range_object`：核心 length_of/sequence_int_at 支持 range；B 编译，A 回落。
     expect: 'run',

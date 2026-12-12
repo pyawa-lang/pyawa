@@ -121,6 +121,16 @@ pub fn compile(
     let subscr_func_id = module
         .declare_function("pyawa_jit_subscr", Linkage::Import, &subscr_signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
+    let mut iter_signature = module.make_signature();
+    iter_signature.params.push(AbiParam::new(pointer)); // Instance
+    iter_signature.params.push(AbiParam::new(types::I64)); // object
+    iter_signature.params.push(AbiParam::new(types::I64)); // index
+    iter_signature.params.push(AbiParam::new(types::I64)); // index kind
+    iter_signature.params.push(AbiParam::new(pointer)); // out
+    iter_signature.returns.push(AbiParam::new(types::I64));
+    let iter_func_id = module
+        .declare_function("pyawa_jit_iter", Linkage::Import, &iter_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
 
     let mut store_subscr_signature = module.make_signature();
     store_subscr_signature.params.push(AbiParam::new(pointer)); // Instance
@@ -158,6 +168,7 @@ pub fn compile(
     let store_func = module.declare_func_in_func(store_func_id, &mut context.func);
     let call_func = module.declare_func_in_func(call_func_id, &mut context.func);
     let subscr_func = module.declare_func_in_func(subscr_func_id, &mut context.func);
+    let iter_func = module.declare_func_in_func(iter_func_id, &mut context.func);
     let store_subscr_func = module.declare_func_in_func(store_subscr_func_id, &mut context.func);
     let intrinsic_func = module.declare_func_in_func(intrinsic_func_id, &mut context.func);
     build_function(
@@ -170,6 +181,7 @@ pub fn compile(
         store_func,
         call_func,
         subscr_func,
+        iter_func,
         store_subscr_func,
         intrinsic_func,
         intrinsics,
@@ -227,6 +239,7 @@ fn build_function(
     store_func: FuncRef,
     call_func: FuncRef,
     subscr_func: FuncRef,
+    iter_func: FuncRef,
     store_subscr_func: FuncRef,
     intrinsic_func: FuncRef,
     intrinsics: &std::collections::HashMap<usize, u8>,
@@ -295,6 +308,7 @@ fn build_function(
         store_func,
         call_func,
         subscr_func,
+        iter_func,
         store_subscr_func,
         intrinsic_func,
         intrinsics,
@@ -400,6 +414,7 @@ struct Emitter<'a, 'b> {
     store_func: FuncRef,
     call_func: FuncRef,
     subscr_func: FuncRef,
+    iter_func: FuncRef,
     store_subscr_func: FuncRef,
     intrinsic_func: FuncRef,
     intrinsics: &'b std::collections::HashMap<usize, u8>,
@@ -549,13 +564,14 @@ impl Emitter<'_, '_> {
         index: Value,
         index_kind: Value,
         sp: usize,
+        iter: bool,
     ) -> Result<(), BlockReason> {
         self.ensure_object(container_kind);
         let scratch_offset = (self.total_locals() * 8) as i64;
         let scratch = self.builder.ins().iadd_imm_s(self.locals_ptr, scratch_offset);
         let ctx = self.builder.use_var(self.vars.ctx);
         let call = self.builder.ins().call(
-            self.subscr_func,
+            if iter { self.iter_func } else { self.subscr_func },
             &[ctx, container, index, index_kind, scratch],
         );
         let tag = self.builder.inst_results(call)[0];
@@ -825,7 +841,8 @@ impl Emitter<'_, '_> {
                 let (right, right_kind) = self.pop(sp);
                 let (left, left_kind) = self.pop(sp - 1);
                 if matches!(*binary, "NB_SUBSCR") {
-                    self.emit_subscr(left, left_kind, right, right_kind, sp)?;
+                    let iter = self.plan.iter_subscripts.contains(&instruction.offset);
+                    self.emit_subscr(left, left_kind, right, right_kind, sp, iter)?;
                     return Ok(());
                 }
                 self.ensure_intlike(left_kind);
