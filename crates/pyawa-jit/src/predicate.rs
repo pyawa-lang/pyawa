@@ -260,7 +260,8 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         return Err(BlockReason::TooLarge);
     }
     let instructions = decode_all(code).ok_or(BlockReason::Malformed)?;
-    let (instructions, range_guards) = match crate::range::rewrite(code, &instructions)? {
+    let rewritten = crate::range::rewrite(code, &instructions);
+    let (instructions, range_guards) = match rewritten? {
         Some((rewritten, guards)) => (rewritten, guards),
         None => (instructions, Vec::new()),
     };

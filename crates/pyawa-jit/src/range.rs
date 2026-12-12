@@ -117,15 +117,15 @@ pub(crate) fn rewrite(
     }
     let after_index = end_index + 2;
     // body 末尾的 JUMP_BACKWARD 必须回到 FOR_ITER；body 里不允许任何跳转（无 break/continue/if）。
+    // 取**最后**一条回到 FOR_ITER 的 JUMP_BACKWARD：若 body 里有 if/continue，前面还有
+    // 分支自己的 JUMP_BACKWARD，最后这条才是整个 for 的循环回边。
     let jump_index = (body_start..end_index)
+        .rev()
         .find(|index| {
             name(&instructions[*index]) == Some("JUMP_BACKWARD")
                 && instructions[*index].jump_target() == Some(for_offset)
         })
         .ok_or(BlockReason::UnsupportedInstruction)?;
-    if (body_start..jump_index).any(|index| instructions[index].jump_target().is_some()) {
-        return Err(BlockReason::UnsupportedInstruction);
-    }
     // 循环后不读循环变量（否则 for 结束后的 i 值语义不等价）。
     if instructions[after_index..]
         .iter()
@@ -191,13 +191,45 @@ pub(crate) fn rewrite(
     rewritten.push(make("COMPARE_OP", 18, loop_head + 2));
     let pop_jump_oparg = (after_start - (pop_jump + 1)) as u32;
     rewritten.push(make("POP_JUMP_IF_FALSE", pop_jump_oparg, pop_jump));
+    let body_old_offsets: Vec<usize> = body.iter().map(|instruction| instruction.offset).collect();
     for (offset, instruction) in body.iter().enumerate() {
-        rewritten.push(Instruction {
-            offset: body_start_new + offset,
-            opcode: instruction.opcode,
-            oparg: instruction.oparg,
-            size: 1,
-        });
+        let new_offset = body_start_new + offset;
+        if let Some(target) = instruction.jump_target() {
+            let target_new = if target == for_offset
+                || target == instructions[jump_index].offset
+            {
+                increment_start
+            } else {
+                let Some(position) = body_old_offsets
+                    .iter()
+                    .position(|candidate| *candidate == target)
+                else {
+                    // break/跳出循环：带 POP_TOP，暂不接。
+                    return Err(BlockReason::UnsupportedInstruction);
+                };
+                body_start_new + position
+            };
+            let original = name(instruction).unwrap_or("");
+            let backward = matches!(original, "JUMP_BACKWARD" | "JUMP_BACKWARD_NO_INTERRUPT");
+            let (opcode_name, oparg) = if backward && target_new < new_offset {
+                (original, ((new_offset + 1) - target_new) as u32)
+            } else if backward {
+                // continue 在改写后落到 body 后面的 increment ⇒ 变成前向跳。
+                ("JUMP_FORWARD", (target_new - (new_offset + 1)) as u32)
+            } else if target_new > new_offset {
+                (original, (target_new - (new_offset + 1)) as u32)
+            } else {
+                return Err(BlockReason::UnsupportedInstruction);
+            };
+            rewritten.push(make(opcode_name, oparg, new_offset));
+        } else {
+            rewritten.push(Instruction {
+                offset: new_offset,
+                opcode: instruction.opcode,
+                oparg: instruction.oparg,
+                size: 1,
+            });
+        }
     }
     rewritten.push(make("LOAD_FAST", loop_slot as u32, increment_start));
     rewritten.push(make("LOAD_SMALL_INT", 1, increment_start + 1));

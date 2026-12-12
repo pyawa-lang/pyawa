@@ -137,6 +137,20 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'range_if',
+    // range body 带 if（前向跳转重映射）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def sum_if(n):',
+      '    s = 0',
+      '    for i in range(n):',
+      '        if i > 2:',
+      '            s = s + i',
+      '    return s',
+      'print(sum_if(6))',
+    ].join('\n'),
+  },
+  {
     name: 'range_loop',
     // `for i in range(n)` 改写成 while；B 编译，A 回落。
     expect: 'run',
