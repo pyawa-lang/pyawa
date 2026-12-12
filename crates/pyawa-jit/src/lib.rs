@@ -108,7 +108,7 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         }
     };
     ledger::note_compiled(token);
-    match execute::run(instance, frame, machine) {
+    match execute::run(instance, code, frame, machine) {
         Some(value) => {
             ledger::note_run(token, true);
             JitOutcome::Compiled(value)
@@ -137,15 +137,15 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
     let Some(token) = ledger::observe(instance, code, frame) else {
         return JitOutcome::Fallback;
     };
-    let nlocals = match wasm_jit::prepare(instance, code, token) {
-        Ok(nlocals) => nlocals,
+    let (nlocals, globals) = match wasm_jit::prepare(instance, code, token) {
+        Ok(compiled) => compiled,
         Err(reason) => {
             ledger::note_rejected(token, reason);
             return JitOutcome::Fallback;
         }
     };
     ledger::note_compiled(token);
-    match wasm_jit::run(instance, frame, token, nlocals) {
+    match wasm_jit::run(instance, code, frame, token, nlocals, &globals) {
         Some(value) => {
             ledger::note_run(token, true);
             JitOutcome::Compiled(value)

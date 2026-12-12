@@ -60,7 +60,8 @@ struct Scratch {
 
 thread_local! {
     /// `token → 结论`：成功给局部槽数，失败给**固定**原因（只判一次）。
-    static CACHE: RefCell<HashMap<u32, Result<usize, BlockReason>>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<HashMap<u32, Result<(usize, Vec<usize>), BlockReason>>> =
+        RefCell::new(HashMap::new());
     /// 影子数组缓冲。
     static SCRATCH: RefCell<Scratch> = const { RefCell::new(Scratch {
         locals: Vec::new(),
@@ -76,27 +77,32 @@ pub(crate) fn prepare(
     instance: &Instance,
     code: &CodeObject,
     token: u32,
-) -> Result<usize, BlockReason> {
+) -> Result<(usize, Vec<usize>), BlockReason> {
     CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         if let Some(entry) = cache.get(&token) {
-            return *entry;
+            return entry.clone();
         }
         let entry = compile(instance, code, token);
-        cache.insert(token, entry);
+        cache.insert(token, entry.clone());
         entry
     })
 }
 
 /// 真正走一次「形状判定 → 生成源码 → 交给宿主」。
-fn compile(instance: &Instance, code: &CodeObject, token: u32) -> Result<usize, BlockReason> {
+fn compile(
+    instance: &Instance,
+    code: &CodeObject,
+    token: u32,
+) -> Result<(usize, Vec<usize>), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
     let source = js_codegen::emit(&plan, token)?;
     // SAFETY: 源码在本次调用期间存活；`len` 与指针同源，宿主只读这段线性内存。
     let accepted =
         unsafe { pa_host_jit_compile(token as i32, source.as_ptr(), source.len(), plan.nlocals as i32) };
     if accepted == 0 {
-        Ok(plan.nlocals)
+        // A 案不支持 LOAD_GLOBAL；此处没有全局槽。
+        Ok((plan.nlocals, Vec::new()))
     } else {
         // 宿主没有 JIT（CSP／引擎不支持／没接桩）⇒ 记成「本目标没有可用的 JIT 后端」。
         Err(BlockReason::UnsupportedTarget)
@@ -109,9 +115,11 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32) -> Result<usize, 
 /// 一份**新引用**（与解释器 `RETURN_VALUE` 同口径，由调用方接手）。
 pub(crate) fn run<'a>(
     instance: &'a Instance,
+    _code: &CodeObject,
     frame: &Frame,
     token: u32,
     nlocals: usize,
+    _globals: &[usize],
 ) -> Option<Value<'a>> {
     // wasm 单线程 ⇒ 中断只可能在进帧前置位；生成代码不轮询回边，这里先查一次。
     if instance.interrupted() {

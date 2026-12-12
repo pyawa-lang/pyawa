@@ -20,16 +20,18 @@ use crate::predicate::{self, BlockReason};
 pub const CODE_BUDGET: usize = 8 * 1024 * 1024;
 
 /// 一份可以直接调的机器码。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct MachineCode {
     /// 函数入口（由 `cranelift-jit` 的可执行内存持有，生命周期同 [`JITModule`]）。
     pub entry: *const u8,
     /// 这份机器码假定的局部槽数（进帧时与 `frame.local_count()` 对不上就回落）。
     pub nlocals: usize,
+    /// 进帧前要预解析的 `LOAD_GLOBAL` 名字下标（槽序与生成代码一致）。
+    pub globals: Vec<usize>,
 }
 
 /// 一个 token 的编译结论（只判一次，结论固定）。
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Entry {
     /// 已经编译好。
     Compiled(MachineCode),
@@ -69,7 +71,7 @@ pub fn machine_code(
         };
         if let Some(entry) = cache.entries.get(&token) {
             return match entry {
-                Entry::Compiled(machine) => Ok(*machine),
+                Entry::Compiled(machine) => Ok(machine.clone()),
                 Entry::Rejected(reason) => Err(*reason),
             };
         }
@@ -78,7 +80,7 @@ pub fn machine_code(
             return Err(BlockReason::BudgetExhausted);
         }
         let entry = compile(instance, code, token, cache);
-        cache.entries.insert(token, entry);
+        cache.entries.insert(token, entry.clone());
         match entry {
             Entry::Compiled(machine) => Ok(machine),
             Entry::Rejected(reason) => Err(reason),
@@ -99,7 +101,11 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32, cache: &mut Cache
                 cache.exhausted = true;
             }
             let entry = cache.module.get_finalized_function(function);
-            Entry::Compiled(MachineCode { entry, nlocals: plan.nlocals })
+            Entry::Compiled(MachineCode {
+                entry,
+                nlocals: plan.nlocals,
+                globals: crate::analysis::global_slots(&plan),
+            })
         }
         Err(reason) => Entry::Rejected(reason),
     }

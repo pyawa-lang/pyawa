@@ -231,6 +231,15 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                     return Err(BlockReason::Malformed);
                 }
             }
+            "LOAD_GLOBAL" => {
+                // 低位是"调用前压 NULL"；帧内没有 CALL，带低位的形态直接拒绝。
+                if instruction.oparg & 1 != 0 {
+                    return Err(BlockReason::UnsupportedInstruction);
+                }
+                if (instruction.oparg >> 1) as usize >= code.name_count() {
+                    return Err(BlockReason::Malformed);
+                }
+            }
             "LOAD_CONST" => {
                 let index = instruction.oparg as usize;
                 let raw = code.constant(index).ok_or(BlockReason::NonIntegerConst)?;
@@ -321,6 +330,7 @@ fn is_supported(name: &str) -> bool {
             | "TO_BOOL"
             | "COPY"
             | "SWAP"
+            | "LOAD_GLOBAL"
             | "UNARY_NEGATIVE"
             | "UNARY_INVERT"
             | "UNARY_NOT"

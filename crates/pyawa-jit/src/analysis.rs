@@ -138,3 +138,27 @@ fn is_terminator(name: &str) -> bool {
             | "RETURN_VALUE"
     )
 }
+
+#[allow(dead_code)] // A 案的 wasm 构建不使用全局槽；native / B 用。
+/// `LOAD_GLOBAL` 的 `co_names` 下标（按首次出现顺序去重）。
+///
+/// 入口用它在**进帧前**把全局值预解析成 `i64` 数组；生成代码只读这份数组，
+/// 因此帧内没有全局查找/调用，也不受帧执行期间全局被改写的影响（帧内没有 CALL）。
+pub(crate) fn global_slots(plan: &Plan) -> Vec<usize> {
+    let mut slots = Vec::new();
+    for instruction in &plan.instructions {
+        if opcode::opname(u16::from(instruction.opcode)) == Some("LOAD_GLOBAL") {
+            let index = (instruction.oparg >> 1) as usize;
+            if !slots.contains(&index) {
+                slots.push(index);
+            }
+        }
+    }
+    slots
+}
+
+#[allow(dead_code)]
+/// `LOAD_GLOBAL` 的名字下标 → 它在 [`global_slots`] 里的槽号。
+pub(crate) fn global_slot(plan: &Plan, name_index: usize) -> Option<usize> {
+    global_slots(plan).iter().position(|index| *index == name_index)
+}

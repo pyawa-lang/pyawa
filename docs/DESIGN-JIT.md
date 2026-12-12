@@ -425,9 +425,10 @@ type CompiledFn =
 - 结果是 `Int` 时：单例区间内用 `Value::small_int`，区间外 `new_int` ＋ `PyRef::from_raw`
   （`OM-39`）；`Bool` 用现有单例。
 
-**白名单**（round 350 起，仍是整帧一票否决）：控制流加 `JUMP_FORWARD`（`if/else`、
+**白名单**（round 351 起，仍是整帧一票否决）：控制流加 `JUMP_FORWARD`（`if/else`、
 `break`、`continue`）；算术加 `//`、`%`、`&`、`|`、`^`、`<<`、`>>` 及对应增强赋值；一元加
-`-` 与 `~`；栈搬运 `COPY`／`SWAP`（3.14 的 `and`/`or` 短路与元组交换用它）。
+`-` 与 `~`；栈搬运 `COPY`／`SWAP`（3.14 的 `and`/`or` 短路与元组交换用它）；
+**只读 `LOAD_GLOBAL`**（名字在进帧前解析成精确 `int`，帧内没有 CALL/STOREGLOBAL）。
 明确不收：`NB_TRUE_DIVIDE`（可能是 float）、`NB_POWER`、`NB_SUBSCR`、`CALL_INTRINSIC_1`
 （一元 `+` 走这个 intrinsic）。`JUMP_IF_*_OR_POP` 在 3.14 的指令表里已不存在
 （`and`/`or` 走 `TO_BOOL`＋`COPY`＋`POP_JUMP_*`／`POP_TOP`）。
@@ -569,7 +570,8 @@ wasm。宿主 `js/pyawa-jit.js` 同时支持两种生成物：`pa_host_jit_compi
 - **CSP**：B 只需要 wasm 编译许可（Chromium 的 `'wasm-unsafe-eval'`）；A 需要 `unsafe-eval`。
   严格 CSP 下 B 仍可用、A 自动退化（台账记「本目标没有可用的 JIT 后端」，语义不变）。
 - **dispatch**：仍是每块一次 `if` 链（未消 dispatch，也未用 `br_table`）；后续可换结构化跳转。
-- **不覆盖**：CALL／生成器／属性／dict 等仍由谓词拦下，与 A 同。
+- **不覆盖**：CALL／生成器／属性／dict／`STORE_GLOBAL` 等仍由谓词拦下；`LOAD_GLOBAL` 只接
+  精确 int（缺失或非 int ⇒ 整帧回落）。A 案（`js-source-jit`）不支持 `LOAD_GLOBAL`，整帧回落。
 
 ### 11.4 验收
 

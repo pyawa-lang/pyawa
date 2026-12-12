@@ -61,6 +61,7 @@ pub fn compile(
     signature.params.push(AbiParam::new(pointer)); // locals（载荷数组）
     signature.params.push(AbiParam::new(pointer)); // kinds（种类字数组）
     signature.params.push(AbiParam::new(pointer)); // out（返回值载荷）
+    signature.params.push(AbiParam::new(pointer)); // globals（预解析的 i64 全局值数组）
     signature.params.push(AbiParam::new(pointer)); // 回调上下文（不透明的 Instance 指针）
     signature.params.push(AbiParam::new(pointer)); // 回调函数指针
     signature.returns.push(AbiParam::new(types::I64));
@@ -92,6 +93,7 @@ struct Vars {
     stack_payload: Vec<Variable>,
     stack_kind: Vec<Variable>,
     out: Variable,
+    globals: Variable,
     ctx: Variable,
     interrupt: Variable,
 }
@@ -109,6 +111,7 @@ impl Vars {
             stack_kind: block(builder, plan.stacksize),
             // 三个跨块变量必须是**目标指针宽度**：`out` 要存一段内存、另两个要当函数指针调。
             out: builder.declare_var(pointer),
+            globals: builder.declare_var(pointer),
             ctx: builder.declare_var(pointer),
             interrupt: builder.declare_var(pointer),
         }
@@ -146,8 +149,9 @@ fn build_function(
     let kinds_ptr = params[1];
 
     builder.def_var(vars.out, params[2]);
-    builder.def_var(vars.ctx, params[3]);
-    builder.def_var(vars.interrupt, params[4]);
+    builder.def_var(vars.globals, params[3]);
+    builder.def_var(vars.ctx, params[4]);
+    builder.def_var(vars.interrupt, params[5]);
 
     // 影子局部：进场一次性搬到 SSA 变量里（循环体里不再碰内存）。
     for slot in 0..plan.nlocals {
@@ -384,6 +388,16 @@ impl Emitter<'_, '_> {
             "RESUME" | "NOP" | "NOT_TAKEN" => {}
             "LOAD_SMALL_INT" => {
                 let payload = self.builder.ins().iconst(types::I64, i64::from(instruction.oparg));
+                let kind = self.kind(KIND_INT);
+                self.push(sp, payload, kind);
+            }
+            "LOAD_GLOBAL" => {
+                let name_index = (instruction.oparg >> 1) as usize;
+                let slot = crate::analysis::global_slot(self.plan, name_index)
+                    .ok_or(BlockReason::Malformed)?;
+                let offset = i32::try_from(slot * 8).map_err(|_| BlockReason::Malformed)?;
+                let globals = self.builder.use_var(self.vars.globals);
+                let payload = self.builder.ins().load(types::I64, self.trusted, globals, offset);
                 let kind = self.kind(KIND_INT);
                 self.push(sp, payload, kind);
             }

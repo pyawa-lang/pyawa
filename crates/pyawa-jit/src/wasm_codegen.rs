@@ -55,7 +55,7 @@ impl<'a> Emitter<'a> {
     fn new(plan: &'a Plan, analysis: &'a Analysis) -> Self {
         let nlocals = plan.nlocals;
         let stacksize = plan.stacksize;
-        let i64_base = 3; // params: 0=locals_ptr, 1=kinds_ptr, 2=out_ptr
+        let i64_base = 4; // params: 0=locals_ptr, 1=kinds_ptr, 2=out_ptr, 3=globals_ptr
         let i64_count = nlocals + stacksize + 4; // 4 temps
         let i32_base = i64_base + i64_count;
         let pc = i32_base;
@@ -316,7 +316,7 @@ impl<'a> Emitter<'a> {
     fn finish(self) -> Vec<u8> {
         let mut module = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
         // type: (i32,i32,i32)->i32
-        push_section(&mut module, 1, &[0x01, 0x60, 0x03, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
+        push_section(&mut module, 1, &[0x01, 0x60, 0x04, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
         // import env.memory (min 0)
         let mut import = Vec::new();
         import.push(0x01);
@@ -498,6 +498,18 @@ impl<'a> Emitter<'a> {
             "RESUME" | "NOP" | "NOT_TAKEN" | "POP_TOP" => {}
             "LOAD_SMALL_INT" => {
                 self.i64_const(i64::from(instruction.oparg));
+                self.local_set(self.sloc(sp));
+                self.i32_const(KIND_INT);
+                self.local_set(self.tloc(sp));
+            }
+            "LOAD_GLOBAL" => {
+                let name_index = (instruction.oparg >> 1) as usize;
+                let slot = crate::analysis::global_slot(self.plan, name_index)
+                    .ok_or(BlockReason::Malformed)?;
+                self.local_get(3);
+                self.i32_const((slot * 8) as i32);
+                self.i32_add();
+                self.i64_load();
                 self.local_set(self.sloc(sp));
                 self.i32_const(KIND_INT);
                 self.local_set(self.tloc(sp));

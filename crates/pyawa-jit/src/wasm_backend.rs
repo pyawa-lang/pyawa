@@ -31,7 +31,13 @@ unsafe extern "C" {
 
     /// **JIT 协议（执行）**：跑 token 对应的生成物。`locals`／`out` 是 **i64** 视图，
     /// `kinds` 是 `u8` 视图；返回标签（`0` 回落／`1` int／`2` bool）。
-    fn pa_host_jit_run(token: i32, locals: *const i64, kinds: *const u8, out: *mut i64) -> i32;
+    fn pa_host_jit_run(
+        token: i32,
+        locals: *const i64,
+        kinds: *const u8,
+        out: *mut i64,
+        globals: *const i64,
+    ) -> i32;
 }
 
 #[derive(Default)]
@@ -39,14 +45,17 @@ struct Scratch {
     locals: Vec<i64>,
     kinds: Vec<u8>,
     out: Vec<i64>,
+    globals: Vec<i64>,
 }
 
 thread_local! {
-    static CACHE: RefCell<HashMap<u32, Result<usize, BlockReason>>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<HashMap<u32, Result<(usize, Vec<usize>), BlockReason>>> =
+        RefCell::new(HashMap::new());
     static SCRATCH: RefCell<Scratch> = const { RefCell::new(Scratch {
         locals: Vec::new(),
         kinds: Vec::new(),
         out: Vec::new(),
+        globals: Vec::new(),
     }) };
 }
 
@@ -54,26 +63,30 @@ pub(crate) fn prepare(
     instance: &Instance,
     code: &CodeObject,
     token: u32,
-) -> Result<usize, BlockReason> {
+) -> Result<(usize, Vec<usize>), BlockReason> {
     CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         if let Some(entry) = cache.get(&token) {
-            return *entry;
+            return entry.clone();
         }
         let entry = compile(instance, code, token);
-        cache.insert(token, entry);
+        cache.insert(token, entry.clone());
         entry
     })
 }
 
-fn compile(instance: &Instance, code: &CodeObject, token: u32) -> Result<usize, BlockReason> {
+fn compile(
+    instance: &Instance,
+    code: &CodeObject,
+    token: u32,
+) -> Result<(usize, Vec<usize>), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
     let module = wasm_codegen::emit(&plan, token)?;
     // SAFETY: 模块字节在本次调用期间存活；宿主只读这段线性内存。
     let accepted =
         unsafe { pa_host_jit_compile(token as i32, module.as_ptr(), module.len(), plan.nlocals as i32) };
     if accepted == 0 {
-        Ok(plan.nlocals)
+        Ok((plan.nlocals, crate::analysis::global_slots(&plan)))
     } else {
         Err(BlockReason::UnsupportedTarget)
     }
@@ -81,9 +94,11 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32) -> Result<usize, 
 
 pub(crate) fn run<'a>(
     instance: &'a Instance,
+    code: &CodeObject,
     frame: &Frame,
     token: u32,
     nlocals: usize,
+    global_indices: &[usize],
 ) -> Option<Value<'a>> {
     if instance.interrupted() {
         return None;
@@ -91,15 +106,29 @@ pub(crate) fn run<'a>(
     if frame.local_count() != nlocals {
         return None;
     }
+    let mut global_values = Vec::with_capacity(global_indices.len());
+    if !global_indices.is_empty() {
+        let mapping = frame.effective_globals()?;
+        for &name_index in global_indices {
+            let name = code.name_at(name_index)?;
+            let object = instance.dict_get(mapping, name)?;
+            if instance.type_of(object) != instance.singletons().int_type() {
+                return None;
+            }
+            global_values.push(instance.int_value(object)?);
+        }
+    }
     SCRATCH.with(|cell| {
         let mut scratch = cell.borrow_mut();
-        let Scratch { locals, kinds, out } = &mut *scratch;
+        let Scratch { locals, kinds, out, globals } = &mut *scratch;
         locals.clear();
         locals.resize(nlocals, 0);
         kinds.clear();
         kinds.resize(nlocals, KIND_UNBOUND);
         out.clear();
         out.push(0);
+        globals.clear();
+        globals.extend_from_slice(&global_values);
         for slot in 0..nlocals {
             match frame.local(slot) {
                 Ok(Some(raw)) => {
@@ -121,6 +150,7 @@ pub(crate) fn run<'a>(
                 locals.as_ptr(),
                 kinds.as_ptr(),
                 out.as_mut_ptr(),
+                globals.as_ptr(),
             )
         };
         match tag {

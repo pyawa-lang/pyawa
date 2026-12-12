@@ -132,7 +132,7 @@ function createJit(wasm) {
       },
 
       /** 跑一帧：返回标签（0 回落／1 int／2 bool），载荷写 `out[0]`。 */
-      pa_host_jit_run: function (token, localsPointer, kindsPointer, outPointer) {
+      pa_host_jit_run: function (token, localsPointer, kindsPointer, outPointer, globalsPointer) {
         var entry = table[token];
         if (entry === undefined) {
           return 0;
@@ -142,7 +142,8 @@ function createJit(wasm) {
         try {
           if (entry.kind === 'wasm') {
             // B 案：wasm 模块自己按指针读写线性内存；宿主只传指针。
-            tag = entry.instance.exports.run(localsPointer, kindsPointer, outPointer) | 0;
+            tag = entry.instance.exports.run(
+              localsPointer, kindsPointer, outPointer, globalsPointer) | 0;
           } else {
             var buffer = wasm.memory.buffer;
             var locals = new Float64Array(buffer, localsPointer, entry.nlocals);
