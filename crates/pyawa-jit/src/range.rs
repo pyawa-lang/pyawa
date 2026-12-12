@@ -60,6 +60,7 @@ fn loads_local(instruction: &Instruction, slot: usize) -> bool {
 
 /// 改写一个（且至多一个）range 循环。返回 `None` ⇒ 原样；`Some` ⇒ 新指令表 + range 名字守卫。
 pub(crate) fn rewrite(
+    instance: &pyawa_core::Instance,
     code: &CodeObject,
     instructions: &[Instruction],
 ) -> Result<Option<(Vec<Instruction>, Vec<usize>)>, BlockReason> {
@@ -149,16 +150,21 @@ pub(crate) fn rewrite(
     {
         return Err(BlockReason::UnsupportedInstruction);
     }
-    let step = if nargs == 3 {
-        let step_instruction = instructions[setup + 3];
-        if name(&step_instruction) != Some("LOAD_SMALL_INT") || step_instruction.oparg == 0 {
-            return Err(BlockReason::UnsupportedInstruction);
-        }
-        step_instruction.oparg as i64
+    let step_instruction = if nargs == 3 {
+        instructions[setup + 3]
     } else {
-        1
+        make("LOAD_SMALL_INT", 1, 0)
     };
-    if step <= 0 {
+    let step = match name(&step_instruction) {
+        Some("LOAD_SMALL_INT") => step_instruction.oparg as i64,
+        Some("LOAD_CONST") => {
+            let index = step_instruction.oparg as usize;
+            let raw = code.constant(index).ok_or(BlockReason::Malformed)?;
+            instance.int_value(raw).ok_or(BlockReason::NonIntegerConst)?
+        }
+        _ => return Err(BlockReason::UnsupportedInstruction),
+    };
+    if step == 0 {
         return Err(BlockReason::UnsupportedInstruction);
     }
     let start_instruction = if nargs == 1 {
@@ -226,7 +232,8 @@ pub(crate) fn rewrite(
         oparg: stop_instruction.oparg,
         size: 1,
     });
-    rewritten.push(make("COMPARE_OP", 18, loop_head + 2));
+    let compare = if step > 0 { 18 } else { 148 };
+    rewritten.push(make("COMPARE_OP", compare, loop_head + 2));
     let pop_jump_oparg = (after_start - (pop_jump + 1)) as u32;
     rewritten.push(make("POP_JUMP_IF_FALSE", pop_jump_oparg, pop_jump));
     let body_old_offsets: Vec<usize> = body.iter().map(|instruction| instruction.offset).collect();
@@ -268,7 +275,12 @@ pub(crate) fn rewrite(
         }
     }
     rewritten.push(make("LOAD_FAST", loop_slot as u32, increment_start));
-    rewritten.push(make("LOAD_SMALL_INT", step as u32, increment_start + 1));
+    rewritten.push(Instruction {
+        offset: increment_start + 1,
+        opcode: step_instruction.opcode,
+        oparg: step_instruction.oparg,
+        size: 1,
+    });
     rewritten.push(make("BINARY_OP", nb_index("NB_ADD"), increment_start + 2));
     rewritten.push(make("STORE_FAST", loop_slot as u32, increment_start + 3));
     let jump_oparg = ((jump_offset + 1) - loop_head) as u32;

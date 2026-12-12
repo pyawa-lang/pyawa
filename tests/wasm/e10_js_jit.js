@@ -137,6 +137,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'range_neg_step',
+    // `range(start, stop, -1)` 常量负 step；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def down(start, stop):',
+      '    s = 0',
+      '    for i in range(start, stop, -1):',
+      '        s = s + i',
+      '    return s',
+      'print(down(5, 1))',
+    ].join('\n'),
+  },
+  {
     name: 'range_step',
     // `range(start, stop, 2)` 常量正 step；B 编译，A 回落。
     expect: 'run',
