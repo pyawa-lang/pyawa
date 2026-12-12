@@ -140,6 +140,8 @@ pub fn compile(
     intrinsic_signature.params.push(AbiParam::new(types::I64)); // a kind
     intrinsic_signature.params.push(AbiParam::new(types::I64)); // b payload
     intrinsic_signature.params.push(AbiParam::new(types::I64)); // b kind
+    intrinsic_signature.params.push(AbiParam::new(types::I64)); // c payload
+    intrinsic_signature.params.push(AbiParam::new(types::I64)); // c kind
     intrinsic_signature.params.push(AbiParam::new(pointer)); // out
     intrinsic_signature.returns.push(AbiParam::new(types::I64));
     let intrinsic_func_id = module
@@ -484,10 +486,21 @@ impl Emitter<'_, '_> {
         let first = sp - arity;
         let a_payload = self.builder.use_var(self.vars.stack_payload[first]);
         let a_kind = self.builder.use_var(self.vars.stack_kind[first]);
-        let (b_payload, b_kind) = if arity == 2 {
+        let (b_payload, b_kind) = if arity >= 2 {
             (
                 self.builder.use_var(self.vars.stack_payload[first + 1]),
                 self.builder.use_var(self.vars.stack_kind[first + 1]),
+            )
+        } else {
+            (
+                self.builder.ins().iconst(types::I64, 0),
+                self.builder.ins().iconst(types::I64, 0),
+            )
+        };
+        let (c_payload, c_kind) = if arity == 3 {
+            (
+                self.builder.use_var(self.vars.stack_payload[first + 2]),
+                self.builder.use_var(self.vars.stack_kind[first + 2]),
             )
         } else {
             (
@@ -501,7 +514,7 @@ impl Emitter<'_, '_> {
         let id = self.builder.ins().iconst(types::I64, i64::from(intrinsic));
         let call = self.builder.ins().call(
             self.intrinsic_func,
-            &[ctx, id, a_payload, a_kind, b_payload, b_kind, scratch],
+            &[ctx, id, a_payload, a_kind, b_payload, b_kind, c_payload, c_kind, scratch],
         );
         let tag = self.builder.inst_results(call)[0];
         let zero = self.builder.ins().iconst(types::I64, 0);

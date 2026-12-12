@@ -321,6 +321,8 @@ pub extern "C" fn pyawa_wasm_jit_intrinsic(
     a_kind: i32,
     b_payload: i64,
     b_kind: i32,
+    c_payload: i64,
+    c_kind: i32,
     out: *mut i64,
 ) -> i32 {
     if instance.is_null() || out.is_null() {
@@ -335,6 +337,8 @@ pub extern "C" fn pyawa_wasm_jit_intrinsic(
         i64::from(a_kind),
         b_payload,
         i64::from(b_kind),
+        c_payload,
+        i64::from(c_kind),
         out,
     ) as i32
 }

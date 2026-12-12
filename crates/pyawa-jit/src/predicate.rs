@@ -173,34 +173,40 @@ pub(crate) fn intrinsic_calls(
         let load = instructions[index];
         if opname(u16::from(load.opcode)) == Some("LOAD_GLOBAL") && load.oparg & 1 != 0 {
             let name_index = (load.oparg >> 1) as usize;
-            let (id, arity) = match code.name_at(name_index) {
-                Some("len") => (1u8, 1usize),
-                Some("abs") => (2, 1),
-                Some("min") => (3, 2),
-                Some("max") => (4, 2),
-                Some("int") => (5, 1),
-                Some("ord") => (6, 1),
-                Some("bool") => (7, 1),
+            let candidates: &[(u8, usize)] = match code.name_at(name_index) {
+                Some("len") => &[(1, 1)],
+                Some("abs") => &[(2, 1)],
+                Some("min") => &[(3, 2), (8, 3)],
+                Some("max") => &[(4, 2), (9, 3)],
+                Some("int") => &[(5, 1)],
+                Some("ord") => &[(6, 1)],
+                Some("bool") => &[(7, 1)],
                 Some(_) | None => {
                     index += 1;
                     continue;
                 }
             };
-            let call_index = index + 1 + arity;
-            if call_index >= instructions.len() {
-                index += 1;
-                continue;
+            let mut matched = false;
+            for &(id, arity) in candidates {
+                let call_index = index + 1 + arity;
+                if call_index >= instructions.len() {
+                    continue;
+                }
+                let arguments_ok = (index + 1..call_index)
+                    .all(|argument| is_simple_intrinsic_arg(instructions[argument]));
+                let call = instructions[call_index];
+                if arguments_ok
+                    && opname(u16::from(call.opcode)) == Some("CALL")
+                    && call.oparg as usize == arity
+                {
+                    calls.insert(load.offset, id);
+                    calls.insert(call.offset, id);
+                    index = call_index + 1;
+                    matched = true;
+                    break;
+                }
             }
-            let arguments_ok = (index + 1..call_index)
-                .all(|argument| is_simple_intrinsic_arg(instructions[argument]));
-            let call = instructions[call_index];
-            if arguments_ok
-                && opname(u16::from(call.opcode)) == Some("CALL")
-                && call.oparg as usize == arity
-            {
-                calls.insert(load.offset, id);
-                calls.insert(call.offset, id);
-                index = call_index + 1;
+            if matched {
                 continue;
             }
         }
@@ -213,6 +219,7 @@ pub(crate) fn intrinsic_calls(
 pub(crate) fn intrinsic_arity(id: u8) -> usize {
     match id {
         3 | 4 => 2,
+        8 | 9 => 3,
         _ => 1,
     }
 }

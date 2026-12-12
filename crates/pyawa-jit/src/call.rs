@@ -120,6 +120,8 @@ pub fn intrinsic_value(
     a_kind: i64,
     b_payload: i64,
     b_kind: i64,
+    c_payload: i64,
+    c_kind: i64,
     out: *mut i64,
 ) -> i64 {
     if out.is_null() {
@@ -163,6 +165,21 @@ pub fn intrinsic_value(
                 a_payload.min(b_payload)
             } else {
                 a_payload.max(b_payload)
+            };
+            unsafe { *out = value };
+            1
+        }
+        8 | 9 => {
+            if (a_kind != 0 && a_kind != 1)
+                || (b_kind != 0 && b_kind != 1)
+                || (c_kind != 0 && c_kind != 1)
+            {
+                return 0;
+            }
+            let value = if intrinsic == 8 {
+                a_payload.min(b_payload).min(c_payload)
+            } else {
+                a_payload.max(b_payload).max(c_payload)
             };
             unsafe { *out = value };
             1

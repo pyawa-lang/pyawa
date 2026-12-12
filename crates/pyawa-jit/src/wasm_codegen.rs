@@ -407,7 +407,7 @@ impl<'a> Emitter<'a> {
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7e, 0x01, 0x7f]);
         types.extend_from_slice(&[
-            0x60, 0x07, 0x7f, 0x7e, 0x7e, 0x7f, 0x7e, 0x7f, 0x7f, 0x01, 0x7f,
+            0x60, 0x09, 0x7f, 0x7e, 0x7e, 0x7f, 0x7e, 0x7f, 0x7e, 0x7f, 0x7f, 0x01, 0x7f,
         ]);
         push_section(&mut module, 1, &types);
         // imports: memory + load + store + call + subscr + store_subscr + intrinsic helpers
@@ -871,7 +871,16 @@ impl<'a> Emitter<'a> {
         if arity == 2 {
             self.local_get(self.sloc(first + 1));
             self.local_get(self.tloc(first + 1));
+            self.i64_const(0);
+            self.i32_const(0);
+        } else if arity == 3 {
+            self.local_get(self.sloc(first + 1));
+            self.local_get(self.tloc(first + 1));
+            self.local_get(self.sloc(first + 2));
+            self.local_get(self.tloc(first + 2));
         } else {
+            self.i64_const(0);
+            self.i32_const(0);
             self.i64_const(0);
             self.i32_const(0);
         }

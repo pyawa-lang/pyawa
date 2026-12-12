@@ -153,6 +153,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'minmax3',
+    // min/max 三参（CALL 3）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def work(n):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < n:',
+      '        s = s + min(i, 3, 5) + max(i, 2, 4)',
+      '        i = i + 1',
+      '    return s',
+      'print(work(6))',
+    ].join('\n'),
+  },
+  {
     name: 'conv',
     // 纯内建 int/ord/bool；bool 结果是 bool kind。B 编译，A 回落。
     expect: 'run',

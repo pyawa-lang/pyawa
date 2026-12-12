@@ -211,12 +211,16 @@ pub(crate) unsafe extern "C" fn intrinsic(
     a_kind: i64,
     b_payload: i64,
     b_kind: i64,
+    c_payload: i64,
+    c_kind: i64,
     out: *mut i64,
 ) -> i64 {
     let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
         return 0;
     };
-    crate::call::intrinsic_value(instance, intrinsic, a_payload, a_kind, b_payload, b_kind, out)
+    crate::call::intrinsic_value(
+        instance, intrinsic, a_payload, a_kind, b_payload, b_kind, c_payload, c_kind, out,
+    )
 }
 
 /// `STORE_SUBSCR` 的唯一 helper：只暂存精确 list 的精确 int 写。
