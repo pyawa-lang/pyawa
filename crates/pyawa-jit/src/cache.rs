@@ -110,6 +110,18 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32, cache: &mut Cache
         };
         intrinsic_guards.push((name_index, expected.as_ptr() as usize));
     }
+    for &name_index in &plan.range_guards {
+        let Some(name) = code.name_at(name_index) else {
+            return Entry::Rejected(BlockReason::Malformed);
+        };
+        let expected = instance
+            .builtins()
+            .and_then(|builtins| instance.dict_get(builtins, name));
+        let Some(expected) = expected else {
+            return Entry::Rejected(BlockReason::UnsupportedInstruction);
+        };
+        intrinsic_guards.push((name_index, expected.as_ptr() as usize));
+    }
     match codegen::compile(&mut cache.module, &plan, token, &intrinsics) {
         Ok((function, size)) => {
             cache.code_bytes += size;

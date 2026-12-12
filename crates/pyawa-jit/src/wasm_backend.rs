@@ -95,6 +95,18 @@ fn compile(
         };
         intrinsic_guards.push((name_index, expected.as_ptr() as usize));
     }
+    for &name_index in &plan.range_guards {
+        let Some(name) = code.name_at(name_index) else {
+            return Err(BlockReason::Malformed);
+        };
+        let Some(expected) = instance
+            .builtins()
+            .and_then(|builtins| instance.dict_get(builtins, name))
+        else {
+            return Err(BlockReason::UnsupportedInstruction);
+        };
+        intrinsic_guards.push((name_index, expected.as_ptr() as usize));
+    }
     let module = wasm_codegen::emit(&plan, token, &intrinsics)?;
     // SAFETY: 模块字节在本次调用期间存活；宿主只读这段线性内存。
     let accepted =

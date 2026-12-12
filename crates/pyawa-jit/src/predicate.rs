@@ -240,6 +240,8 @@ pub struct Plan {
     pub nlocals: usize,
     /// 操作数栈最大深度（`co_stacksize`）。
     pub stacksize: usize,
+    /// `for ... in range(...)` 改写后要守卫的 `range` 名字下标。
+    pub range_guards: Vec<usize>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -258,6 +260,10 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         return Err(BlockReason::TooLarge);
     }
     let instructions = decode_all(code).ok_or(BlockReason::Malformed)?;
+    let (instructions, range_guards) = match crate::range::rewrite(code, &instructions)? {
+        Some((rewritten, guards)) => (rewritten, guards),
+        None => (instructions, Vec::new()),
+    };
     if !has_back_edge(&instructions) {
         return Err(BlockReason::NoBackEdge);
     }
@@ -377,7 +383,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
     if !saw_return {
         return Err(BlockReason::Malformed);
     }
-    Ok(Plan { instructions, constants, nlocals, stacksize: code.stacksize() })
+    Ok(Plan { instructions, constants, nlocals, stacksize: code.stacksize(), range_guards })
 }
 
 /// 解出全部指令；任何解码错误都当形状不合法（不猜）。

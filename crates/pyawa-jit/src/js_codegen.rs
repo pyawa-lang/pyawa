@@ -456,7 +456,7 @@ mod tests {
             Item::Op("LOAD_FAST", 0),
             Item::Op("RETURN_VALUE", 0),
         ];
-        Plan { instructions: assemble(&items), constants: HashMap::new(), nlocals: 2, stacksize: 2 }
+        Plan { instructions: assemble(&items), constants: HashMap::new(), nlocals: 2, stacksize: 2, range_guards: Vec::new() }
     }
 
     /// 生成物是 `switch(pc)` 派发 ＋ 安全整数守卫 ＋ `return 1`，且**纯 ASCII**。
@@ -490,7 +490,7 @@ mod tests {
         let items = [Item::Op("LOAD_CONST", 0), Item::Op("RETURN_VALUE", 0)];
         let mut constants = HashMap::new();
         constants.insert(0, SAFE_MAX + 1);
-        let plan = Plan { instructions: assemble(&items), constants, nlocals: 0, stacksize: 1 };
+        let plan = Plan { instructions: assemble(&items), constants, nlocals: 0, stacksize: 1, range_guards: Vec::new() };
         assert_eq!(emit(&plan, 1).unwrap_err(), BlockReason::UnsafeInteger);
     }
 
@@ -500,7 +500,7 @@ mod tests {
         let items = [Item::Op("LOAD_CONST", 0), Item::Op("RETURN_VALUE", 0)];
         let mut constants = HashMap::new();
         constants.insert(0, SAFE_MAX);
-        let plan = Plan { instructions: assemble(&items), constants, nlocals: 0, stacksize: 1 };
+        let plan = Plan { instructions: assemble(&items), constants, nlocals: 0, stacksize: 1, range_guards: Vec::new() };
         let source = emit(&plan, 1).expect("边界内的常量可编译");
         assert!(source.contains(&format!("s0={SAFE_MAX};")));
     }
@@ -527,6 +527,7 @@ mod tests {
             constants: HashMap::new(),
             nlocals: 1,
             stacksize: 2,
+            range_guards: Vec::new(),
         };
         let source = emit(&plan, 3).expect("计划合法");
         assert!(source.contains("pc="), "{source}");

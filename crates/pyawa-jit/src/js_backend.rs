@@ -96,6 +96,10 @@ fn compile(
     token: u32,
 ) -> Result<(usize, Vec<usize>, Vec<(usize, usize)>), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
+    // A 案没有全局守卫；range 改写后的帧必须回落。
+    if !plan.range_guards.is_empty() {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
     let source = js_codegen::emit(&plan, token)?;
     // SAFETY: 源码在本次调用期间存活；`len` 与指针同源，宿主只读这段线性内存。
     let accepted =

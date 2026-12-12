@@ -137,6 +137,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'range_loop',
+    // `for i in range(n)` 改写成 while；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def sumrange(n):',
+      '    s = 0',
+      '    for i in range(n):',
+      '        s = s + i',
+      '    return s',
+      'print(sumrange(10))',
+    ].join('\n'),
+  },
+  {
     name: 'len_loop',
     // 纯内建 len 调用 + list 下标；B 编译，A 回落。
     expect: 'run',
