@@ -182,6 +182,7 @@ pub(crate) fn intrinsic_calls(
                 Some("ord") => &[(6, 1)],
                 Some("bool") => &[(7, 1)],
                 Some("pow") => &[(10, 2), (11, 3)],
+                Some("sum") => &[(12, 1)],
                 Some(_) | None => {
                     index += 1;
                     continue;
@@ -250,7 +251,7 @@ pub(crate) fn intrinsic_names(
             && instruction.oparg & 1 != 0
         {
             let name_index = (instruction.oparg >> 1) as usize;
-            if matches!(code.name_at(name_index), Some("len" | "abs" | "min" | "max" | "int" | "ord" | "bool" | "pow"))
+            if matches!(code.name_at(name_index), Some("len" | "abs" | "min" | "max" | "int" | "ord" | "bool" | "pow" | "sum"))
                 && !names.contains(&name_index)
             {
                 names.push(name_index);

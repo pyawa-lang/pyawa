@@ -176,6 +176,43 @@ pub fn intrinsic_value(
             unsafe { *out = value };
             1
         }
+        12 => {
+            if a_kind != i64::from(KIND_OBJECT) {
+                return 0;
+            }
+            let Some(object) = NonNull::new(a_payload as *mut Header) else {
+                return 0;
+            };
+            let ty = instance.type_of(object);
+            let mut supported = false;
+            for name in ["list", "tuple", "range", "dict", "set", "frozenset"] {
+                if instance.type_named(name) == Some(ty) {
+                    supported = true;
+                    break;
+                }
+            }
+            if !supported {
+                return 0;
+            }
+            let Some(length) = instance.length_of(object) else {
+                return 0;
+            };
+            let mut total: i64 = 0;
+            for index in 0..length {
+                let Some((value, kind)) = instance.iter_value_at(object, index as i64) else {
+                    return 0;
+                };
+                if kind != 0 {
+                    return 0;
+                }
+                let Some(next) = total.checked_add(value) else {
+                    return 0;
+                };
+                total = next;
+            }
+            unsafe { *out = total };
+            1
+        }
         11 => {
             if (a_kind != 0 && a_kind != 1)
                 || (b_kind != 0 && b_kind != 1)
