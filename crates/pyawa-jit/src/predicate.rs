@@ -361,6 +361,7 @@ fn is_supported(name: &str) -> bool {
             | "LOAD_ATTR"
             | "STORE_ATTR"
             | "PUSH_NULL"
+            | "BINARY_SUBSCR"
             | "CALL"
             | "UNARY_NEGATIVE"
             | "UNARY_INVERT"
@@ -373,7 +374,7 @@ fn is_supported(name: &str) -> bool {
 /// `BINARY_OP` 只接**精确 int**、结果仍是 int 的运算（`BC-39` 的名字口径）。
 ///
 /// 不收：`NB_TRUE_DIVIDE`（可能是 float）、`NB_POWER`（大整数／float）、
-/// `NB_SUBSCR`／`NB_MATRIX_MULTIPLY`（对象）。
+/// `NB_MATRIX_MULTIPLY`（对象）；`NB_SUBSCR` 只接只读 list/tuple 精确 int（见 codegen）。
 fn is_supported_binary(name: &str) -> bool {
     matches!(
         name,
@@ -387,6 +388,7 @@ fn is_supported_binary(name: &str) -> bool {
             | "NB_XOR"
             | "NB_LSHIFT"
             | "NB_RSHIFT"
+            | "NB_SUBSCR"
             | "NB_INPLACE_ADD"
             | "NB_INPLACE_SUBTRACT"
             | "NB_INPLACE_MULTIPLY"

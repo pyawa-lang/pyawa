@@ -258,6 +258,31 @@ pub extern "C" fn pyawa_wasm_jit_call_tail(
     ) as i32
 }
 
+/// **JIT 序列下标 helper**（wasm-to-wasm）：只读精确 list/tuple 的精确 int。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_subscr(
+    instance: *const Instance,
+    object: i64,
+    index: i64,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || out.is_null() {
+        return 0;
+    }
+    // SAFETY: instance 由 JIT 帧保证存活。
+    let instance = unsafe { &*instance };
+    let Some(object) = NonNull::new(object as *mut Header) else {
+        return 0;
+    };
+    let Some(payload) = instance.sequence_int_at(object, index) else {
+        return 0;
+    };
+    // SAFETY: out 指向影子数组末尾的 scratch 槽。
+    unsafe { *out = payload };
+    1
+}
+
 /// **JS 侧基础签名构造**：`nparams` 个位置形参（未标注、无默认值），供 `pa_register`（`AB-25`
 /// 要求签名必须给）。
 ///

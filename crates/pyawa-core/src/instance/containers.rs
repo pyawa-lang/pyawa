@@ -25,6 +25,36 @@ impl Instance {
         Some(unsafe { &*object.as_ptr().cast::<ListObject>() }.items().to_vec())
     }
 
+    /// **只读序列元素**（JIT 快路）：精确 `list`／`tuple` 的精确 `int` 元素。
+    ///
+    /// - 只接**精确类型**（子类可能覆写 `__getitem__` ⇒ 不碰）；
+    /// - 负下标按 Python 口径；越界／非精确 int／非 list/tuple ⇒ `None`；
+    /// - 不跑用户代码、不返回新引用（元素由容器持有，调用方只在容器存活期内用值）。
+    pub fn sequence_int_at(&self, object: NonNull<Header>, index: i64) -> Option<i64> {
+        let list_type = self.hot_type(HotId::List)?;
+        let tuple_type = self.hot_type(HotId::Tuple)?;
+        let ty = self.type_of(object);
+        // SAFETY: 类型身份已确认。
+        let item = if ty == list_type {
+            let items = unsafe { &*object.as_ptr().cast::<ListObject>() }.items();
+            let index = if index < 0 { index + items.len() as i64 } else { index };
+            let index = usize::try_from(index).ok()?;
+            items.get(index).copied()
+        } else if ty == tuple_type {
+            let tuple = unsafe { &*object.as_ptr().cast::<TupleObject>() };
+            let index = if index < 0 { index + tuple.len() as i64 } else { index };
+            let index = usize::try_from(index).ok()?;
+            tuple.item(index)
+        } else {
+            return None;
+        };
+        let value = item?;
+        if self.type_of(value) != self.singletons().int_type() {
+            return None;
+        }
+        self.int_value(value)
+    }
+
     /// 摊开一个 `dict` 的键值对。
     pub fn dict_entries(
         &self,

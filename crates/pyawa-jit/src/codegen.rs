@@ -108,6 +108,16 @@ pub fn compile(
         .declare_function("pyawa_jit_call_tail", Linkage::Import, &call_signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
 
+    let mut subscr_signature = module.make_signature();
+    subscr_signature.params.push(AbiParam::new(pointer)); // Instance
+    subscr_signature.params.push(AbiParam::new(types::I64)); // object
+    subscr_signature.params.push(AbiParam::new(types::I64)); // index
+    subscr_signature.params.push(AbiParam::new(pointer)); // payload out
+    subscr_signature.returns.push(AbiParam::new(types::I64));
+    let subscr_func_id = module
+        .declare_function("pyawa_jit_subscr", Linkage::Import, &subscr_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
+
     let analysis = analyze(plan)?;
 
     let mut context = module.make_context();
@@ -117,6 +127,7 @@ pub fn compile(
     let attr_func = module.declare_func_in_func(attr_func_id, &mut context.func);
     let store_func = module.declare_func_in_func(store_func_id, &mut context.func);
     let call_func = module.declare_func_in_func(call_func_id, &mut context.func);
+    let subscr_func = module.declare_func_in_func(subscr_func_id, &mut context.func);
     build_function(
         &mut context.func,
         &mut builder_context,
@@ -126,6 +137,7 @@ pub fn compile(
         attr_func,
         store_func,
         call_func,
+        subscr_func,
     )?;
 
     module.define_function(func, &mut context).map_err(|_| BlockReason::UnsupportedTarget)?;
@@ -179,6 +191,7 @@ fn build_function(
     attr_func: FuncRef,
     store_func: FuncRef,
     call_func: FuncRef,
+    subscr_func: FuncRef,
 ) -> Result<(), BlockReason> {
     let pointer = target.pointer_type();
     let mut builder = FunctionBuilder::new(func, builder_context);
@@ -243,6 +256,7 @@ fn build_function(
         attr_func,
         store_func,
         call_func,
+        subscr_func,
         locals_ptr,
         kinds_ptr,
         trusted,
@@ -328,6 +342,7 @@ struct Emitter<'a, 'b> {
     attr_func: FuncRef,
     store_func: FuncRef,
     call_func: FuncRef,
+    subscr_func: FuncRef,
     locals_ptr: Value,
     kinds_ptr: Value,
     trusted: MemFlagsData,
@@ -407,6 +422,36 @@ impl Emitter<'_, '_> {
         let one8 = self.builder.ins().iconst(types::I8, 1);
         let bad = self.builder.ins().bxor(ok, one8);
         self.bail_if(bad);
+    }
+
+    /// `NB_SUBSCR`：只读 list/tuple 的精确 int 元素（失败整帧回落）。
+    fn emit_subscr(
+        &mut self,
+        container: Value,
+        container_kind: Value,
+        index: Value,
+        index_kind: Value,
+        sp: usize,
+    ) -> Result<(), BlockReason> {
+        self.ensure_object(container_kind);
+        self.ensure_int(index_kind);
+        let scratch = self
+            .builder
+            .ins()
+            .iadd_imm_s(self.locals_ptr, (self.plan.nlocals * 8) as i64);
+        let ctx = self.builder.use_var(self.vars.ctx);
+        let call = self.builder.ins().call(
+            self.subscr_func,
+            &[ctx, container, index, scratch],
+        );
+        let tag = self.builder.inst_results(call)[0];
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+        self.bail_if(bad);
+        let value = self.builder.ins().load(types::I64, self.trusted, scratch, 0);
+        let kind = self.kind(KIND_INT);
+        self.push(sp - 2, value, kind);
+        Ok(())
     }
 
     /// Python `//` 与 `%`：向负无穷取整，余数符号跟除数。
@@ -505,6 +550,28 @@ impl Emitter<'_, '_> {
                 let kind = self.kind(KIND_INT);
                 self.push(sp, payload, kind);
             }
+            "BINARY_SUBSCR" => {
+                let (index, index_kind) = self.pop(sp);
+                let (container, container_kind) = self.pop(sp - 1);
+                self.ensure_object(container_kind);
+                self.ensure_int(index_kind);
+                let scratch = self
+                    .builder
+                    .ins()
+                    .iadd_imm_s(self.locals_ptr, (self.plan.nlocals * 8) as i64);
+                let ctx = self.builder.use_var(self.vars.ctx);
+                let call = self.builder.ins().call(
+                    self.subscr_func,
+                    &[ctx, container, index, scratch],
+                );
+                let tag = self.builder.inst_results(call)[0];
+                let zero = self.builder.ins().iconst(types::I64, 0);
+                let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+                self.bail_if(bad);
+                let value = self.builder.ins().load(types::I64, self.trusted, scratch, 0);
+                let kind = self.kind(KIND_INT);
+                self.push(sp - 2, value, kind);
+            }
             "STORE_ATTR" => {
                 let name_index = instruction.oparg as usize;
                 let (object, object_kind) = self.pop(sp);
@@ -585,6 +652,10 @@ impl Emitter<'_, '_> {
                 let (binary, _) = get_nb_ops().get(index).ok_or(BlockReason::Malformed)?;
                 let (right, right_kind) = self.pop(sp);
                 let (left, left_kind) = self.pop(sp - 1);
+                if matches!(*binary, "NB_SUBSCR") {
+                    self.emit_subscr(left, left_kind, right, right_kind, sp)?;
+                    return Ok(());
+                }
                 self.ensure_intlike(left_kind);
                 self.ensure_intlike(right_kind);
                 let result = match *binary {

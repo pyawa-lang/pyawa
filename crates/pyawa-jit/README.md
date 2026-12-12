@@ -34,7 +34,7 @@ wasm32 读不到环境变量 ⇒ 默认**不装**；JS 宿主显式调 `pyawa_wa
 三条后端共用同一份谓词（`predicate.rs`）、同一份控制流分析（`analysis.rs`）与同一套影子数组
 约定（载荷 ＋ 种类字 `0=int／1=bool／2=未绑定`）。整数面：加减乘、`//`、`%`、位运算、移位、
 一元 `-`／`~`／`not`、比较、条件跳转、`COPY`／`SWAP`（`and`/`or` 短路、元组交换）、
-只读 `LOAD_GLOBAL`（精确 int 全局；进帧前预解析）、只读 `LOAD_ATTR` 与 `STORE_ATTR`（普通实例字典 int；写缓冲、成功才提交）、尾调用 `CALL`（异常不回落；A 案回落）。**B 用 i64 影子槽**（全宽；溢出/除零/越界移位回落），
+只读 `LOAD_GLOBAL`（精确 int 全局；进帧前预解析）、只读 `LOAD_ATTR` 与 `STORE_ATTR`（普通实例字典 int；写缓冲、成功才提交）、尾调用 `CALL`（异常不回落）、只读 `NB_SUBSCR`（精确 list/tuple 的 int；A 案回落）。**B 用 i64 影子槽**（全宽；溢出/除零/越界移位回落），
 A 受 JS 的 `2^53`／int32 限制。wasm 的现成宿主实现在 `js/pyawa-jit.js`（`createJit(wasm).imports`；
 按 `\0asm` 魔数分流 A/B）。
 

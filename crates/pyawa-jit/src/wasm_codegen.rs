@@ -381,18 +381,20 @@ impl<'a> Emitter<'a> {
         // type 1: load helper (state,code,object,name_index,payload_ptr) -> i32
         // type 2: store helper (state,code,object,name_index,payload) -> i32
         // type 3: call helper (state,code,callable,kind,args,argkinds,nargs,out) -> i32
+        // type 4: subscr helper (instance,object,index,out) -> i32
         let mut types = Vec::new();
-        types.push(0x04);
+        types.push(0x05);
         types.extend_from_slice(&[0x60, 0x06, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7e, 0x01, 0x7f]);
         types.extend_from_slice(&[
             0x60, 0x08, 0x7f, 0x7f, 0x7e, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f,
         ]);
+        types.extend_from_slice(&[0x60, 0x04, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
         push_section(&mut module, 1, &types);
-        // imports: memory + load + store + call helpers
+        // imports: memory + load + store + call + subscr helpers
         let mut import = Vec::new();
-        import.push(0x04);
+        import.push(0x05);
         import.push(0x03);
         import.extend_from_slice(b"env");
         import.push(0x06);
@@ -418,16 +420,22 @@ impl<'a> Emitter<'a> {
         import.extend_from_slice(b"pyawa_wasm_jit_call_tail");
         import.push(0x00); // func
         import.push(0x03); // type 3
+        import.push(0x03);
+        import.extend_from_slice(b"env");
+        import.push(21);
+        import.extend_from_slice(b"pyawa_wasm_jit_subscr");
+        import.push(0x00); // func
+        import.push(0x04); // type 4
         push_section(&mut module, 2, &import);
         // function: one defined function, type 0
         push_section(&mut module, 3, &[0x01, 0x00]);
-        // export "run" = func index 3 (0/1/2 are the imported helpers)
+        // export "run" = func index 4 (0/1/2/3 are the imported helpers)
         let mut export = Vec::new();
         export.push(0x01);
         export.push(0x03);
         export.extend_from_slice(b"run");
         export.push(0x00);
-        export.push(0x03);
+        export.push(0x04);
         push_section(&mut module, 7, &export);
         // code
         let mut body = Vec::new();
@@ -695,9 +703,12 @@ impl<'a> Emitter<'a> {
                 let (binary, _) = get_nb_ops().get(index).ok_or(BlockReason::Malformed)?;
                 let left = sp - 2;
                 let right = sp - 1;
-                self.ensure_intlike(left);
-                self.ensure_intlike(right);
-                match *binary {
+                if matches!(*binary, "NB_SUBSCR") {
+                    self.emit_subscr(left, right);
+                } else {
+                    self.ensure_intlike(left);
+                    self.ensure_intlike(right);
+                    match *binary {
                     "NB_ADD" | "NB_INPLACE_ADD" => self.emit_add(left, right),
                     "NB_SUBTRACT" | "NB_INPLACE_SUBTRACT" => self.emit_sub(left, right),
                     "NB_MULTIPLY" | "NB_INPLACE_MULTIPLY" => self.emit_mul(left, right),
@@ -713,6 +724,7 @@ impl<'a> Emitter<'a> {
                     "NB_LSHIFT" | "NB_INPLACE_LSHIFT" => self.emit_shift(left, right, true),
                     "NB_RSHIFT" | "NB_INPLACE_RSHIFT" => self.emit_shift(left, right, false),
                     _ => return Err(BlockReason::UnsupportedInstruction),
+                    }
                 }
             }
             "COMPARE_OP" => {
@@ -827,6 +839,30 @@ impl<'a> Emitter<'a> {
         self.call(2);
         self.byte(0x0f); // return tag
         Ok(())
+    }
+
+    /// `NB_SUBSCR`：只读精确 list/tuple 的精确 int 元素。
+    fn emit_subscr(&mut self, container: usize, index: usize) {
+        self.ensure_object(container);
+        self.ensure_int(index);
+        self.local_get(4); // state
+        self.local_get(self.sloc(container));
+        self.local_get(self.sloc(index));
+        self.local_get(0);
+        self.i32_const((self.nlocals * 8) as i32);
+        self.i32_add();
+        self.call(3);
+        self.i32_eqz();
+        self.if_empty();
+        self.return_zero();
+        self.end();
+        self.local_get(0);
+        self.i32_const((self.nlocals * 8) as i32);
+        self.i32_add();
+        self.i64_load();
+        self.local_set(self.sloc(container));
+        self.i32_const(KIND_INT);
+        self.local_set(self.tloc(container));
     }
 
     fn emit_mul(&mut self, left: usize, right: usize) {

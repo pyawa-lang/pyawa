@@ -162,6 +162,31 @@ pub(crate) unsafe extern "C" fn call_tail(
     crate::call::call_tail_values(instance, code, callable_payload, callable_kind, &args, out)
 }
 
+/// `BINARY_SUBSCR` 的唯一 helper：只读精确 list/tuple 的精确 int 元素。
+#[allow(improper_ctypes_definitions)]
+pub(crate) unsafe extern "C" fn subscr(
+    instance: *const (),
+    object: i64,
+    index: i64,
+    out: *mut i64,
+) -> i64 {
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    let Some(object) = NonNull::new(object as *mut Header) else {
+        return 0;
+    };
+    let Some(payload) = instance.sequence_int_at(object, index) else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    }
+    // SAFETY: out 指向影子数组末尾的 scratch 槽。
+    unsafe { *out = payload };
+    1
+}
+
 /// `STORE_ATTR` 的唯一 helper：只暂存普通实例字典的 int 写，帧成功才提交。
 #[allow(improper_ctypes_definitions)]
 pub(crate) unsafe extern "C" fn store_attr(

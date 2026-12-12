@@ -121,6 +121,9 @@ function createJit(wasm) {
             if (typeof exports.pyawa_wasm_jit_call_tail === 'function') {
               imports.env.pyawa_wasm_jit_call_tail = exports.pyawa_wasm_jit_call_tail;
             }
+            if (typeof exports.pyawa_wasm_jit_subscr === 'function') {
+              imports.env.pyawa_wasm_jit_subscr = exports.pyawa_wasm_jit_subscr;
+            }
             var instance = new WebAssembly.Instance(module, imports);
             table[token] = { kind: 'wasm', instance: instance, nlocals: nlocals | 0 };
             stats.compiled += 1;

@@ -137,6 +137,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'subscript',
+    // 只读 list/tuple 的精确 int 下标；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def get(values, index):',
+      '    n = 1',
+      '    while n > 0:',
+      '        n = n - 1',
+      '    return values[index]',
+      'print(get([10, 20, 30], 1))',
+    ].join('\n'),
+  },
+  {
     name: 'call_tail',
     // 尾调用：`apply` 先跑循环，最后 `return f(x)`；B 编译，A 回落。
     expect: 'run',
