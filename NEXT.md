@@ -1,7 +1,7 @@
-# NEXT（2026-12-12 · JIT for-each 对象元素 len）
+# NEXT（2026-12-12 · JIT pow 双参）
 
-- **HEAD**：`591e680c`（本轮 376 之前）
-- **本轮**：for-each 非 int 对象元素（借用）＋ `len` 只读消费；A 回落。
-- **实测**：native/B dict/list/set 字符串元素 len 和=3 编译；算术/返回回落；E10 `for_object_len` PASS（67.8×）。
+- **HEAD**：`05a33b9b`（本轮 377 之前）
+- **本轮**：纯内建 pow(a,b)；A 回落。
+- **实测**：native/B work=31、pow=1024 编译；E10 `pow` PASS（61.0×）。
 - **闸门**：native check 0 警告、cargo test 待结果；check.py 20/20；slowcheck 待跑。
-- **下一步**：对象比较/算术、结果参与后续计算的非尾调用、方法调用、无条件 break。
+- **下一步**：pow 三参、对象比较/算术、一般非尾调用、方法调用。

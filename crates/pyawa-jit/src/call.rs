@@ -176,6 +176,19 @@ pub fn intrinsic_value(
             unsafe { *out = value };
             1
         }
+        10 => {
+            if (a_kind != 0 && a_kind != 1) || (b_kind != 0 && b_kind != 1) {
+                return 0;
+            }
+            let Ok(exponent) = u32::try_from(b_payload) else {
+                return 0;
+            };
+            let Some(value) = a_payload.checked_pow(exponent) else {
+                return 0;
+            };
+            unsafe { *out = value };
+            1
+        }
         8 | 9 => {
             if (a_kind != 0 && a_kind != 1)
                 || (b_kind != 0 && b_kind != 1)

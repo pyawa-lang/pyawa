@@ -181,6 +181,7 @@ pub(crate) fn intrinsic_calls(
                 Some("int") => &[(5, 1)],
                 Some("ord") => &[(6, 1)],
                 Some("bool") => &[(7, 1)],
+                Some("pow") => &[(10, 2)],
                 Some(_) | None => {
                     index += 1;
                     continue;
@@ -218,7 +219,7 @@ pub(crate) fn intrinsic_calls(
 /// 内建 id → 参数个数。
 pub(crate) fn intrinsic_arity(id: u8) -> usize {
     match id {
-        3 | 4 => 2,
+        3 | 4 | 10 => 2,
         8 | 9 => 3,
         _ => 1,
     }
@@ -249,7 +250,7 @@ pub(crate) fn intrinsic_names(
             && instruction.oparg & 1 != 0
         {
             let name_index = (instruction.oparg >> 1) as usize;
-            if matches!(code.name_at(name_index), Some("len" | "abs" | "min" | "max" | "int" | "ord" | "bool"))
+            if matches!(code.name_at(name_index), Some("len" | "abs" | "min" | "max" | "int" | "ord" | "bool" | "pow"))
                 && !names.contains(&name_index)
             {
                 names.push(name_index);

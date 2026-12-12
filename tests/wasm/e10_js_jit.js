@@ -235,6 +235,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'pow',
+    // 纯内建 pow(2, i)（int 结果，溢出/负指数回落）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def work(n):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < n:',
+      '        s = s + pow(2, i)',
+      '        i = i + 1',
+      '    return s',
+      'print(work(5))',
+    ].join('\n'),
+  },
+  {
     name: 'for_object_len',
     // 非 int 元素（dict 字符串键/列表字符串）用 len(x) 只读消费；B 编译，A 回落。
     expect: 'run',
