@@ -25,21 +25,31 @@ struct SubscrWrite {
     payload: i64,
 }
 
+#[derive(Clone)]
+struct DictWrite {
+    dict: usize,
+    key: String,
+    payload: i64,
+}
+
 thread_local! {
     static WRITES: RefCell<Vec<Write>> = const { RefCell::new(Vec::new()) };
     static SUBSCR: RefCell<Vec<SubscrWrite>> = const { RefCell::new(Vec::new()) };
+    static DICT_WRITES: RefCell<Vec<DictWrite>> = const { RefCell::new(Vec::new()) };
 }
 
 /// 进帧：清空上一帧的缓冲（也兜底异常路径）。
 pub fn begin_frame() {
     WRITES.with(|writes| writes.borrow_mut().clear());
     SUBSCR.with(|writes| writes.borrow_mut().clear());
+    DICT_WRITES.with(|writes| writes.borrow_mut().clear());
 }
 
 /// 丢弃缓冲：对象从未被写。
 pub fn discard_frame() {
     WRITES.with(|writes| writes.borrow_mut().clear());
     SUBSCR.with(|writes| writes.borrow_mut().clear());
+    DICT_WRITES.with(|writes| writes.borrow_mut().clear());
 }
 
 /// 已暂存的值（后写覆盖先写；同一帧里读自己刚写的属性要看到它）。
@@ -66,14 +76,52 @@ fn lookup_subscr(list: NonNull<Header>, index: i64) -> Option<i64> {
     })
 }
 
-/// 读 list 下标：先看帧内已暂存的写，再走只读序列快路。
-pub fn load_subscr_int(instance: &Instance, list: NonNull<Header>, index: i64) -> Option<i64> {
-    let length = instance.length_of(list)?;
-    let normalized = if index < 0 { index + length as i64 } else { index };
-    if let Some(payload) = lookup_subscr(list, normalized) {
-        return Some(payload);
+/// 已暂存的 dict 字符串键写。
+fn lookup_dict(dict: NonNull<Header>, key: &str) -> Option<i64> {
+    DICT_WRITES.with(|writes| {
+        writes
+            .borrow()
+            .iter()
+            .rev()
+            .find(|write| write.dict == dict.as_ptr() as usize && write.key == key)
+            .map(|write| write.payload)
+    })
+}
+
+/// 读下标：key_kind 0=int（list/tuple），3=对象（dict 的精确 str 键）。
+pub fn load_subscr_int(
+    instance: &Instance,
+    container: NonNull<Header>,
+    key_payload: i64,
+    key_kind: u8,
+) -> Option<i64> {
+    match key_kind {
+        0 => {
+            let length = instance.length_of(container)?;
+            let normalized = if key_payload < 0 {
+                key_payload + length as i64
+            } else {
+                key_payload
+            };
+            if let Some(payload) = lookup_subscr(container, normalized) {
+                return Some(payload);
+            }
+            instance.sequence_int_at(container, key_payload)
+        }
+        3 => {
+            let key_object = NonNull::new(key_payload as *mut Header)?;
+            let str_type = instance.type_named("str")?;
+            if instance.type_of(key_object) != str_type {
+                return None;
+            }
+            let text = instance.text_of(key_object)?;
+            if let Some(payload) = lookup_dict(container, text) {
+                return Some(payload);
+            }
+            instance.dict_text_int_get(container, text)
+        }
+        _ => None,
     }
-    instance.sequence_int_at(list, index)
 }
 
 /// 普通实例字典：类型上没有同名类属性/描述符，且没有覆写 `__getattribute__`。
@@ -163,45 +211,95 @@ pub fn stage_store_attr(
     true
 }
 
-/// 暂存一次 list 下标写；只接精确 list、合法下标、精确 int 值。
+/// 暂存一次下标写：key_kind 0=精确 list 的 int 下标，3=精确 dict 的精确 str 键。
 pub fn stage_store_subscr(
     instance: &Instance,
-    list: NonNull<Header>,
-    index: i64,
+    container: NonNull<Header>,
+    key_payload: i64,
+    key_kind: u8,
     payload: i64,
 ) -> bool {
-    let Some(list_type) = instance.type_named("list") else {
-        return false;
-    };
-    if instance.type_of(list) != list_type {
-        return false;
-    }
-    let Some(length) = instance.length_of(list) else {
-        return false;
-    };
-    let normalized = if index < 0 { index + length as i64 } else { index };
-    let Ok(normalized_index) = usize::try_from(normalized) else {
-        return false;
-    };
-    if normalized_index >= length {
-        return false;
-    }
-    SUBSCR.with(|writes| {
-        let mut writes = writes.borrow_mut();
-        if let Some(existing) = writes
-            .iter_mut()
-            .find(|write| write.list == list.as_ptr() as usize && write.index == normalized)
-        {
-            existing.payload = payload;
-        } else {
-            writes.push(SubscrWrite {
-                list: list.as_ptr() as usize,
-                index: normalized,
-                payload,
+    match key_kind {
+        0 => {
+            let Some(list_type) = instance.type_named("list") else {
+                return false;
+            };
+            if instance.type_of(container) != list_type {
+                return false;
+            }
+            let Some(length) = instance.length_of(container) else {
+                return false;
+            };
+            let normalized = if key_payload < 0 {
+                key_payload + length as i64
+            } else {
+                key_payload
+            };
+            let Ok(index) = usize::try_from(normalized) else {
+                return false;
+            };
+            if index >= length {
+                return false;
+            }
+            SUBSCR.with(|writes| {
+                let mut writes = writes.borrow_mut();
+                if let Some(existing) = writes
+                    .iter_mut()
+                    .find(|write| {
+                        write.list == container.as_ptr() as usize && write.index == normalized
+                    })
+                {
+                    existing.payload = payload;
+                } else {
+                    writes.push(SubscrWrite {
+                        list: container.as_ptr() as usize,
+                        index: normalized,
+                        payload,
+                    });
+                }
             });
+            true
         }
-    });
-    true
+        3 => {
+            let key_object = match NonNull::new(key_payload as *mut Header) {
+                Some(key) => key,
+                None => return false,
+            };
+            let Some(str_type) = instance.type_named("str") else {
+                return false;
+            };
+            if instance.type_of(key_object) != str_type {
+                return false;
+            }
+            let Some(text) = instance.text_of(key_object) else {
+                return false;
+            };
+            let Some(dict_type) = instance.type_named("dict") else {
+                return false;
+            };
+            if instance.type_of(container) != dict_type {
+                return false;
+            }
+            let key = text.to_owned();
+            DICT_WRITES.with(|writes| {
+                let mut writes = writes.borrow_mut();
+                if let Some(existing) = writes
+                    .iter_mut()
+                    .find(|write| write.dict == container.as_ptr() as usize && write.key == key)
+                {
+                    existing.payload = payload;
+                } else {
+                    writes.push(DictWrite {
+                        dict: container.as_ptr() as usize,
+                        key,
+                        payload,
+                    });
+                }
+            });
+            true
+        }
+        _ => false,
+    }
 }
 
 /// 帧成功：把缓冲里的写按顺序提交到实例字典（字典接管新 int 的引用）。
@@ -226,5 +324,12 @@ pub fn commit_frame(instance: &Instance, code: &CodeObject) {
             continue;
         };
         let _ = instance.list_int_set(list, write.index, write.payload);
+    }
+    let writes = DICT_WRITES.with(|writes| std::mem::take(&mut *writes.borrow_mut()));
+    for write in writes {
+        let Some(dict) = NonNull::new(write.dict as *mut Header) else {
+            continue;
+        };
+        let _ = instance.dict_text_int_set(dict, &write.key, write.payload);
     }
 }

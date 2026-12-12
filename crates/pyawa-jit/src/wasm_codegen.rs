@@ -391,8 +391,8 @@ impl<'a> Emitter<'a> {
         types.extend_from_slice(&[
             0x60, 0x08, 0x7f, 0x7f, 0x7e, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f,
         ]);
-        types.extend_from_slice(&[0x60, 0x04, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
-        types.extend_from_slice(&[0x60, 0x04, 0x7f, 0x7e, 0x7e, 0x7e, 0x01, 0x7f]);
+        types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7f, 0x01, 0x7f]);
+        types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7e, 0x01, 0x7f]);
         push_section(&mut module, 1, &types);
         // imports: memory + load + store + call + subscr + store_subscr helpers
         let mut import = Vec::new();
@@ -711,11 +711,11 @@ impl<'a> Emitter<'a> {
                 let container_slot = sp - 2;
                 let value_slot = sp - 3;
                 self.ensure_object(container_slot);
-                self.ensure_int(index_slot);
                 self.ensure_int(value_slot);
                 self.local_get(4); // state
                 self.local_get(self.sloc(container_slot));
                 self.local_get(self.sloc(index_slot));
+                self.local_get(self.tloc(index_slot));
                 self.local_get(self.sloc(value_slot));
                 self.call(4);
                 self.i32_eqz();
@@ -869,10 +869,10 @@ impl<'a> Emitter<'a> {
     /// `NB_SUBSCR`：只读精确 list/tuple 的精确 int 元素。
     fn emit_subscr(&mut self, container: usize, index: usize) {
         self.ensure_object(container);
-        self.ensure_int(index);
         self.local_get(4); // state
         self.local_get(self.sloc(container));
         self.local_get(self.sloc(index));
+        self.local_get(self.tloc(index));
         self.local_get(0);
         self.i32_const((self.nlocals * 8) as i32);
         self.i32_add();

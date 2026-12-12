@@ -166,20 +166,22 @@ pub(crate) unsafe extern "C" fn call_tail(
 #[allow(improper_ctypes_definitions)]
 pub(crate) unsafe extern "C" fn store_subscr(
     instance: *const (),
-    list: i64,
-    index: i64,
+    container: i64,
+    key_payload: i64,
+    key_kind: i64,
     payload: i64,
 ) -> i64 {
     let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
         return 0;
     };
-    let Some(list) = NonNull::new(list as *mut Header) else {
+    let Some(container) = NonNull::new(container as *mut Header) else {
         return 0;
     };
     i64::from(crate::attr::stage_store_subscr(
         instance,
-        list,
-        index,
+        container,
+        key_payload,
+        key_kind as u8,
         payload,
     ))
 }
@@ -189,7 +191,8 @@ pub(crate) unsafe extern "C" fn store_subscr(
 pub(crate) unsafe extern "C" fn subscr(
     instance: *const (),
     object: i64,
-    index: i64,
+    key_payload: i64,
+    key_kind: i64,
     out: *mut i64,
 ) -> i64 {
     let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
@@ -198,7 +201,7 @@ pub(crate) unsafe extern "C" fn subscr(
     let Some(object) = NonNull::new(object as *mut Header) else {
         return 0;
     };
-    let Some(payload) = crate::attr::load_subscr_int(instance, object, index) else {
+    let Some(payload) = crate::attr::load_subscr_int(instance, object, key_payload, key_kind as u8) else {
         return 0;
     };
     if out.is_null() {

@@ -137,6 +137,20 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'dict_subscr',
+    // 精确 dict 的 str 键 + int 值；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def get(data, key):',
+      '    n = 1',
+      '    while n > 0:',
+      '        n = n - 1',
+      '    return data[key]',
+      'print(get({"a": 1, "b": 2}, "b"))',
+      'print(get({"a": 1, "b": 2}, "a"))',
+    ].join('\n'),
+  },
+  {
     name: 'store_subscr',
     // list 下标写缓冲：帧成功才提交；B 编译，A 回落。
     expect: 'run',

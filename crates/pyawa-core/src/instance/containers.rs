@@ -87,6 +87,38 @@ impl Instance {
         true
     }
 
+    /// **只读/只写 dict 的字符串键 + 精确 int 值**（JIT 快路）。
+    ///
+    /// 只接**精确 dict**（子类可能覆写 `__getitem__`/`__setitem__`）与精确 `str` 键；
+    /// 不跑用户代码。写时 core 创建新 int，dict 接管引用。
+    pub fn dict_text_int_get(&self, mapping: NonNull<Header>, key: &str) -> Option<i64> {
+        let Some(dict_type) = self.type_named("dict") else {
+            return None;
+        };
+        if self.type_of(mapping) != dict_type {
+            return None;
+        }
+        let value = self.dict_get(mapping, key)?;
+        if self.type_of(value) != self.singletons().int_type() {
+            return None;
+        }
+        self.int_value(value)
+    }
+
+    /// 写 dict 的字符串键为精确 int；只接精确 dict。
+    pub fn dict_text_int_set(&self, mapping: NonNull<Header>, key: &str, payload: i64) -> bool {
+        let Some(dict_type) = self.type_named("dict") else {
+            return false;
+        };
+        if self.type_of(mapping) != dict_type {
+            return false;
+        }
+        let value = self.new_int(payload);
+        self.dict_set(mapping, key, value);
+        self.release(value);
+        true
+    }
+
     /// 摊开一个 `dict` 的键值对。
     pub fn dict_entries(
         &self,

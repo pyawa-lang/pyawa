@@ -1,7 +1,7 @@
-# NEXT（2026-12-12 · JIT STORE_SUBSCR）
+# NEXT（2026-12-12 · JIT dict 下标）
 
-- **HEAD**：`03627244`（本轮 356 之前）
-- **本轮**：`STORE_SUBSCR` 帧内写缓冲（精确 list 的 int；负下标；成功提交、回落丢弃）进 native 与 wasm B；A 案回落。
-- **实测**：native/B 9/[1,9,3]；写后除零 [1,9,3]；尾调用前提交 read 见 7；负下标别名 7；E10 `store_subscr` PASS（65.4×）。
+- **HEAD**：`700e551b`（本轮 357 之前）
+- **本轮**：dict 的 str 键 + int 值读/写（写缓冲）进 native 与 wasm B；A 案回落。
+- **实测**：native/B dict get/set 2/9；list+str/dict+int/非 int 值/tuple 都回落；E10 `dict_subscr` PASS（68.6×）。
 - **闸门**：native check 0 警告、cargo test 待结果；check.py 20/20；slowcheck 待跑。
-- **下一步**：`FOR_ITER`/`range`、非尾调用/方法调用、dict 写。
+- **下一步**：`FOR_ITER`/`range`、非尾调用/方法调用、dict 其它键型。

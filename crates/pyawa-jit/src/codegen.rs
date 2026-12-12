@@ -111,7 +111,8 @@ pub fn compile(
     let mut subscr_signature = module.make_signature();
     subscr_signature.params.push(AbiParam::new(pointer)); // Instance
     subscr_signature.params.push(AbiParam::new(types::I64)); // object
-    subscr_signature.params.push(AbiParam::new(types::I64)); // index
+    subscr_signature.params.push(AbiParam::new(types::I64)); // key payload
+    subscr_signature.params.push(AbiParam::new(types::I64)); // key kind
     subscr_signature.params.push(AbiParam::new(pointer)); // payload out
     subscr_signature.returns.push(AbiParam::new(types::I64));
     let subscr_func_id = module
@@ -120,8 +121,9 @@ pub fn compile(
 
     let mut store_subscr_signature = module.make_signature();
     store_subscr_signature.params.push(AbiParam::new(pointer)); // Instance
-    store_subscr_signature.params.push(AbiParam::new(types::I64)); // list
-    store_subscr_signature.params.push(AbiParam::new(types::I64)); // index
+    store_subscr_signature.params.push(AbiParam::new(types::I64)); // container
+    store_subscr_signature.params.push(AbiParam::new(types::I64)); // key payload
+    store_subscr_signature.params.push(AbiParam::new(types::I64)); // key kind
     store_subscr_signature.params.push(AbiParam::new(types::I64)); // payload
     store_subscr_signature.returns.push(AbiParam::new(types::I64));
     let store_subscr_func_id = module
@@ -449,7 +451,6 @@ impl Emitter<'_, '_> {
         sp: usize,
     ) -> Result<(), BlockReason> {
         self.ensure_object(container_kind);
-        self.ensure_int(index_kind);
         let scratch = self
             .builder
             .ins()
@@ -457,7 +458,7 @@ impl Emitter<'_, '_> {
         let ctx = self.builder.use_var(self.vars.ctx);
         let call = self.builder.ins().call(
             self.subscr_func,
-            &[ctx, container, index, scratch],
+            &[ctx, container, index, index_kind, scratch],
         );
         let tag = self.builder.inst_results(call)[0];
         let zero = self.builder.ins().iconst(types::I64, 0);
@@ -570,12 +571,11 @@ impl Emitter<'_, '_> {
                 let (container, container_kind) = self.pop(sp - 1);
                 let (value, value_kind) = self.pop(sp - 2);
                 self.ensure_object(container_kind);
-                self.ensure_int(index_kind);
                 self.ensure_int(value_kind);
                 let ctx = self.builder.use_var(self.vars.ctx);
                 let call = self.builder.ins().call(
                     self.store_subscr_func,
-                    &[ctx, container, index, value],
+                    &[ctx, container, index, index_kind, value],
                 );
                 let tag = self.builder.inst_results(call)[0];
                 let zero = self.builder.ins().iconst(types::I64, 0);

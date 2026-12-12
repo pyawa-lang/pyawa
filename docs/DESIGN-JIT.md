@@ -433,10 +433,10 @@ type CompiledFn =
 实例字典的精确 int；写先记在帧内缓冲，帧成功才提交，回落就丢弃 ⇒ 对象从未被改过）；
 **尾调用 `CALL`**（`PUSH_NULL` 协议，必须紧跟 `RETURN_VALUE` 且是码元最后两条；调用前提交
 写缓冲，调用成功/异常都**不再回落**）。
-**只读 `NB_SUBSCR`**（精确 list/tuple 的精确 int 元素；负下标按 Python 口径；越界／非 int／
-子类都回落；helper 只读、不跑用户代码）。
-**`STORE_SUBSCR`**（精确 list 的精确 int 写；先记帧内缓冲，帧成功才提交，回落丢弃；负下标
-与读同一口径、越界/非 int/tuple/dict/slice 回落）。
+**只读 `NB_SUBSCR`**（精确 list/tuple 的精确 int 元素，或精确 dict 的精确 str 键 + int 值；
+负下标按 Python 口径；越界／非 int／子类都回落；helper 只读、不跑用户代码）。
+**`STORE_SUBSCR`**（精确 list 的 int 写，或精确 dict 的 str 键 + int 值；先记帧内缓冲，帧成功
+才提交，回落丢弃；负下标与读同一口径、越界/非 int/tuple/slice 回落）。
 明确不收：`NB_TRUE_DIVIDE`（可能是 float）、`NB_POWER`、`NB_SUBSCR`、`CALL_INTRINSIC_1`
 （一元 `+` 走这个 intrinsic）。`JUMP_IF_*_OR_POP` 在 3.14 的指令表里已不存在
 （`and`/`or` 走 `TO_BOOL`＋`COPY`＋`POP_JUMP_*`／`POP_TOP`）。

@@ -264,7 +264,8 @@ pub extern "C" fn pyawa_wasm_jit_call_tail(
 pub extern "C" fn pyawa_wasm_jit_subscr(
     instance: *const Instance,
     object: i64,
-    index: i64,
+    key_payload: i64,
+    key_kind: i32,
     out: *mut i64,
 ) -> i32 {
     if instance.is_null() || out.is_null() {
@@ -275,7 +276,7 @@ pub extern "C" fn pyawa_wasm_jit_subscr(
     let Some(object) = NonNull::new(object as *mut Header) else {
         return 0;
     };
-    let Some(payload) = pyawa_jit::attr::load_subscr_int(instance, object, index) else {
+    let Some(payload) = pyawa_jit::attr::load_subscr_int(instance, object, key_payload, key_kind as u8) else {
         return 0;
     };
     // SAFETY: out 指向影子数组末尾的 scratch 槽。
@@ -288,8 +289,9 @@ pub extern "C" fn pyawa_wasm_jit_subscr(
 #[unsafe(no_mangle)]
 pub extern "C" fn pyawa_wasm_jit_store_subscr(
     instance: *const Instance,
-    list: i64,
-    index: i64,
+    container: i64,
+    key_payload: i64,
+    key_kind: i32,
     payload: i64,
 ) -> i32 {
     if instance.is_null() {
@@ -297,11 +299,15 @@ pub extern "C" fn pyawa_wasm_jit_store_subscr(
     }
     // SAFETY: instance 由 JIT 帧保证存活。
     let instance = unsafe { &*instance };
-    let Some(list) = NonNull::new(list as *mut Header) else {
+    let Some(container) = NonNull::new(container as *mut Header) else {
         return 0;
     };
     i32::from(pyawa_jit::attr::stage_store_subscr(
-        instance, list, index, payload,
+        instance,
+        container,
+        key_payload,
+        key_kind as u8,
+        payload,
     ))
 }
 
