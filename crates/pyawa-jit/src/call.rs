@@ -116,8 +116,10 @@ pub fn call_tail_values(
 pub fn intrinsic_value(
     instance: &Instance,
     intrinsic: i64,
-    payload: i64,
-    kind: i64,
+    a_payload: i64,
+    a_kind: i64,
+    b_payload: i64,
+    b_kind: i64,
     out: *mut i64,
 ) -> i64 {
     if out.is_null() {
@@ -125,10 +127,10 @@ pub fn intrinsic_value(
     }
     match intrinsic {
         1 => {
-            if kind != i64::from(KIND_OBJECT) {
+            if a_kind != i64::from(KIND_OBJECT) {
                 return 0;
             }
-            let Some(object) = NonNull::new(payload as *mut Header) else {
+            let Some(object) = NonNull::new(a_payload as *mut Header) else {
                 return 0;
             };
             let ty = instance.type_of(object);
@@ -144,11 +146,23 @@ pub fn intrinsic_value(
             0
         }
         2 => {
-            if kind != 0 && kind != 1 {
+            if a_kind != 0 && a_kind != 1 {
                 return 0;
             }
-            let Some(value) = payload.checked_abs() else {
+            let Some(value) = a_payload.checked_abs() else {
                 return 0;
+            };
+            unsafe { *out = value };
+            1
+        }
+        3 | 4 => {
+            if (a_kind != 0 && a_kind != 1) || (b_kind != 0 && b_kind != 1) {
+                return 0;
+            }
+            let value = if intrinsic == 3 {
+                a_payload.min(b_payload)
+            } else {
+                a_payload.max(b_payload)
             };
             unsafe { *out = value };
             1

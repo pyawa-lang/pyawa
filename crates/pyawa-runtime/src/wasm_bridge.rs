@@ -317,8 +317,10 @@ pub extern "C" fn pyawa_wasm_jit_store_subscr(
 pub extern "C" fn pyawa_wasm_jit_intrinsic(
     instance: *const Instance,
     intrinsic: i64,
-    payload: i64,
-    kind: i32,
+    a_payload: i64,
+    a_kind: i32,
+    b_payload: i64,
+    b_kind: i32,
     out: *mut i64,
 ) -> i32 {
     if instance.is_null() || out.is_null() {
@@ -326,7 +328,15 @@ pub extern "C" fn pyawa_wasm_jit_intrinsic(
     }
     // SAFETY: instance 由 JIT 帧保证存活。
     let instance = unsafe { &*instance };
-    pyawa_jit::intrinsic_value(instance, intrinsic, payload, i64::from(kind), out) as i32
+    pyawa_jit::intrinsic_value(
+        instance,
+        intrinsic,
+        a_payload,
+        i64::from(a_kind),
+        b_payload,
+        i64::from(b_kind),
+        out,
+    ) as i32
 }
 
 /// **JS 侧基础签名构造**：`nparams` 个位置形参（未标注、无默认值），供 `pa_register`（`AB-25`

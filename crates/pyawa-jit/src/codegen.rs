@@ -136,8 +136,10 @@ pub fn compile(
     let mut intrinsic_signature = module.make_signature();
     intrinsic_signature.params.push(AbiParam::new(pointer)); // Instance
     intrinsic_signature.params.push(AbiParam::new(types::I64)); // intrinsic id
-    intrinsic_signature.params.push(AbiParam::new(types::I64)); // payload
-    intrinsic_signature.params.push(AbiParam::new(types::I64)); // kind
+    intrinsic_signature.params.push(AbiParam::new(types::I64)); // a payload
+    intrinsic_signature.params.push(AbiParam::new(types::I64)); // a kind
+    intrinsic_signature.params.push(AbiParam::new(types::I64)); // b payload
+    intrinsic_signature.params.push(AbiParam::new(types::I64)); // b kind
     intrinsic_signature.params.push(AbiParam::new(pointer)); // out
     intrinsic_signature.returns.push(AbiParam::new(types::I64));
     let intrinsic_func_id = module
@@ -471,12 +473,24 @@ impl Emitter<'_, '_> {
 
     /// 纯内建 `len`/`abs`：调用 helper，把 int 结果压回 callable 槽；无副作用。
     fn emit_intrinsic(&mut self, intrinsic: u8, sp: usize) -> Result<(), BlockReason> {
-        if sp < 3 {
+        let arity = crate::predicate::intrinsic_arity(intrinsic);
+        if sp < arity + 2 {
             return Err(BlockReason::Malformed);
         }
-        let argument = sp - 1;
-        let payload = self.builder.use_var(self.vars.stack_payload[argument]);
-        let kind = self.builder.use_var(self.vars.stack_kind[argument]);
+        let first = sp - arity;
+        let a_payload = self.builder.use_var(self.vars.stack_payload[first]);
+        let a_kind = self.builder.use_var(self.vars.stack_kind[first]);
+        let (b_payload, b_kind) = if arity == 2 {
+            (
+                self.builder.use_var(self.vars.stack_payload[first + 1]),
+                self.builder.use_var(self.vars.stack_kind[first + 1]),
+            )
+        } else {
+            (
+                self.builder.ins().iconst(types::I64, 0),
+                self.builder.ins().iconst(types::I64, 0),
+            )
+        };
         let scratch = self
             .builder
             .ins()
@@ -485,7 +499,7 @@ impl Emitter<'_, '_> {
         let id = self.builder.ins().iconst(types::I64, i64::from(intrinsic));
         let call = self.builder.ins().call(
             self.intrinsic_func,
-            &[ctx, id, payload, kind, scratch],
+            &[ctx, id, a_payload, a_kind, b_payload, b_kind, scratch],
         );
         let tag = self.builder.inst_results(call)[0];
         let zero = self.builder.ins().iconst(types::I64, 0);
@@ -493,7 +507,7 @@ impl Emitter<'_, '_> {
         self.bail_if(bad);
         let value = self.builder.ins().load(types::I64, self.trusted, scratch, 0);
         let kind = self.kind(KIND_INT);
-        self.push(sp - 3, value, kind);
+        self.push(sp - arity - 2, value, kind);
         Ok(())
     }
 

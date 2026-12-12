@@ -157,9 +157,10 @@ fn banned_raise() -> &'static [u16] {
     BANNED.get_or_init(|| vec![opcode_id("RAISE_VARARGS")])
 }
 
-/// 纯内建 `len`／`abs` 的**调用点**：`LOAD_GLOBAL(name|NULL); <简单实参>; CALL 1`。
+/// 纯内建 `len`/`abs`（1 参）与 `min`/`max`（2 参）的**调用点**：
+/// `LOAD_GLOBAL(name|NULL); <简单实参…>; CALL n`。
 ///
-/// 返回值：码元偏移 → 内建 id（1=len，2=abs）。它们无副作用、只返回 int ⇒ 调用后即使
+/// 返回值：码元偏移 → 内建 id（1=len，2=abs，3=min，4=max）。它们无副作用、只返回 int ⇒ 调用后即使
 /// 守卫失败也可以安全回落。
 #[allow(dead_code)] // A 案的 wasm 构建不使用
 pub(crate) fn intrinsic_calls(
@@ -168,28 +169,35 @@ pub(crate) fn intrinsic_calls(
 ) -> std::collections::HashMap<usize, u8> {
     let mut calls = std::collections::HashMap::new();
     let mut index = 0;
-    while index + 2 < instructions.len() {
+    while index < instructions.len() {
         let load = instructions[index];
-        let name = opname(u16::from(load.opcode));
-        if name == Some("LOAD_GLOBAL") && load.oparg & 1 != 0 {
+        if opname(u16::from(load.opcode)) == Some("LOAD_GLOBAL") && load.oparg & 1 != 0 {
             let name_index = (load.oparg >> 1) as usize;
-            let id = match code.name_at(name_index) {
-                Some("len") => 1,
-                Some("abs") => 2,
-                _ => {
+            let (id, arity) = match code.name_at(name_index) {
+                Some("len") => (1u8, 1usize),
+                Some("abs") => (2, 1),
+                Some("min") => (3, 2),
+                Some("max") => (4, 2),
+                Some(_) | None => {
                     index += 1;
                     continue;
                 }
             };
-            let argument = instructions[index + 1];
-            let call = instructions[index + 2];
-            if is_simple_intrinsic_arg(argument)
+            let call_index = index + 1 + arity;
+            if call_index >= instructions.len() {
+                index += 1;
+                continue;
+            }
+            let arguments_ok = (index + 1..call_index)
+                .all(|argument| is_simple_intrinsic_arg(instructions[argument]));
+            let call = instructions[call_index];
+            if arguments_ok
                 && opname(u16::from(call.opcode)) == Some("CALL")
-                && call.oparg == 1
+                && call.oparg as usize == arity
             {
                 calls.insert(load.offset, id);
                 calls.insert(call.offset, id);
-                index += 3;
+                index = call_index + 1;
                 continue;
             }
         }
@@ -198,7 +206,14 @@ pub(crate) fn intrinsic_calls(
     calls
 }
 
-/// 内建调用的唯一实参：单条、不会把栈搞乱、且是整数/局部/对象来源。
+/// 内建 id → 参数个数。
+pub(crate) fn intrinsic_arity(id: u8) -> usize {
+    match id {
+        3 | 4 => 2,
+        _ => 1,
+    }
+}
+
 fn is_simple_intrinsic_arg(instruction: Instruction) -> bool {
     match opname(u16::from(instruction.opcode)) {
         Some("LOAD_FAST" | "LOAD_FAST_BORROW" | "LOAD_SMALL_INT" | "LOAD_CONST") => true,
@@ -219,7 +234,7 @@ pub(crate) fn intrinsic_names(
             && instruction.oparg & 1 != 0
         {
             let name_index = (instruction.oparg >> 1) as usize;
-            if matches!(code.name_at(name_index), Some("len" | "abs"))
+            if matches!(code.name_at(name_index), Some("len" | "abs" | "min" | "max"))
                 && !names.contains(&name_index)
             {
                 names.push(name_index);
@@ -339,8 +354,8 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                     return Err(BlockReason::UnsupportedInstruction);
                 }
                 // 纯内建 len/abs：任意位置（结果 int，无副作用）。
-                if intrinsics.contains_key(&instruction.offset) {
-                    if instruction.oparg != 1 {
+                if let Some(id) = intrinsics.get(&instruction.offset) {
+                    if instruction.oparg as usize != intrinsic_arity(*id) {
                         return Err(BlockReason::UnsupportedInstruction);
                     }
                 } else {

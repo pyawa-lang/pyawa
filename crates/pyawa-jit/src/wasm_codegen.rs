@@ -406,7 +406,9 @@ impl<'a> Emitter<'a> {
         ]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7e, 0x01, 0x7f]);
-        types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7f, 0x01, 0x7f]);
+        types.extend_from_slice(&[
+            0x60, 0x07, 0x7f, 0x7e, 0x7e, 0x7f, 0x7e, 0x7f, 0x7f, 0x01, 0x7f,
+        ]);
         push_section(&mut module, 1, &types);
         // imports: memory + load + store + call + subscr + store_subscr + intrinsic helpers
         let mut import = Vec::new();
@@ -859,12 +861,20 @@ impl<'a> Emitter<'a> {
 
     /// 纯内建 len/abs：调 import 5，结果压回 callable 槽。
     fn emit_intrinsic(&mut self, intrinsic: u8, sp: usize) {
-        let argument = sp - 1;
+        let arity = crate::predicate::intrinsic_arity(intrinsic);
+        let first = sp - arity;
         let offset = ((self.nlocals + 1) * 8) as i32;
         self.local_get(4); // state
         self.i64_const(i64::from(intrinsic));
-        self.local_get(self.sloc(argument));
-        self.local_get(self.tloc(argument));
+        self.local_get(self.sloc(first));
+        self.local_get(self.tloc(first));
+        if arity == 2 {
+            self.local_get(self.sloc(first + 1));
+            self.local_get(self.tloc(first + 1));
+        } else {
+            self.i64_const(0);
+            self.i32_const(0);
+        }
         self.local_get(0);
         self.i32_const(offset);
         self.i32_add();
@@ -877,9 +887,9 @@ impl<'a> Emitter<'a> {
         self.i32_const(offset);
         self.i32_add();
         self.i64_load();
-        self.local_set(self.sloc(sp - 3));
+        self.local_set(self.sloc(sp - arity - 2));
         self.i32_const(KIND_INT);
-        self.local_set(self.tloc(sp - 3));
+        self.local_set(self.tloc(sp - arity - 2));
     }
 
     /// 尾调用：copy callable/args 到影子数组尾部，调 `pyawa_wasm_jit_call_tail`，直接 return。

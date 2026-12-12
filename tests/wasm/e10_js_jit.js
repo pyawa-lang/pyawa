@@ -137,6 +137,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'minmax',
+    // 纯内建 min/max 双参；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def work(n):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < n:',
+      '        s = s + min(i, 3) + max(i, 5)',
+      '        i = i + 1',
+      '    return s',
+      'print(work(6))',
+    ].join('\n'),
+  },
+  {
     name: 'range_break',
     // `if cond: break` 的迭代器清理 POP_TOP 换成跳出口；B 编译，A 回落。
     expect: 'run',
