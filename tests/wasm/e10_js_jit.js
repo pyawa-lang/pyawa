@@ -253,6 +253,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'sum_start',
+    // 纯内建 sum(容器, start)；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def total(values):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < 2:',
+      '        s = s + sum(values, 10)',
+      '        i = i + 1',
+      '    return s',
+      'print(total([1, 2, 3]))',
+    ].join('\n'),
+  },
+  {
     name: 'sum',
     // 纯内建 sum(容器)（精确 int 元素，溢出回落）；B 编译，A 回落。
     expect: 'run',

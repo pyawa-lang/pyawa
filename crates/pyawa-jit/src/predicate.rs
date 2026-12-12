@@ -182,7 +182,7 @@ pub(crate) fn intrinsic_calls(
                 Some("ord") => &[(6, 1)],
                 Some("bool") => &[(7, 1)],
                 Some("pow") => &[(10, 2), (11, 3)],
-                Some("sum") => &[(12, 1)],
+                Some("sum") => &[(12, 1), (13, 2)],
                 Some(_) | None => {
                     index += 1;
                     continue;
@@ -220,7 +220,7 @@ pub(crate) fn intrinsic_calls(
 /// 内建 id → 参数个数。
 pub(crate) fn intrinsic_arity(id: u8) -> usize {
     match id {
-        3 | 4 | 10 => 2,
+        3 | 4 | 10 | 13 => 2,
         8 | 9 | 11 => 3,
         _ => 1,
     }

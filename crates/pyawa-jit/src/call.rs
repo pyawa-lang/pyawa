@@ -119,6 +119,31 @@ pub fn call_tail_values(
     }
 }
 
+/// `sum(iterable[, start])` 的共享实现：精确容器 + 精确 int 元素 + checked_add。
+fn sum_iterable(instance: &Instance, object: NonNull<Header>, start: i64) -> Option<i64> {
+    let ty = instance.type_of(object);
+    let mut supported = false;
+    for name in ["list", "tuple", "range", "dict", "set", "frozenset"] {
+        if instance.type_named(name) == Some(ty) {
+            supported = true;
+            break;
+        }
+    }
+    if !supported {
+        return None;
+    }
+    let length = instance.length_of(object)?;
+    let mut total = start;
+    for index in 0..length {
+        let (value, kind) = instance.iter_value_at(object, index as i64)?;
+        if kind != 0 {
+            return None;
+        }
+        total = total.checked_add(value)?;
+    }
+    Some(total)
+}
+
 /// 纯内建 `len`/`abs` 的求值（无副作用；失败返回 0 让整帧回落）。
 pub fn intrinsic_value(
     instance: &Instance,
@@ -183,33 +208,22 @@ pub fn intrinsic_value(
             let Some(object) = NonNull::new(a_payload as *mut Header) else {
                 return 0;
             };
-            let ty = instance.type_of(object);
-            let mut supported = false;
-            for name in ["list", "tuple", "range", "dict", "set", "frozenset"] {
-                if instance.type_named(name) == Some(ty) {
-                    supported = true;
-                    break;
-                }
-            }
-            if !supported {
-                return 0;
-            }
-            let Some(length) = instance.length_of(object) else {
+            let Some(total) = sum_iterable(instance, object, 0) else {
                 return 0;
             };
-            let mut total: i64 = 0;
-            for index in 0..length {
-                let Some((value, kind)) = instance.iter_value_at(object, index as i64) else {
-                    return 0;
-                };
-                if kind != 0 {
-                    return 0;
-                }
-                let Some(next) = total.checked_add(value) else {
-                    return 0;
-                };
-                total = next;
+            unsafe { *out = total };
+            1
+        }
+        13 => {
+            if a_kind != i64::from(KIND_OBJECT) || (b_kind != 0 && b_kind != 1) {
+                return 0;
             }
+            let Some(object) = NonNull::new(a_payload as *mut Header) else {
+                return 0;
+            };
+            let Some(total) = sum_iterable(instance, object, b_payload) else {
+                return 0;
+            };
             unsafe { *out = total };
             1
         }
