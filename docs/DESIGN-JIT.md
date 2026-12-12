@@ -436,9 +436,10 @@ type CompiledFn =
 `CALL 1`，**非尾也可**；无副作用、只返回 int，失败安全回落；入口守卫全局/内建仍是同一对象）。
 **只读 `NB_SUBSCR`**（精确 list/tuple 的精确 int 元素，或精确 dict 的精确 str 键 + int 值；
 负下标按 Python 口径；越界／非 int／子类都回落；helper 只读、不跑用户代码）。
-**`for i in range(...)`**（窄改写：`range(stop)`／`range(start, stop)`／`range(start, stop, 常量 step)`，start/stop 为简单局部/常量；
+**`for i in range(...)`**（窄改写：`range(stop)`／`range(start, stop)`／`range(start, stop, step)`，start/stop/step 为简单局部/常量；
 body 可带 if/else/continue/内层 while（跳转按新偏移重映射）、无 break、body 不写 i/界、循环后不读 i；
-改写为 while 计数器；`range` 全局仍需是同一 builtin，否则回落。step 为参数/0 暂不接；常量负 step 条件改为 `i > stop`）。
+改写为 while 计数器；step 在进环前用 `1 // step` 做零值守卫，环内按 `step > 0` 选 `i < stop`／`i > stop`；
+`range` 全局仍需是同一 builtin，否则回落；step 为 0/非 int 回落解释器）。
 **`STORE_SUBSCR`**（精确 list 的 int 写，或精确 dict 的 str 键 + int 值；先记帧内缓冲，帧成功
 才提交，回落丢弃；负下标与读同一口径、越界/非 int/tuple/slice 回落）。
 明确不收：`NB_TRUE_DIVIDE`（可能是 float）、`NB_POWER`、`NB_SUBSCR`、`CALL_INTRINSIC_1`

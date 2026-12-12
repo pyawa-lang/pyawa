@@ -137,6 +137,24 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'range_step_var',
+    // step 为参数（运行时符号分支）；0 回落解释器抛 ValueError。
+    expect: 'run',
+    source: [
+      'def run(start, stop, step):',
+      '    s = 0',
+      '    for i in range(start, stop, step):',
+      '        s = s + i',
+      '    return s',
+      'print(run(5, 1, -1))',
+      'print(run(1, 10, 2))',
+      'try:',
+      '    run(1, 5, 0)',
+      'except ValueError:',
+      '    print("ValueError")',
+    ].join('\n'),
+  },
+  {
     name: 'range_neg_step',
     // `range(start, stop, -1)` 常量负 step；B 编译，A 回落。
     expect: 'run',

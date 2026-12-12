@@ -60,7 +60,6 @@ fn loads_local(instruction: &Instruction, slot: usize) -> bool {
 
 /// 改写一个（且至多一个）range 循环。返回 `None` ⇒ 原样；`Some` ⇒ 新指令表 + range 名字守卫。
 pub(crate) fn rewrite(
-    instance: &pyawa_core::Instance,
     code: &CodeObject,
     instructions: &[Instruction],
 ) -> Result<Option<(Vec<Instruction>, Vec<usize>)>, BlockReason> {
@@ -155,18 +154,6 @@ pub(crate) fn rewrite(
     } else {
         make("LOAD_SMALL_INT", 1, 0)
     };
-    let step = match name(&step_instruction) {
-        Some("LOAD_SMALL_INT") => step_instruction.oparg as i64,
-        Some("LOAD_CONST") => {
-            let index = step_instruction.oparg as usize;
-            let raw = code.constant(index).ok_or(BlockReason::Malformed)?;
-            instance.int_value(raw).ok_or(BlockReason::NonIntegerConst)?
-        }
-        _ => return Err(BlockReason::UnsupportedInstruction),
-    };
-    if step == 0 {
-        return Err(BlockReason::UnsupportedInstruction);
-    }
     let start_instruction = if nargs == 1 {
         make("LOAD_SMALL_INT", 0, 0)
     } else {
@@ -185,13 +172,21 @@ pub(crate) fn rewrite(
         Some("LOAD_FAST" | "LOAD_FAST_BORROW") => Some(stop_instruction.oparg as usize),
         _ => None,
     };
-    if start_slot == Some(loop_slot) || stop_slot == Some(loop_slot) {
+    let step_slot = match name(&step_instruction) {
+        Some("LOAD_FAST" | "LOAD_FAST_BORROW") => Some(step_instruction.oparg as usize),
+        _ => None,
+    };
+    if start_slot == Some(loop_slot)
+        || stop_slot == Some(loop_slot)
+        || step_slot == Some(loop_slot)
+    {
         return Err(BlockReason::UnsupportedInstruction);
     }
     for instruction in &instructions[body_start..jump_index] {
         if stores_local(instruction, loop_slot)
             || start_slot.is_some_and(|slot| stores_local(instruction, slot))
             || stop_slot.is_some_and(|slot| stores_local(instruction, slot))
+            || step_slot.is_some_and(|slot| stores_local(instruction, slot))
             || name(instruction) == Some("POP_TOP")
             || matches!(name(instruction), Some("FOR_ITER" | "GET_ITER" | "END_FOR" | "POP_ITER"))
         {
@@ -202,9 +197,11 @@ pub(crate) fn rewrite(
     let prefix = &instructions[..setup];
     let body = &instructions[body_start..jump_index];
     let after = &instructions[after_index..];
-    let loop_head = prefix.len() + 2;
-    let pop_jump = loop_head + 3;
-    let body_start_new = loop_head + 4;
+    let init = prefix.len();
+    let head = init + 6;
+    let negative = head + 9;
+    let check_done = head + 13;
+    let body_start_new = check_done;
     let increment_start = body_start_new + body.len();
     let jump_offset = increment_start + 4;
     let after_start = jump_offset + 1;
@@ -219,23 +216,59 @@ pub(crate) fn rewrite(
         });
     }
     rewritten.push(Instruction {
-        offset: prefix.len(),
+        offset: init,
         opcode: start_instruction.opcode,
         oparg: start_instruction.oparg,
         size: 1,
     });
-    rewritten.push(make("STORE_FAST", loop_slot as u32, prefix.len() + 1));
-    rewritten.push(make("LOAD_FAST", loop_slot as u32, loop_head));
+    rewritten.push(make("STORE_FAST", loop_slot as u32, init + 1));
+    // step == 0（或非 int）在这里用整除守卫触发回落；step 在帧内不变（body 不写它）。
+    rewritten.push(make("LOAD_SMALL_INT", 1, init + 2));
     rewritten.push(Instruction {
-        offset: loop_head + 1,
+        offset: init + 3,
+        opcode: step_instruction.opcode,
+        oparg: step_instruction.oparg,
+        size: 1,
+    });
+    rewritten.push(make(
+        "BINARY_OP",
+        nb_index("NB_FLOOR_DIVIDE"),
+        init + 4,
+    ));
+    rewritten.push(make("POP_TOP", 0, init + 5));
+    // head: step > 0 ? (i < stop) : (i > stop)
+    rewritten.push(Instruction {
+        offset: head,
+        opcode: step_instruction.opcode,
+        oparg: step_instruction.oparg,
+        size: 1,
+    });
+    rewritten.push(make("LOAD_SMALL_INT", 0, head + 1));
+    rewritten.push(make("COMPARE_OP", 148, head + 2));
+    let negative_oparg = (negative - (head + 4)) as u32;
+    rewritten.push(make("POP_JUMP_IF_FALSE", negative_oparg, head + 3));
+    rewritten.push(make("LOAD_FAST", loop_slot as u32, head + 4));
+    rewritten.push(Instruction {
+        offset: head + 5,
         opcode: stop_instruction.opcode,
         oparg: stop_instruction.oparg,
         size: 1,
     });
-    let compare = if step > 0 { 18 } else { 148 };
-    rewritten.push(make("COMPARE_OP", compare, loop_head + 2));
-    let pop_jump_oparg = (after_start - (pop_jump + 1)) as u32;
-    rewritten.push(make("POP_JUMP_IF_FALSE", pop_jump_oparg, pop_jump));
+    rewritten.push(make("COMPARE_OP", 18, head + 6));
+    let exit_positive = (after_start - (head + 8)) as u32;
+    rewritten.push(make("POP_JUMP_IF_FALSE", exit_positive, head + 7));
+    let check_oparg = (check_done - (head + 9)) as u32;
+    rewritten.push(make("JUMP_FORWARD", check_oparg, head + 8));
+    rewritten.push(make("LOAD_FAST", loop_slot as u32, negative));
+    rewritten.push(Instruction {
+        offset: negative + 1,
+        opcode: stop_instruction.opcode,
+        oparg: stop_instruction.oparg,
+        size: 1,
+    });
+    rewritten.push(make("COMPARE_OP", 148, negative + 2));
+    let exit_negative = (after_start - (negative + 4)) as u32;
+    rewritten.push(make("POP_JUMP_IF_FALSE", exit_negative, negative + 3));
     let body_old_offsets: Vec<usize> = body.iter().map(|instruction| instruction.offset).collect();
     for (offset, instruction) in body.iter().enumerate() {
         let new_offset = body_start_new + offset;
@@ -283,7 +316,7 @@ pub(crate) fn rewrite(
     });
     rewritten.push(make("BINARY_OP", nb_index("NB_ADD"), increment_start + 2));
     rewritten.push(make("STORE_FAST", loop_slot as u32, increment_start + 3));
-    let jump_oparg = ((jump_offset + 1) - loop_head) as u32;
+    let jump_oparg = ((jump_offset + 1) - head) as u32;
     rewritten.push(make("JUMP_BACKWARD", jump_oparg, jump_offset));
     for (offset, instruction) in after.iter().enumerate() {
         rewritten.push(Instruction {
