@@ -234,9 +234,10 @@ pub extern "C" fn pyawa_wasm_jit_call_tail(
     if instance.is_null() || code.is_null() || args_payload.is_null() || args_kinds.is_null() {
         return 0;
     }
-    if out.is_null() || nargs < 0 || nargs as usize > pyawa_jit::CALL_SCRATCH {
+    if nargs < 0 || nargs as usize > pyawa_jit::CALL_SCRATCH {
         return 0;
     }
+    // `out == null` 是丢弃结果模式（discard），允许。
     // SAFETY: instance/code 由 JIT 帧保证存活；参数数组在影子数组尾部。
     let instance = unsafe { &*instance };
     let code = unsafe { &*code.cast::<CodeObject>() };

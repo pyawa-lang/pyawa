@@ -46,9 +46,12 @@ pub fn call_tail_values(
     args: &[(i64, u8)],
     out: *mut i64,
 ) -> i64 {
-    if out.is_null() || args.len() > CALL_SCRATCH {
+    if args.len() > CALL_SCRATCH {
         return 0;
     }
+    // `out == null` = **丢弃结果**模式：调用成功后把结果 Value 丢掉（不交出引用），
+    // 只返回成功/异常标签；调用者随后可以安全地继续（结果已无所有权）。
+    let discard = out.is_null();
     let callable = if callable_kind == i64::from(KIND_OBJECT) {
         let Some(pointer) = NonNull::new(callable_payload as *mut Header) else {
             return 0;
@@ -84,6 +87,10 @@ pub fn call_tail_values(
     crate::attr::commit_frame(instance, code);
     match instance.call_for_jit(callable, values) {
         Ok(value) => {
+            if discard {
+                drop(value);
+                return TAG_INT as i64;
+            }
             let tag = match value {
                 Value::Int(payload) => {
                     unsafe { *out = payload };

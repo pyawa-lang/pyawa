@@ -350,7 +350,18 @@ fn build_function(
                         index += 1;
                         continue;
                     }
-                    emitter.emit_tail_call(&instruction, sp)?;
+                    let discard = emitter
+                        .plan
+                        .instructions
+                        .get(index + 1)
+                        .map(|next| opcode::opname(u16::from(next.opcode)) == Some("POP_TOP"))
+                        .unwrap_or(false);
+                    if discard {
+                        emitter.emit_call(&instruction, sp, true)?;
+                        index += 2;
+                        continue;
+                    }
+                    emitter.emit_call(&instruction, sp, false)?;
                     break;
                 }
                 _ => {
@@ -894,13 +905,15 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    /// 尾调用：把 callable 与实参拷到影子数组尾部，交给 `call_tail` helper。
+    /// 调用：把 callable 与实参拷到影子数组尾部，交给 `call_tail` helper。
     ///
-    /// 成功/异常都由 helper 决定；这里直接把标签 `return` 出去，**不再回落**。
-    fn emit_tail_call(
+    /// `discard=false`：尾调用，标签直接 `return`；
+    /// `discard=true`：丢弃结果（`out=null`），成功继续、异常返回标签，**调用后不回落**。
+    fn emit_call(
         &mut self,
         instruction: &Instruction,
         sp: usize,
+        discard: bool,
     ) -> Result<(), BlockReason> {
         let nargs = instruction.oparg as usize;
         if nargs > CALL_SCRATCH {
@@ -935,7 +948,11 @@ impl Emitter<'_, '_> {
             .ins()
             .iadd_imm_s(self.kinds_ptr, i64::from(base_offset));
         let nargs_value = self.builder.ins().iconst(types::I64, nargs as i64);
-        let out = self.builder.use_var(self.vars.out);
+        let out = if discard {
+            self.builder.ins().iconst(types::I64, 0)
+        } else {
+            self.builder.use_var(self.vars.out)
+        };
         let ctx = self.builder.use_var(self.vars.ctx);
         let code = self.builder.use_var(self.vars.code);
         let call = self.builder.ins().call(
@@ -952,7 +969,22 @@ impl Emitter<'_, '_> {
             ],
         );
         let tag = self.builder.inst_results(call)[0];
+        if !discard {
+            self.builder.ins().return_(&[tag]);
+            return Ok(());
+        }
+        // 0 = 调用前就不可接（无副作用）⇒ 安全回落；4 = 异常 ⇒ 直接把标签交回执行器。
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let fallback = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+        self.bail_if(fallback);
+        let four = self.builder.ins().iconst(types::I64, 4);
+        let raised = self.builder.ins().icmp(IntCC::Equal, tag, four);
+        let ret = self.builder.create_block();
+        let cont = self.builder.create_block();
+        self.builder.ins().brif(raised, ret, &[], cont, &[]);
+        self.builder.switch_to_block(ret);
         self.builder.ins().return_(&[tag]);
+        self.builder.switch_to_block(cont);
         Ok(())
     }
 

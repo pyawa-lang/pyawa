@@ -388,12 +388,26 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                         return Err(BlockReason::UnsupportedInstruction);
                     }
                 } else {
-                    // 其余只接**尾调用**：`CALL` 后紧跟 `RETURN_VALUE`，且是码元最后两条。
+                    // 其余只接两种收尾：
+                    // ① 尾调用：`CALL; RETURN_VALUE`（最后两条）；
+                    // ② 丢弃结果：`CALL; POP_TOP; LOAD_SMALL_INT; RETURN_VALUE`（最后四条），
+                    //    结果由 helper 丢弃，调用后只剩常量返回，不再可能回落。
                     let next = instructions.get(index + 1).ok_or(BlockReason::Malformed)?;
-                    if opname(u16::from(next.opcode)) != Some("RETURN_VALUE") {
-                        return Err(BlockReason::UnsupportedInstruction);
-                    }
-                    if index + 2 != instructions.len() {
+                    let next_name = opname(u16::from(next.opcode));
+                    if next_name == Some("RETURN_VALUE") {
+                        if index + 2 != instructions.len() {
+                            return Err(BlockReason::UnsupportedInstruction);
+                        }
+                    } else if next_name == Some("POP_TOP") {
+                        let load = instructions.get(index + 2).ok_or(BlockReason::Malformed)?;
+                        let ret = instructions.get(index + 3).ok_or(BlockReason::Malformed)?;
+                        if opname(u16::from(load.opcode)) != Some("LOAD_SMALL_INT")
+                            || opname(u16::from(ret.opcode)) != Some("RETURN_VALUE")
+                            || index + 4 != instructions.len()
+                        {
+                            return Err(BlockReason::UnsupportedInstruction);
+                        }
+                    } else {
                         return Err(BlockReason::UnsupportedInstruction);
                     }
                 }

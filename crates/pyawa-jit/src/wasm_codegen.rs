@@ -508,7 +508,17 @@ impl<'a> Emitter<'a> {
                         index += 1;
                         continue;
                     }
-                    self.emit_tail_call(&instruction, sp)?;
+                    let discard = self
+                        .plan
+                        .instructions
+                        .get(index + 1)
+                        .map(|next| opname(u16::from(next.opcode)) == Some("POP_TOP"))
+                        .unwrap_or(false);
+                    self.emit_call(&instruction, sp, discard)?;
+                    if discard {
+                        index += 2;
+                        continue;
+                    }
                     return Ok(());
                 }
                 "POP_JUMP_IF_TRUE" | "POP_JUMP_IF_FALSE" => {
@@ -906,10 +916,11 @@ impl<'a> Emitter<'a> {
     }
 
     /// 尾调用：copy callable/args 到影子数组尾部，调 `pyawa_wasm_jit_call_tail`，直接 return。
-    fn emit_tail_call(
+    fn emit_call(
         &mut self,
         instruction: &Instruction,
         sp: usize,
+        discard: bool,
     ) -> Result<(), BlockReason> {
         let nargs = instruction.oparg as usize;
         if nargs > CALL_SCRATCH {
@@ -944,9 +955,30 @@ impl<'a> Emitter<'a> {
         self.i32_const(base as i32);
         self.i32_add();
         self.i32_const(nargs as i32);
-        self.local_get(2); // out
+        if discard {
+            self.i32_const(0);
+        } else {
+            self.local_get(2); // out
+        }
         self.call(2);
-        self.byte(0x0f); // return tag
+        if !discard {
+            self.byte(0x0f); // return tag
+            return Ok(());
+        }
+        // 0 = 调用前不可接（无副作用）⇒ 回落；4 = 异常 ⇒ 返回标签；其余成功继续。
+        self.local_set(self.tloc(sp - 1));
+        self.local_get(self.tloc(sp - 1));
+        self.i32_eqz();
+        self.if_empty();
+        self.return_zero();
+        self.end();
+        self.local_get(self.tloc(sp - 1));
+        self.i32_const(4);
+        self.i32_eq();
+        self.if_empty();
+        self.local_get(self.tloc(sp - 1));
+        self.byte(0x0f);
+        self.end();
         Ok(())
     }
 

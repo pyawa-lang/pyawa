@@ -137,6 +137,24 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'call_discard',
+    // 非尾调用但丢弃结果：f(x); return 0（调用后只剩常量返回）。B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def show(x):',
+      '    print(x)',
+      'def run(n, f):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < n:',
+      '        s = s + i',
+      '        i = i + 1',
+      '    f(s)',
+      '    return 0',
+      'print(run(4, show))',
+    ].join('\n'),
+  },
+  {
     name: 'call_tail_store',
     // `result = f(x); return result` 尾化：删掉 STORE/LOAD，CALL 变尾调用。
     expect: 'run',
