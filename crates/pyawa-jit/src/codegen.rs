@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use cranelift::codegen::ir::{MemFlagsData, SigRef, UserFuncName};
+use cranelift::codegen::ir::{FuncRef, MemFlagsData, SigRef, UserFuncName};
 use cranelift::prelude::*;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_jit::JITModule;
@@ -45,6 +45,8 @@ const KIND_INT: i64 = 0;
 const KIND_BOOL: i64 = 1;
 /// 种类字：这个局部槽**还没绑定**（读它 ⇒ 回落，让解释器抛 `UnboundLocalError`）。
 const KIND_UNBOUND: i64 = 2;
+/// 种类字：对象句柄（载荷是 `NonNull<Header>` 的地址；只供 `LOAD_ATTR` 用）。
+const KIND_OBJECT: i64 = 3;
 
 /// 编译一份 [`Plan`]：成功返回函数号与机器码字节数。
 ///
@@ -62,6 +64,7 @@ pub fn compile(
     signature.params.push(AbiParam::new(pointer)); // kinds（种类字数组）
     signature.params.push(AbiParam::new(pointer)); // out（返回值载荷）
     signature.params.push(AbiParam::new(pointer)); // globals（预解析的 i64 全局值数组）
+    signature.params.push(AbiParam::new(pointer)); // code（`CodeObject` 指针，供属性 helper 取名字）
     signature.params.push(AbiParam::new(pointer)); // 回调上下文（不透明的 Instance 指针）
     signature.params.push(AbiParam::new(pointer)); // 回调函数指针
     signature.returns.push(AbiParam::new(types::I64));
@@ -71,13 +74,33 @@ pub fn compile(
         .declare_function(&name, Linkage::Local, &signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
 
+    // `LOAD_ATTR` 的唯一 helper（只查实例字典、只接精确 int；不跑用户代码）。
+    let mut attr_signature = module.make_signature();
+    attr_signature.params.push(AbiParam::new(pointer)); // Instance
+    attr_signature.params.push(AbiParam::new(pointer)); // CodeObject
+    attr_signature.params.push(AbiParam::new(types::I64)); // object
+    attr_signature.params.push(AbiParam::new(types::I64)); // name index
+    attr_signature.params.push(AbiParam::new(pointer)); // payload out
+    attr_signature.returns.push(AbiParam::new(types::I64));
+    let attr_func_id = module
+        .declare_function("pyawa_jit_load_attr", Linkage::Import, &attr_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
+
     let analysis = analyze(plan)?;
 
     let mut context = module.make_context();
     context.func.signature = signature;
     context.func.name = UserFuncName::user(0, func.as_u32());
     let mut builder_context = FunctionBuilderContext::new();
-    build_function(&mut context.func, &mut builder_context, target, plan, &analysis)?;
+    let attr_func = module.declare_func_in_func(attr_func_id, &mut context.func);
+    build_function(
+        &mut context.func,
+        &mut builder_context,
+        target,
+        plan,
+        &analysis,
+        attr_func,
+    )?;
 
     module.define_function(func, &mut context).map_err(|_| BlockReason::UnsupportedTarget)?;
     let size = context.compiled_code().map(|code| code.code_buffer().len()).unwrap_or(0);
@@ -94,6 +117,7 @@ struct Vars {
     stack_kind: Vec<Variable>,
     out: Variable,
     globals: Variable,
+    code: Variable,
     ctx: Variable,
     interrupt: Variable,
 }
@@ -112,6 +136,7 @@ impl Vars {
             // 三个跨块变量必须是**目标指针宽度**：`out` 要存一段内存、另两个要当函数指针调。
             out: builder.declare_var(pointer),
             globals: builder.declare_var(pointer),
+            code: builder.declare_var(pointer),
             ctx: builder.declare_var(pointer),
             interrupt: builder.declare_var(pointer),
         }
@@ -125,6 +150,7 @@ fn build_function(
     target: cranelift::codegen::isa::TargetFrontendConfig,
     plan: &Plan,
     analysis: &Analysis,
+    attr_func: FuncRef,
 ) -> Result<(), BlockReason> {
     let pointer = target.pointer_type();
     let mut builder = FunctionBuilder::new(func, builder_context);
@@ -150,8 +176,9 @@ fn build_function(
 
     builder.def_var(vars.out, params[2]);
     builder.def_var(vars.globals, params[3]);
-    builder.def_var(vars.ctx, params[4]);
-    builder.def_var(vars.interrupt, params[5]);
+    builder.def_var(vars.code, params[4]);
+    builder.def_var(vars.ctx, params[5]);
+    builder.def_var(vars.interrupt, params[6]);
 
     // 影子局部：进场一次性搬到 SSA 变量里（循环体里不再碰内存）。
     for slot in 0..plan.nlocals {
@@ -185,6 +212,8 @@ fn build_function(
         blocks,
         bail,
         interrupt_signature,
+        attr_func,
+        locals_ptr,
         trusted,
     };
 
@@ -261,6 +290,8 @@ struct Emitter<'a, 'b> {
     blocks: HashMap<usize, Block>,
     bail: Block,
     interrupt_signature: SigRef,
+    attr_func: FuncRef,
+    locals_ptr: Value,
     trusted: MemFlagsData,
 }
 
@@ -308,6 +339,27 @@ impl Emitter<'_, '_> {
         let ok = self.builder.create_block();
         self.builder.ins().brif(condition, self.bail, &[], ok, &[]);
         self.builder.switch_to_block(ok);
+    }
+
+    /// 整数运算的操作数只接 `int`/`bool`（kind 0/1）；对象/未绑定一律回落。
+    fn ensure_intlike(&mut self, kind: Value) {
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let one = self.builder.ins().iconst(types::I64, 1);
+        let a = self.builder.ins().icmp(IntCC::Equal, kind, zero);
+        let b = self.builder.ins().icmp(IntCC::Equal, kind, one);
+        let ok = self.builder.ins().bor(a, b);
+        let one8 = self.builder.ins().iconst(types::I8, 1);
+        let bad = self.builder.ins().bxor(ok, one8);
+        self.bail_if(bad);
+    }
+
+    /// `LOAD_ATTR` 的 base 必须是对象句柄。
+    fn ensure_object(&mut self, kind: Value) {
+        let object = self.kind(KIND_OBJECT);
+        let ok = self.builder.ins().icmp(IntCC::Equal, kind, object);
+        let one8 = self.builder.ins().iconst(types::I8, 1);
+        let bad = self.builder.ins().bxor(ok, one8);
+        self.bail_if(bad);
     }
 
     /// Python `//` 与 `%`：向负无穷取整，余数符号跟除数。
@@ -401,6 +453,29 @@ impl Emitter<'_, '_> {
                 let kind = self.kind(KIND_INT);
                 self.push(sp, payload, kind);
             }
+            "LOAD_ATTR" => {
+                let name_index = (instruction.oparg >> 1) as usize;
+                let (object, kind) = self.pop(sp);
+                self.ensure_object(kind);
+                let name = self.builder.ins().iconst(types::I64, name_index as i64);
+                let scratch = self
+                    .builder
+                    .ins()
+                    .iadd_imm_s(self.locals_ptr, (self.plan.nlocals * 8) as i64);
+                let ctx = self.builder.use_var(self.vars.ctx);
+                let code = self.builder.use_var(self.vars.code);
+                let call = self.builder.ins().call(
+                    self.attr_func,
+                    &[ctx, code, object, name, scratch],
+                );
+                let tag = self.builder.inst_results(call)[0];
+                let zero = self.builder.ins().iconst(types::I64, 0);
+                let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+                self.bail_if(bad);
+                let value = self.builder.ins().load(types::I64, self.trusted, scratch, 0);
+                let kind = self.kind(KIND_INT);
+                self.push(sp - 1, value, kind);
+            }
             "LOAD_CONST" => {
                 let index = instruction.oparg as usize;
                 let value = *self.plan.constants.get(&index).ok_or(BlockReason::NonIntegerConst)?;
@@ -438,8 +513,10 @@ impl Emitter<'_, '_> {
             "BINARY_OP" => {
                 let index = instruction.oparg as usize;
                 let (binary, _) = get_nb_ops().get(index).ok_or(BlockReason::Malformed)?;
-                let (right, _) = self.pop(sp);
-                let (left, _) = self.pop(sp - 1);
+                let (right, right_kind) = self.pop(sp);
+                let (left, left_kind) = self.pop(sp - 1);
+                self.ensure_intlike(left_kind);
+                self.ensure_intlike(right_kind);
                 let result = match *binary {
                     "NB_ADD" | "NB_INPLACE_ADD" => {
                         let (result, overflow) = self.builder.ins().sadd_overflow(left, right);
@@ -479,15 +556,18 @@ impl Emitter<'_, '_> {
                     ">=" => IntCC::SignedGreaterThanOrEqual,
                     _ => return Err(BlockReason::Malformed),
                 };
-                let (right, _) = self.pop(sp);
-                let (left, _) = self.pop(sp - 1);
+                let (right, right_kind) = self.pop(sp);
+                let (left, left_kind) = self.pop(sp - 1);
+                self.ensure_intlike(left_kind);
+                self.ensure_intlike(right_kind);
                 let truth = self.builder.ins().icmp(condition, left, right);
                 let payload = self.builder.ins().uextend(types::I64, truth);
                 let kind = self.kind(KIND_BOOL);
                 self.push(sp - 2, payload, kind);
             }
             "UNARY_NEGATIVE" => {
-                let (payload, _) = self.pop(sp);
+                let (payload, kind) = self.pop(sp);
+                self.ensure_intlike(kind);
                 let zero = self.builder.ins().iconst(types::I64, 0);
                 let (result, overflow) = self.builder.ins().ssub_overflow(zero, payload);
                 self.guard_overflow(overflow);
@@ -495,13 +575,15 @@ impl Emitter<'_, '_> {
                 self.push(sp - 1, result, kind);
             }
             "UNARY_INVERT" => {
-                let (payload, _) = self.pop(sp);
+                let (payload, kind) = self.pop(sp);
+                self.ensure_intlike(kind);
                 let result = self.builder.ins().bnot(payload);
                 let kind = self.kind(KIND_INT);
                 self.push(sp - 1, result, kind);
             }
             "TO_BOOL" | "UNARY_NOT" => {
-                let (payload, _) = self.pop(sp);
+                let (payload, kind) = self.pop(sp);
+                self.ensure_intlike(kind);
                 let zero = self.builder.ins().iconst(types::I64, 0);
                 let condition = if name == "UNARY_NOT" {
                     IntCC::Equal
@@ -555,7 +637,8 @@ impl Emitter<'_, '_> {
         target: usize,
         fall_through: usize,
     ) -> Result<(), BlockReason> {
-        let (payload, _) = self.pop(sp);
+        let (payload, kind) = self.pop(sp);
+        self.ensure_intlike(kind);
         let zero = self.builder.ins().iconst(types::I64, 0);
         let truth = self.builder.ins().icmp(IntCC::NotEqual, payload, zero);
         let taken = *self.blocks.get(&target).ok_or(BlockReason::Malformed)?;

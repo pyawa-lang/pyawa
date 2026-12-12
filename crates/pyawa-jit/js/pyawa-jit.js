@@ -110,7 +110,12 @@ function createJit(wasm) {
           if (raw.length >= 4 && raw[0] === 0x00 && raw[1] === 0x61 &&
               raw[2] === 0x73 && raw[3] === 0x6d) {
             var module = new WebAssembly.Module(raw);
-            var instance = new WebAssembly.Instance(module, { env: { memory: wasm.memory } });
+            var imports = { env: { memory: wasm.memory } };
+            var helper = (wasm.exports || wasm).pyawa_wasm_jit_load_attr;
+            if (typeof helper === 'function') {
+              imports.env.pyawa_wasm_jit_load_attr = helper;
+            }
+            var instance = new WebAssembly.Instance(module, imports);
             table[token] = { kind: 'wasm', instance: instance, nlocals: nlocals | 0 };
             stats.compiled += 1;
             return 0;
@@ -132,7 +137,8 @@ function createJit(wasm) {
       },
 
       /** 跑一帧：返回标签（0 回落／1 int／2 bool），载荷写 `out[0]`。 */
-      pa_host_jit_run: function (token, localsPointer, kindsPointer, outPointer, globalsPointer) {
+      pa_host_jit_run: function (token, localsPointer, kindsPointer, outPointer, globalsPointer,
+                                 statePointer, codePointer) {
         var entry = table[token];
         if (entry === undefined) {
           return 0;
@@ -143,7 +149,7 @@ function createJit(wasm) {
           if (entry.kind === 'wasm') {
             // B 案：wasm 模块自己按指针读写线性内存；宿主只传指针。
             tag = entry.instance.exports.run(
-              localsPointer, kindsPointer, outPointer, globalsPointer) | 0;
+              localsPointer, kindsPointer, outPointer, globalsPointer, statePointer, codePointer) | 0;
           } else {
             var buffer = wasm.memory.buffer;
             var locals = new Float64Array(buffer, localsPointer, entry.nlocals);
@@ -155,6 +161,7 @@ function createJit(wasm) {
           // 生成函数理论上不抛（越界都是 `return 0`）；真抛了就按回落处理并停用。
           unavailable = true;
           stats.threw += 1;
+          stats.lastError = String(error && error.message ? error.message : error);
           return 0;
         }
         if (tag === 1 || tag === 2) {

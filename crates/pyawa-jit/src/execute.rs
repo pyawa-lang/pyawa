@@ -1,6 +1,8 @@
 //! 进帧准备、调机器码、把结果搬回 [`Value`]（`DESIGN-JIT` §7 的 ABI 那一节）。
 
-use pyawa_core::{CodeObject, Frame, Instance, Value};
+use core::ptr::NonNull;
+
+use pyawa_core::{CodeObject, Frame, Header, Instance, Value};
 
 use crate::cache::MachineCode;
 use crate::codegen::{TAG_BOOL, TAG_INT};
@@ -10,13 +12,22 @@ use crate::result::small_or_object;
 ///
 /// `locals`／`kinds` 是**影子数组**（见 `codegen`），`out` 是返回值载荷；`context` 是给中断
 /// 回调用的**不透明**指针，`interrupt` 是回调本身。返回标签：`0` 回落／`1` int／`2` bool。
-type CompiledFn =
-    unsafe extern "C" fn(*mut i64, *mut i64, *mut i64, *const i64, *const (), *const ()) -> u64;
+type CompiledFn = unsafe extern "C" fn(
+    *mut i64,
+    *mut i64,
+    *mut i64,
+    *const i64,
+    *const CodeObject,
+    *const (),
+    *const (),
+) -> u64;
 
 /// 种类字：精确 `int`（与 `codegen` 同口径）。
 const KIND_INT: i64 = 0;
 /// 种类字：**未绑定**（进场时所有非参数槽都从这里开始）。
 const KIND_UNBOUND: i64 = 2;
+/// 种类字：对象句柄（载荷是 `NonNull<Header>` 的地�址；只供 `LOAD_ATTR`）。
+const KIND_OBJECT: i64 = 3;
 
 /// 回边中断回调 —— 生成代码唯一的 Rust 回调，**只**问 `Instance::interrupted()`。
 ///
@@ -38,17 +49,21 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
     if nlocals != machine.nlocals {
         return None;
     }
-    // 影子数组：载荷与种类字各一份。参数槽必须是**精确 int**（`bool`／int 子类／其余 ⇒ 回落）。
-    let mut locals = vec![0i64; nlocals];
+    // 影子数组：载荷与种类字各一份。精确 int 走 int；其余对象走 `KIND_OBJECT`
+    // （只给 `LOAD_ATTR` 当 base 用；任何算术/比较/返回见到它都会回落）。
+    // 末尾多留一格给 `LOAD_ATTR` 的 helper 写 payload。
+    let mut locals = vec![0i64; nlocals + 1];
     let mut kinds = vec![KIND_UNBOUND; nlocals];
-    for (slot, kind) in kinds.iter_mut().enumerate() {
+    for slot in 0..nlocals {
         match frame.local(slot) {
             Ok(Some(raw)) => {
-                if instance.type_of(raw) != instance.singletons().int_type() {
-                    return None;
+                if instance.type_of(raw) == instance.singletons().int_type() {
+                    locals[slot] = instance.int_value(raw)?;
+                    kinds[slot] = KIND_INT;
+                } else {
+                    locals[slot] = raw.as_ptr() as i64;
+                    kinds[slot] = KIND_OBJECT;
                 }
-                locals[slot] = instance.int_value(raw)?;
-                *kind = KIND_INT;
             }
             // 未绑定：种类字保持 2，生成代码读到它就回落（让解释器抛 `UnboundLocalError`）。
             Ok(None) => {}
@@ -83,6 +98,7 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
             kinds.as_mut_ptr(),
             &mut out,
             globals.as_ptr(),
+            code as *const CodeObject,
             context,
             interrupt,
         )
@@ -93,4 +109,50 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
         // `TAG_FALLBACK`（以及任何越界标签）一律交回解释器：机器码没有写过帧。
         _ => None,
     }
+}
+
+/// `LOAD_ATTR` 的唯一 helper：**只查实例字典**，只接精确 `int`。
+///
+/// 不碰描述符／`__getattr__`／属性协议 ⇒ 不会在 JIT 帧里跑用户代码，也没有副作用。
+/// 结果写进 `out`（`locals` 影子数组末尾那一格），返回 `1`；任何不满足都返回 `0`。
+#[allow(improper_ctypes_definitions)]
+pub(crate) unsafe extern "C" fn load_attr(
+    instance: *const (),
+    code: *const CodeObject,
+    object: i64,
+    name_index: i64,
+    out: *mut i64,
+) -> i64 {
+    // SAFETY: 三个指针都由本次 JIT 调用保证存活（`run` 的局部缓冲／Instance／CodeObject）。
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    let Some(code) = (unsafe { code.as_ref() }) else {
+        return 0;
+    };
+    let Some(name) = code.name_at(name_index as usize) else {
+        return 0;
+    };
+    let Some(object) = NonNull::new(object as *mut Header) else {
+        return 0;
+    };
+    // SAFETY: object 是帧里存活的对象（借用，帧持有引用）。
+    let Some(dict) = instance.instance_attributes_of(object) else {
+        return 0;
+    };
+    let Some(value) = instance.dict_get(dict, name) else {
+        return 0;
+    };
+    if instance.type_of(value) != instance.singletons().int_type() {
+        return 0;
+    }
+    let Some(payload) = instance.int_value(value) else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    }
+    // SAFETY: out 指向 `locals` 末尾那一格（调用方保证）。
+    unsafe { *out = payload };
+    1
 }

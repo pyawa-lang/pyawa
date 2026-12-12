@@ -426,6 +426,15 @@ impl Instance {
         text == expected
     }
 
+    /// **只读实例字典**（JIT 的属性快路）：不创建字典、不查类型/描述符、不跑用户代码。
+    ///
+    /// 返回 `None` ＝ 这个对象没有实例字典（或类型不带 `HAS_INSTANCE_DICT`）；调用方按
+    /// "属性不可快取" 回落。`Header::instance_dict()` 只覆盖 OM-14 的外挂字典；内联
+    /// `AttributeObject`／类型对象命名空间由这里统一处理（与执行器同一处真相）。
+    pub fn instance_attributes_of(&self, object: NonNull<Header>) -> Option<NonNull<Header>> {
+        crate::executor::protocol::instance_attributes(self, object)
+    }
+
     /// **取属性（可选）**（第 148 轮）：直接复用执行器那条属性通道 ✓（**一处真相** ✓）——
     /// 内建 `getattr`／`hasattr` 要的就是它 ✓。**必须走它** ✗：早先我直接拿对象当 `dict` 查
     /// （`dict_get` ✗ 会把指针强转成 `DictObject` 读 ⇒ **UB** ✓，实测触发 abort ✓）。

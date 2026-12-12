@@ -27,6 +27,8 @@ use crate::predicate::{BlockReason, Plan};
 const KIND_INT: i32 = 0;
 const KIND_BOOL: i32 = 1;
 const KIND_UNBOUND: i32 = 2;
+/// 对象句柄（只供 `LOAD_ATTR` 用）。
+const KIND_OBJECT: i32 = 3;
 
 /// 生成一份 wasm 模块。
 pub(crate) fn emit(plan: &Plan, _token: u32) -> Result<Vec<u8>, BlockReason> {
@@ -55,7 +57,8 @@ impl<'a> Emitter<'a> {
     fn new(plan: &'a Plan, analysis: &'a Analysis) -> Self {
         let nlocals = plan.nlocals;
         let stacksize = plan.stacksize;
-        let i64_base = 4; // params: 0=locals_ptr, 1=kinds_ptr, 2=out_ptr, 3=globals_ptr
+        let i64_base = 6; // params: 0=locals_ptr, 1=kinds_ptr, 2=out_ptr, 3=globals_ptr,
+                          //         4=state_ptr, 5=code_ptr
         let i64_count = nlocals + stacksize + 4; // 4 temps
         let i32_base = i64_base + i64_count;
         let pc = i32_base;
@@ -265,6 +268,45 @@ impl<'a> Emitter<'a> {
         self.byte(0x0f);
     }
 
+    fn i32_eqz(&mut self) {
+        self.byte(0x45); // i32.eqz
+    }
+
+    fn i32_or(&mut self) {
+        self.byte(0x72); // i32.or
+    }
+
+    fn call(&mut self, index: u32) {
+        self.byte(0x10);
+        self.uleb(index);
+    }
+
+    /// 操作数只接 `int`/`bool`（kind 0/1）；否则整帧回落。
+    fn ensure_intlike(&mut self, slot: usize) {
+        self.local_get(self.tloc(slot));
+        self.i32_const(0);
+        self.i32_eq();
+        self.local_get(self.tloc(slot));
+        self.i32_const(1);
+        self.i32_eq();
+        self.i32_or();
+        self.i32_eqz();
+        self.if_empty();
+        self.return_zero();
+        self.end();
+    }
+
+    /// `LOAD_ATTR` 的 base 必须是对象句柄。
+    fn ensure_object(&mut self, slot: usize) {
+        self.local_get(self.tloc(slot));
+        self.i32_const(KIND_OBJECT);
+        self.i32_eq();
+        self.i32_eqz();
+        self.if_empty();
+        self.return_zero();
+        self.end();
+    }
+
     fn if_empty(&mut self) {
         self.byte(0x04);
         self.byte(0x40);
@@ -315,11 +357,16 @@ impl<'a> Emitter<'a> {
 
     fn finish(self) -> Vec<u8> {
         let mut module = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
-        // type: (i32,i32,i32)->i32
-        push_section(&mut module, 1, &[0x01, 0x60, 0x04, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
-        // import env.memory (min 0)
+        // type 0: run (locals,kinds,out,globals,state,code) -> i32
+        // type 1: helper (state,code,object,name_index,payload_ptr) -> i32
+        let mut types = Vec::new();
+        types.push(0x02);
+        types.extend_from_slice(&[0x60, 0x06, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
+        types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
+        push_section(&mut module, 1, &types);
+        // imports: env.memory (min 0) + env.pyawa_wasm_jit_load_attr (type 1)
         let mut import = Vec::new();
-        import.push(0x01);
+        import.push(0x02);
         import.push(0x03);
         import.extend_from_slice(b"env");
         import.push(0x06);
@@ -327,16 +374,22 @@ impl<'a> Emitter<'a> {
         import.push(0x02); // memory
         import.push(0x00); // limits: min only
         import.push(0x00); // min 0
+        import.push(0x03);
+        import.extend_from_slice(b"env");
+        import.push(24);
+        import.extend_from_slice(b"pyawa_wasm_jit_load_attr");
+        import.push(0x00); // func
+        import.push(0x01); // type 1
         push_section(&mut module, 2, &import);
-        // function
+        // function: one defined function, type 0
         push_section(&mut module, 3, &[0x01, 0x00]);
-        // export "run"
+        // export "run" = func index 1 (0 is the imported helper)
         let mut export = Vec::new();
         export.push(0x01);
         export.push(0x03);
         export.extend_from_slice(b"run");
         export.push(0x00);
-        export.push(0x00);
+        export.push(0x01);
         push_section(&mut module, 7, &export);
         // code
         let mut body = Vec::new();
@@ -382,6 +435,7 @@ impl<'a> Emitter<'a> {
                         .ok_or(BlockReason::Malformed)?
                         .offset;
                     let top = sp - 1;
+                    self.ensure_intlike(top);
                     self.local_get(self.sloc(top));
                     self.i64_eqz();
                     self.if_empty();
@@ -514,6 +568,29 @@ impl<'a> Emitter<'a> {
                 self.i32_const(KIND_INT);
                 self.local_set(self.tloc(sp));
             }
+            "LOAD_ATTR" => {
+                let slot = sp - 1;
+                self.ensure_object(slot);
+                self.local_get(4); // state
+                self.local_get(5); // code
+                self.local_get(self.sloc(slot));
+                self.i64_const((instruction.oparg >> 1) as i64);
+                self.local_get(0); // locals_ptr
+                self.i32_const((self.nlocals * 8) as i32);
+                self.i32_add();
+                self.call(0);
+                self.i32_eqz();
+                self.if_empty();
+                self.return_zero();
+                self.end();
+                self.local_get(0);
+                self.i32_const((self.nlocals * 8) as i32);
+                self.i32_add();
+                self.i64_load();
+                self.local_set(self.sloc(slot));
+                self.i32_const(KIND_INT);
+                self.local_set(self.tloc(slot));
+            }
             "LOAD_CONST" => {
                 let value = *self
                     .plan
@@ -554,6 +631,8 @@ impl<'a> Emitter<'a> {
                 let (binary, _) = get_nb_ops().get(index).ok_or(BlockReason::Malformed)?;
                 let left = sp - 2;
                 let right = sp - 1;
+                self.ensure_intlike(left);
+                self.ensure_intlike(right);
                 match *binary {
                     "NB_ADD" | "NB_INPLACE_ADD" => self.emit_add(left, right),
                     "NB_SUBTRACT" | "NB_INPLACE_SUBTRACT" => self.emit_sub(left, right),
@@ -577,6 +656,8 @@ impl<'a> Emitter<'a> {
                 let operator = *get_cmp_op().get(index).ok_or(BlockReason::Malformed)?;
                 let left = sp - 2;
                 let right = sp - 1;
+                self.ensure_intlike(left);
+                self.ensure_intlike(right);
                 self.local_get(self.sloc(left));
                 self.local_get(self.sloc(right));
                 match operator {
@@ -595,6 +676,7 @@ impl<'a> Emitter<'a> {
             }
             "UNARY_NEGATIVE" => {
                 let slot = sp - 1;
+                self.ensure_intlike(slot);
                 self.local_get(self.sloc(slot));
                 self.i64_const(i64::MIN);
                 self.i64_eq();
@@ -610,6 +692,7 @@ impl<'a> Emitter<'a> {
             }
             "UNARY_INVERT" => {
                 let slot = sp - 1;
+                self.ensure_intlike(slot);
                 self.local_get(self.sloc(slot));
                 self.i64_const(-1);
                 self.i64_xor();
@@ -619,6 +702,7 @@ impl<'a> Emitter<'a> {
             }
             "TO_BOOL" | "UNARY_NOT" => {
                 let slot = sp - 1;
+                self.ensure_intlike(slot);
                 self.local_get(self.sloc(slot));
                 self.i64_const(0);
                 if name == "UNARY_NOT" {

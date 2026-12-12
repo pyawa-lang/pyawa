@@ -23,12 +23,14 @@
 
 use core::alloc::Layout;
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use pyawa_abi::capability::{PA_ASYNC_OK, PA_DOMAIN_CLOCK, PA_DOMAIN_FS};
 use pyawa_abi::host::{param_flags, pa_param, pa_sig};
 use pyawa_abi::{pa_setcapability, pa_setcapability_async, pa_state, status};
 use pyawa_capabilities::clock::{CapStatus, CpClockVtable};
 use pyawa_capabilities::fs::{CapStatus as FsCapStatus, CpFsVtable, Handle as FsHandle};
+use pyawa_core::{CodeObject, Header, Instance};
 
 /// 固定槽位数（编译期常量；JS 用 [`pyawa_wasm_trampoline_capacity`] 取）。
 pub const TRAMPOLINE_SLOTS: u32 = 64;
@@ -156,6 +158,47 @@ pub extern "C" fn pyawa_wasm_jit_install(state: *mut pa_state) -> i32 {
     let instance = unsafe { &*state }.instance();
     pyawa_jit::install_forced(instance);
     0
+}
+
+/// **JIT 只读属性 helper**（wasm-to-wasm 用）：解释器侧导出，JIT 模块 `import env` 直接调。
+///
+/// 只查实例字典、只接精确 `int`；不跑描述符/`__getattr__`，没有副作用。结果写 `out`，返回 1／0。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_load_attr(
+    instance: *const Instance,
+    code: *const c_void,
+    object: i64,
+    name_index: i64,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || code.is_null() || out.is_null() {
+        return 0;
+    }
+    // SAFETY: instance 是本次 JIT 帧的 Instance 指针；code 是它的 CodeObject 指针。
+    let instance = unsafe { &*instance };
+    let code = unsafe { &*code.cast::<CodeObject>() };
+    let Some(name) = code.name_at(name_index as usize) else {
+        return 0;
+    };
+    let Some(object) = NonNull::new(object as *mut Header) else {
+        return 0;
+    };
+    let Some(dict) = instance.instance_attributes_of(object) else {
+        return 0;
+    };
+    let Some(value) = instance.dict_get(dict, name) else {
+        return 0;
+    };
+    if instance.type_of(value) != instance.singletons().int_type() {
+        return 0;
+    }
+    let Some(payload) = instance.int_value(value) else {
+        return 0;
+    };
+    // SAFETY: out 指向 JIT 影子数组末尾那一格（宿主编排保证）。
+    unsafe { *out = payload };
+    1
 }
 
 /// **JS 侧基础签名构造**：`nparams` 个位置形参（未标注、无默认值），供 `pa_register`（`AB-25`

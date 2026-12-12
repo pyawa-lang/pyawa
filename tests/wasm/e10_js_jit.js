@@ -182,6 +182,7 @@ function runProgram(module, program, options) {
   };
   const wasm = new WebAssembly.Instance(module, imports).exports;
   host.memory = wasm.memory;
+  host.exports = wasm;
 
   const bytes = () => new Uint8Array(host.memory.buffer);
   const view = () => new DataView(host.memory.buffer);

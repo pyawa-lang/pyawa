@@ -22,6 +22,8 @@ const TAG_BOOL: i32 = 2;
 const KIND_INT: u8 = 0;
 /// 种类字：**未绑定**。
 const KIND_UNBOUND: u8 = 2;
+/// 种类字：对象句柄（只供 `LOAD_ATTR`）。
+const KIND_OBJECT: u8 = 3;
 
 #[link(wasm_import_module = "pyawa_host")]
 unsafe extern "C" {
@@ -37,6 +39,8 @@ unsafe extern "C" {
         kinds: *const u8,
         out: *mut i64,
         globals: *const i64,
+        state: i32,
+        code: i32,
     ) -> i32;
 }
 
@@ -122,7 +126,7 @@ pub(crate) fn run<'a>(
         let mut scratch = cell.borrow_mut();
         let Scratch { locals, kinds, out, globals } = &mut *scratch;
         locals.clear();
-        locals.resize(nlocals, 0);
+        locals.resize(nlocals + 1, 0);
         kinds.clear();
         kinds.resize(nlocals, KIND_UNBOUND);
         out.clear();
@@ -132,18 +136,21 @@ pub(crate) fn run<'a>(
         for slot in 0..nlocals {
             match frame.local(slot) {
                 Ok(Some(raw)) => {
-                    if instance.type_of(raw) != instance.singletons().int_type() {
-                        return None;
+                    if instance.type_of(raw) == instance.singletons().int_type() {
+                        locals[slot] = instance.int_value(raw)?;
+                        kinds[slot] = KIND_INT;
+                    } else {
+                        locals[slot] = raw.as_ptr() as i64;
+                        kinds[slot] = KIND_OBJECT;
                     }
-                    let value = instance.int_value(raw)?;
-                    locals[slot] = value;
-                    kinds[slot] = KIND_INT;
                 }
                 Ok(None) => {}
                 Err(_) => return None,
             }
         }
         // SAFETY: 三个指针都指向本次调用存活的 `Vec`；宿主只在该调用期间使用。
+        let state = instance as *const Instance as i32;
+        let code_ptr = code as *const CodeObject as i32;
         let tag = unsafe {
             pa_host_jit_run(
                 token as i32,
@@ -151,6 +158,8 @@ pub(crate) fn run<'a>(
                 kinds.as_ptr(),
                 out.as_mut_ptr(),
                 globals.as_ptr(),
+                state,
+                code_ptr,
             )
         };
         match tag {

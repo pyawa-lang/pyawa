@@ -119,6 +119,11 @@ fn build_cache() -> Option<Cache> {
     flags.set("use_colocated_libcalls", "false").ok()?;
     flags.set("is_pic", "false").ok()?;
     let isa = cranelift_native::builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
-    let module = JITModule::new(JITBuilder::with_isa(isa, default_libcall_names()));
+    let mut builder = JITBuilder::with_isa(isa, default_libcall_names());
+    builder.symbol(
+        "pyawa_jit_load_attr",
+        crate::execute::load_attr as *const u8,
+    );
+    let module = JITModule::new(builder);
     Some(Cache { module, entries: HashMap::new(), code_bytes: 0, exhausted: false })
 }
