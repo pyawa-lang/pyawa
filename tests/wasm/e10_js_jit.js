@@ -137,6 +137,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'range_2arg',
+    // `range(a, b)` 两参数；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def sumrange(a, b):',
+      '    s = 0',
+      '    for i in range(a, b):',
+      '        s = s + i',
+      '    return s',
+      'print(sumrange(3, 7))',
+    ].join('\n'),
+  },
+  {
     name: 'range_if',
     // range body 带 if（前向跳转重映射）；B 编译，A 回落。
     expect: 'run',

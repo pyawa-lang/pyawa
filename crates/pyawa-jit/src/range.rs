@@ -63,7 +63,7 @@ pub(crate) fn rewrite(
     code: &CodeObject,
     instructions: &[Instruction],
 ) -> Result<Option<(Vec<Instruction>, Vec<usize>)>, BlockReason> {
-    let mut found: Option<(usize, usize, usize, usize, usize, usize)> = None;
+    let mut found: Option<(usize, usize, usize, usize, usize, usize, usize)> = None;
     for index in 0..instructions.len().saturating_sub(5) {
         let load = instructions[index];
         if name(&load) != Some("LOAD_GLOBAL") || load.oparg & 1 == 0 {
@@ -73,33 +73,46 @@ pub(crate) fn rewrite(
         if code.name_at(range_name) != Some("range") {
             continue;
         }
-        let bound = instructions[index + 1];
-        let bound_ok = matches!(
-            name(&bound),
-            Some("LOAD_FAST" | "LOAD_FAST_BORROW" | "LOAD_SMALL_INT" | "LOAD_CONST")
-        );
-        if !bound_ok
-            || name(&instructions[index + 2]) != Some("CALL")
-            || instructions[index + 2].oparg != 1
-            || name(&instructions[index + 3]) != Some("GET_ITER")
-            || name(&instructions[index + 4]) != Some("FOR_ITER")
-            || name(&instructions[index + 5]) != Some("STORE_FAST")
-        {
-            continue;
+        // 只接 range(stop) 与 range(start, stop)：3 参数（step）暂不接。
+        for nargs in 1..=2 {
+            let call_index = index + 1 + nargs;
+            if call_index + 3 >= instructions.len() {
+                continue;
+            }
+            let arguments_ok = (index + 1..call_index).all(|argument| {
+                matches!(
+                    name(&instructions[argument]),
+                    Some("LOAD_FAST" | "LOAD_FAST_BORROW" | "LOAD_SMALL_INT" | "LOAD_CONST")
+                )
+            });
+            if !arguments_ok
+                || name(&instructions[call_index]) != Some("CALL")
+                || instructions[call_index].oparg as usize != nargs
+                || name(&instructions[call_index + 1]) != Some("GET_ITER")
+                || name(&instructions[call_index + 2]) != Some("FOR_ITER")
+                || name(&instructions[call_index + 3]) != Some("STORE_FAST")
+            {
+                continue;
+            }
+            if found.is_some() {
+                return Err(BlockReason::UnsupportedInstruction);
+            }
+            found = Some((
+                index,
+                nargs,
+                call_index + 4,
+                instructions[call_index + 2].offset,
+                instructions[call_index + 2]
+                    .jump_target()
+                    .ok_or(BlockReason::Malformed)?,
+                range_name,
+                instructions[call_index + 3].oparg as usize,
+            ));
+            break;
         }
-        if found.is_some() {
-            return Err(BlockReason::UnsupportedInstruction);
-        }
-        found = Some((
-            index,
-            index + 6,
-            instructions[index + 4].offset,
-            instructions[index + 4].jump_target().ok_or(BlockReason::Malformed)?,
-            range_name,
-            instructions[index + 5].oparg as usize,
-        ));
     }
-    let Some((setup, body_start, for_offset, end_offset, range_name, loop_slot)) = found else {
+    let Some((setup, nargs, body_start, for_offset, end_offset, range_name, loop_slot)) = found
+    else {
         return Ok(None);
     };
     let end_index = instructions
@@ -116,9 +129,6 @@ pub(crate) fn rewrite(
         return Err(BlockReason::UnsupportedInstruction);
     }
     let after_index = end_index + 2;
-    // body 末尾的 JUMP_BACKWARD 必须回到 FOR_ITER；body 里不允许任何跳转（无 break/continue/if）。
-    // 取**最后**一条回到 FOR_ITER 的 JUMP_BACKWARD：若 body 里有 if/continue，前面还有
-    // 分支自己的 JUMP_BACKWARD，最后这条才是整个 for 的循环回边。
     let jump_index = (body_start..end_index)
         .rev()
         .find(|index| {
@@ -126,14 +136,12 @@ pub(crate) fn rewrite(
                 && instructions[*index].jump_target() == Some(for_offset)
         })
         .ok_or(BlockReason::UnsupportedInstruction)?;
-    // 循环后不读循环变量（否则 for 结束后的 i 值语义不等价）。
     if instructions[after_index..]
         .iter()
         .any(|instruction| loads_local(instruction, loop_slot))
     {
         return Err(BlockReason::UnsupportedInstruction);
     }
-    // 循环前/后不允许跳转（偏移会重排，不接）。
     if instructions[..setup]
         .iter()
         .chain(instructions[after_index..].iter())
@@ -141,17 +149,31 @@ pub(crate) fn rewrite(
     {
         return Err(BlockReason::UnsupportedInstruction);
     }
-    // body 不写循环变量/界，且不含 break 的 POP_TOP、嵌套迭代。
-    let bound_local = match name(&instructions[setup + 1]) {
-        Some("LOAD_FAST" | "LOAD_FAST_BORROW") => Some(instructions[setup + 1].oparg as usize),
+    let start_instruction = if nargs == 1 {
+        make("LOAD_SMALL_INT", 0, 0)
+    } else {
+        instructions[setup + 1]
+    };
+    let stop_instruction = if nargs == 1 {
+        instructions[setup + 1]
+    } else {
+        instructions[setup + 2]
+    };
+    let start_slot = match name(&start_instruction) {
+        Some("LOAD_FAST" | "LOAD_FAST_BORROW") => Some(start_instruction.oparg as usize),
         _ => None,
     };
-    if bound_local == Some(loop_slot) {
+    let stop_slot = match name(&stop_instruction) {
+        Some("LOAD_FAST" | "LOAD_FAST_BORROW") => Some(stop_instruction.oparg as usize),
+        _ => None,
+    };
+    if start_slot == Some(loop_slot) || stop_slot == Some(loop_slot) {
         return Err(BlockReason::UnsupportedInstruction);
     }
     for instruction in &instructions[body_start..jump_index] {
         if stores_local(instruction, loop_slot)
-            || bound_local.is_some_and(|slot| stores_local(instruction, slot))
+            || start_slot.is_some_and(|slot| stores_local(instruction, slot))
+            || stop_slot.is_some_and(|slot| stores_local(instruction, slot))
             || name(instruction) == Some("POP_TOP")
             || matches!(name(instruction), Some("FOR_ITER" | "GET_ITER" | "END_FOR" | "POP_ITER"))
         {
@@ -178,16 +200,20 @@ pub(crate) fn rewrite(
             size: 1,
         });
     }
-    rewritten.push(make("LOAD_SMALL_INT", 0, prefix.len()));
+    rewritten.push(Instruction {
+        offset: prefix.len(),
+        opcode: start_instruction.opcode,
+        oparg: start_instruction.oparg,
+        size: 1,
+    });
     rewritten.push(make("STORE_FAST", loop_slot as u32, prefix.len() + 1));
     rewritten.push(make("LOAD_FAST", loop_slot as u32, loop_head));
     rewritten.push(Instruction {
         offset: loop_head + 1,
-        opcode: instructions[setup + 1].opcode,
-        oparg: instructions[setup + 1].oparg,
+        opcode: stop_instruction.opcode,
+        oparg: stop_instruction.oparg,
         size: 1,
     });
-    // `<` 的 COMPARE_OP 编码：index 0（低位的 bool 标记不影响 JIT 的 `oparg >> 5`）。
     rewritten.push(make("COMPARE_OP", 18, loop_head + 2));
     let pop_jump_oparg = (after_start - (pop_jump + 1)) as u32;
     rewritten.push(make("POP_JUMP_IF_FALSE", pop_jump_oparg, pop_jump));
@@ -204,7 +230,6 @@ pub(crate) fn rewrite(
                     .iter()
                     .position(|candidate| *candidate == target)
                 else {
-                    // break/跳出循环：带 POP_TOP，暂不接。
                     return Err(BlockReason::UnsupportedInstruction);
                 };
                 body_start_new + position
@@ -214,7 +239,6 @@ pub(crate) fn rewrite(
             let (opcode_name, oparg) = if backward && target_new < new_offset {
                 (original, ((new_offset + 1) - target_new) as u32)
             } else if backward {
-                // continue 在改写后落到 body 后面的 increment ⇒ 变成前向跳。
                 ("JUMP_FORWARD", (target_new - (new_offset + 1)) as u32)
             } else if target_new > new_offset {
                 (original, (target_new - (new_offset + 1)) as u32)
