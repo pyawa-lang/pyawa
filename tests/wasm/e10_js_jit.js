@@ -235,6 +235,22 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'dict_int',
+    // dict 精确 int 键的读/写（写缓冲提交）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def f(d, n):',
+      '    s = 0',
+      '    i = 0',
+      '    while i < n:',
+      '        d[1] = d[1] + 1',
+      '        s = s + d[1]',
+      '        i = i + 1',
+      '    return s',
+      'print(f({1: 10, 2: 20}, 3))',
+    ].join('\n'),
+  },
+  {
     name: 'pow3',
     // 纯内建 pow(a,b,m)（模幂，int 结果；b<0/m<=0 回落）；B 编译，A 回落。
     expect: 'run',

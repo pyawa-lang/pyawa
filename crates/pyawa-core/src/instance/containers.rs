@@ -489,6 +489,42 @@ impl Instance {
         dict.insert_hashed(stored_key, value, hash);
     }
 
+    /// 读 dict 的**精确 int 键**为精确 int 值；只接精确 dict（JIT 快路）。
+    pub fn dict_int_int_get(&self, mapping: NonNull<Header>, key: i64) -> Option<i64> {
+        let dict_type = self.type_named("dict")?;
+        if self.type_of(mapping) != dict_type {
+            return None;
+        }
+        let hash = crate::executor::values::hash_i64(key);
+        let probe = self.new_int(key);
+        let position = self.dict_lookup_hashed(mapping, hash, |existing| {
+            crate::executor::values_equal_public(self, existing, probe).unwrap_or(false)
+        });
+        // SAFETY: probe 是本次新建的引用，比较完归还。
+        unsafe { self.release_object(probe.as_ptr()) };
+        let position = position?;
+        // SAFETY: 类型身份已确认。
+        let dict = unsafe { &*mapping.as_ptr().cast::<DictObject>() };
+        let value = dict.entry(position)?.1;
+        if self.type_of(value) != self.singletons().int_type() {
+            return None;
+        }
+        self.int_value(value)
+    }
+
+    /// 写 dict 的**精确 int 键**为精确 int 值；只接精确 dict（JIT 快路）。
+    pub fn dict_int_int_set(&self, mapping: NonNull<Header>, key: i64, payload: i64) -> bool {
+        let Some(dict_type) = self.type_named("dict") else {
+            return false;
+        };
+        if self.type_of(mapping) != dict_type {
+            return false;
+        }
+        let value = self.new_int(payload);
+        self.dict_set_int(mapping, key, value);
+        true
+    }
+
     /// 往 `dict` 里按**整数**键写一个值（**接管** `value`；`errorcode` 这类用）。
     pub fn dict_set_int(&self, mapping: NonNull<Header>, key: i64, value: NonNull<Header>) {
         self.zombie_probe(mapping);

@@ -1,7 +1,7 @@
-# NEXT（2026-12-12 · JIT pow 三参）
+# NEXT（2026-12-12 · JIT dict int 键读写）
 
-- **HEAD**：`33e9bdb5`（本轮 378 之前）
-- **本轮**：pow(a,b,m) 模幂；A 回落。
-- **实测**：native/B work=31、pow3=1/2/24 编译；E10 `pow3` PASS（69.8×）。
+- **HEAD**：`4636eb44`（本轮 379 之前）
+- **本轮**：dict 精确 int 键读/写（写缓冲提交）；A 回落。
+- **实测**：native/B f=36/0、commit=13；E10 `dict_int` PASS（67.3×）。
 - **闸门**：native check 0 警告、cargo test 待结果；check.py 20/20；slowcheck 待跑。
 - **下一步**：对象比较/算术、一般非尾调用、方法调用。

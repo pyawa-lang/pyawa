@@ -32,10 +32,18 @@ struct DictWrite {
     payload: i64,
 }
 
+#[derive(Clone, Copy)]
+struct DictIntWrite {
+    dict: usize,
+    key: i64,
+    payload: i64,
+}
+
 thread_local! {
     static WRITES: RefCell<Vec<Write>> = const { RefCell::new(Vec::new()) };
     static SUBSCR: RefCell<Vec<SubscrWrite>> = const { RefCell::new(Vec::new()) };
     static DICT_WRITES: RefCell<Vec<DictWrite>> = const { RefCell::new(Vec::new()) };
+    static DICT_INT_WRITES: RefCell<Vec<DictIntWrite>> = const { RefCell::new(Vec::new()) };
 }
 
 /// 进帧：清空上一帧的缓冲（也兜底异常路径）。
@@ -43,6 +51,7 @@ pub fn begin_frame() {
     WRITES.with(|writes| writes.borrow_mut().clear());
     SUBSCR.with(|writes| writes.borrow_mut().clear());
     DICT_WRITES.with(|writes| writes.borrow_mut().clear());
+    DICT_INT_WRITES.with(|writes| writes.borrow_mut().clear());
 }
 
 /// 丢弃缓冲：对象从未被写。
@@ -50,6 +59,7 @@ pub fn discard_frame() {
     WRITES.with(|writes| writes.borrow_mut().clear());
     SUBSCR.with(|writes| writes.borrow_mut().clear());
     DICT_WRITES.with(|writes| writes.borrow_mut().clear());
+    DICT_INT_WRITES.with(|writes| writes.borrow_mut().clear());
 }
 
 /// 已暂存的值（后写覆盖先写；同一帧里读自己刚写的属性要看到它）。
@@ -76,6 +86,18 @@ fn lookup_subscr(list: NonNull<Header>, index: i64) -> Option<i64> {
     })
 }
 
+/// 已暂存的 dict int 键写。
+fn lookup_dict_int(dict: NonNull<Header>, key: i64) -> Option<i64> {
+    DICT_INT_WRITES.with(|writes| {
+        writes
+            .borrow()
+            .iter()
+            .rev()
+            .find(|write| write.dict == dict.as_ptr() as usize && write.key == key)
+            .map(|write| write.payload)
+    })
+}
+
 /// 已暂存的 dict 字符串键写。
 fn lookup_dict(dict: NonNull<Header>, key: &str) -> Option<i64> {
     DICT_WRITES.with(|writes| {
@@ -97,6 +119,14 @@ pub fn load_subscr_int(
 ) -> Option<i64> {
     match key_kind {
         0 => {
+            if let Some(dict_type) = instance.type_named("dict") {
+                if instance.type_of(container) == dict_type {
+                    if let Some(payload) = lookup_dict_int(container, key_payload) {
+                        return Some(payload);
+                    }
+                    return instance.dict_int_int_get(container, key_payload);
+                }
+            }
             let length = instance.length_of(container)?;
             let normalized = if key_payload < 0 {
                 key_payload + length as i64
@@ -221,6 +251,25 @@ pub fn stage_store_subscr(
 ) -> bool {
     match key_kind {
         0 => {
+            if let Some(dict_type) = instance.type_named("dict") {
+                if instance.type_of(container) == dict_type {
+                    DICT_INT_WRITES.with(|writes| {
+                        let mut writes = writes.borrow_mut();
+                        if let Some(existing) = writes.iter_mut().find(|write| {
+                            write.dict == container.as_ptr() as usize && write.key == key_payload
+                        }) {
+                            existing.payload = payload;
+                        } else {
+                            writes.push(DictIntWrite {
+                                dict: container.as_ptr() as usize,
+                                key: key_payload,
+                                payload,
+                            });
+                        }
+                    });
+                    return true;
+                }
+            }
             let Some(list_type) = instance.type_named("list") else {
                 return false;
             };
@@ -331,5 +380,12 @@ pub fn commit_frame(instance: &Instance, code: &CodeObject) {
             continue;
         };
         let _ = instance.dict_text_int_set(dict, &write.key, write.payload);
+    }
+    let writes = DICT_INT_WRITES.with(|writes| std::mem::take(&mut *writes.borrow_mut()));
+    for write in writes {
+        let Some(dict) = NonNull::new(write.dict as *mut Header) else {
+            continue;
+        };
+        let _ = instance.dict_int_int_set(dict, write.key, write.payload);
     }
 }
