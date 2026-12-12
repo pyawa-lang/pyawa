@@ -371,6 +371,21 @@ fn build_function(
                         .map(|next| opcode::opname(u16::from(next.opcode)) == Some("POP_TOP"))
                         .unwrap_or(false);
                     if discard {
+                        // 丢弃结果后若返回一个局部，调用**前**先确认它是 int/bool：
+                        // 不满足就回落（此时还没有任何副作用）。
+                        if let Some(load) = emitter.plan.instructions.get(index + 2) {
+                            if matches!(
+                                opcode::opname(u16::from(load.opcode)),
+                                Some("LOAD_FAST" | "LOAD_FAST_BORROW")
+                            ) {
+                                let slot = load.oparg as usize;
+                                if slot >= emitter.vars.local_kind.len() {
+                                    return Err(BlockReason::Malformed);
+                                }
+                                let kind = emitter.builder.use_var(emitter.vars.local_kind[slot]);
+                                emitter.ensure_intlike(kind);
+                            }
+                        }
                         emitter.emit_call(&instruction, sp, true)?;
                         index += 2;
                         continue;

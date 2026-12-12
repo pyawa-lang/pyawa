@@ -520,6 +520,19 @@ impl<'a> Emitter<'a> {
                         .get(index + 1)
                         .map(|next| opname(u16::from(next.opcode)) == Some("POP_TOP"))
                         .unwrap_or(false);
+                    if discard {
+                        if let Some(load) = self.plan.instructions.get(index + 2) {
+                            if matches!(
+                                opname(u16::from(load.opcode)),
+                                Some("LOAD_FAST" | "LOAD_FAST_BORROW")
+                            ) {
+                                let slot = load.oparg as usize;
+                                self.local_get(self.tloc(slot));
+                                self.local_set(self.tloc(sp - 1));
+                                self.ensure_intlike(sp - 1);
+                            }
+                        }
+                    }
                     self.emit_call(&instruction, sp, discard)?;
                     if discard {
                         index += 2;

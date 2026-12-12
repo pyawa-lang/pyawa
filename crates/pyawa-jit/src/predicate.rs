@@ -456,7 +456,10 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                     } else if next_name == Some("POP_TOP") {
                         let load = instructions.get(index + 2).ok_or(BlockReason::Malformed)?;
                         let ret = instructions.get(index + 3).ok_or(BlockReason::Malformed)?;
-                        if opname(u16::from(load.opcode)) != Some("LOAD_SMALL_INT")
+                        let load_name = opname(u16::from(load.opcode));
+                        let load_ok = load_name == Some("LOAD_SMALL_INT")
+                            || matches!(load_name, Some("LOAD_FAST" | "LOAD_FAST_BORROW"));
+                        if !load_ok
                             || opname(u16::from(ret.opcode)) != Some("RETURN_VALUE")
                             || index + 4 != instructions.len()
                         {
