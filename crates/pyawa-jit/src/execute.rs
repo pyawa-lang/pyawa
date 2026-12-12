@@ -1,11 +1,10 @@
 //! 进帧准备、调机器码、把结果搬回 [`Value`]（`DESIGN-JIT` §7 的 ABI 那一节）。
 
 use core::ptr::NonNull;
-
-use pyawa_core::{CodeObject, Frame, Header, Instance, Value};
+use pyawa_core::{CodeObject, Frame, Header, Instance, PyRef, Value};
 
 use crate::cache::MachineCode;
-use crate::codegen::{TAG_BOOL, TAG_INT};
+use crate::call::{CALL_SCRATCH, TAG_BOOL, TAG_INT, TAG_OBJECT, TAG_RAISED};
 use crate::result::small_or_object;
 
 /// 生成代码的入口签名（`DESIGN-JIT` §7）。
@@ -52,8 +51,8 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
     // 影子数组：载荷与种类字各一份。精确 int 走 int；其余对象走 `KIND_OBJECT`
     // （只给 `LOAD_ATTR` 当 base 用；任何算术/比较/返回见到它都会回落）。
     // 末尾多留一格给 `LOAD_ATTR` 的 helper 写 payload。
-    let mut locals = vec![0i64; nlocals + 1];
-    let mut kinds = vec![KIND_UNBOUND; nlocals];
+    let mut locals = vec![0i64; nlocals + 1 + CALL_SCRATCH];
+    let mut kinds = vec![KIND_UNBOUND; nlocals + 1 + CALL_SCRATCH];
     for slot in 0..nlocals {
         match frame.local(slot) {
             Ok(Some(raw)) => {
@@ -92,6 +91,7 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
     // SAFETY: 入口由本线程的 `JITModule` 持有（`machine_code` 的生命周期覆盖本次调用），
     // 签名与 `codegen::compile` 声明的一致；三个指针都指向本次调用存活的局部缓冲。
     let function: CompiledFn = unsafe { core::mem::transmute(machine.entry) };
+    let _ = crate::call::take_error();
     crate::attr::begin_frame();
     let tag = unsafe {
         function(
@@ -113,12 +113,53 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
             crate::attr::commit_frame(instance, code);
             Some(Value::Bool(out != 0))
         }
+        TAG_OBJECT => {
+            let pointer = NonNull::new(out as *mut Header)?;
+            // SAFETY: 调用 helper 把结果的新引用 `into_raw` 写进 out。
+            Some(Value::Object(unsafe { PyRef::from_raw(pointer, instance) }))
+        }
+        // 调用 helper 已把异常放进 `LAST_ERROR`；**不能**回落重跑。
+        TAG_RAISED => None,
         // `TAG_FALLBACK`：写缓冲丢弃，对象从未被改过。
         _ => {
             crate::attr::discard_frame();
             None
         }
     }
+}
+
+/// **尾调用 helper**（native ABI 包装）：把 i64 kinds 指针转成共享函数的参数。
+#[allow(improper_ctypes_definitions)]
+pub(crate) unsafe extern "C" fn call_tail(
+    instance: *const (),
+    code: *const CodeObject,
+    callable_payload: i64,
+    callable_kind: i64,
+    args_payload: *const i64,
+    args_kind: *const i64,
+    nargs: i64,
+    out: *mut i64,
+) -> i64 {
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    let Some(code) = (unsafe { code.as_ref() }) else {
+        return 0;
+    };
+    let Ok(nargs) = usize::try_from(nargs) else {
+        return 0;
+    };
+    if nargs > CALL_SCRATCH {
+        return 0;
+    }
+    let mut args = Vec::with_capacity(nargs);
+    for index in 0..nargs {
+        args.push((
+            unsafe { *args_payload.add(index) },
+            unsafe { *args_kind.add(index) as u8 },
+        ));
+    }
+    crate::call::call_tail_values(instance, code, callable_payload, callable_kind, &args, out)
 }
 
 /// `STORE_ATTR` 的唯一 helper：只暂存普通实例字典的 int 写，帧成功才提交。

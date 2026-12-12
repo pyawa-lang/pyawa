@@ -118,6 +118,9 @@ function createJit(wasm) {
             if (typeof exports.pyawa_wasm_jit_store_attr === 'function') {
               imports.env.pyawa_wasm_jit_store_attr = exports.pyawa_wasm_jit_store_attr;
             }
+            if (typeof exports.pyawa_wasm_jit_call_tail === 'function') {
+              imports.env.pyawa_wasm_jit_call_tail = exports.pyawa_wasm_jit_call_tail;
+            }
             var instance = new WebAssembly.Instance(module, imports);
             table[token] = { kind: 'wasm', instance: instance, nlocals: nlocals | 0 };
             stats.compiled += 1;
@@ -167,8 +170,12 @@ function createJit(wasm) {
           stats.lastError = String(error && error.message ? error.message : error);
           return 0;
         }
-        if (tag === 1 || tag === 2) {
+        if (tag === 1 || tag === 2 || tag === 3) {
           stats.compiledRuns += 1;
+          return tag;
+        }
+        // 4 = 调用抛异常/延迟脚本调用；交给 wasm 解释器侧的错误处理，**不回落重跑**。
+        if (tag === 4) {
           return tag;
         }
         stats.fallbacks += 1;

@@ -1,7 +1,7 @@
-# NEXT（2026-12-12 · JIT STORE_ATTR）
+# NEXT（2026-12-12 · JIT 尾调用 CALL）
 
-- **HEAD**：`27c6dd65`（本轮 353 之前）
-- **本轮**：`STORE_ATTR` 通过帧内写缓冲接进 native 与 wasm B；成功提交、回落丢弃；A 案回落。
-- **实测**：native/B `store_attr` 1000/1000（compiledRuns=1）；`store_bail` 3（无回滚双写）；class attr/property/`__setattr__` 都回落；E10 PASS（68.4×）。
-- **闸门**：native check 0 警告、`cargo test -p pyawa-jit` 待结果；check.py 20/20；slowcheck 待跑。
-- **下一步**：CALL 调用桥（JIT↔解释器/JIT），再容器/range。
+- **HEAD**：`6a433fa3`（本轮 354 之前）
+- **本轮**：尾调用 `CALL` 桥（native＋wasm B）；`JitOutcome::Raised`；异常不回落、调用前提交写缓冲；A 案回落。
+- **实测**：`apply(twice,21)`=42、`ident`/`abs`/0 参/双参/None/bool/大整数；`boom` 只调用 1 次；E10 `call_tail` PASS。
+- **闸门**：native check 0 警告、cargo test 全绿；check.py 20/20；slowcheck 待跑。
+- **下一步**：非尾调用（需要把调用结果安全接回影子栈/异常状态）、方法调用、容器/range。

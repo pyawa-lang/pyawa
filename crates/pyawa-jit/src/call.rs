@@ -1,0 +1,113 @@
+//! **调用桥**（`DESIGN-JIT` §7）：JIT 影子参数 ↔ 解释器调用，异常经 `JitOutcome::Raised` 交回。
+//!
+//! 只用于**尾调用**：调用成功后整帧就返回；异常也不再回落重跑（避免重复副作用）。
+
+use core::ptr::NonNull;
+use std::cell::RefCell;
+
+use pyawa_core::{CodeObject, ExecError, Header, Instance, PyRef, Value};
+
+/// 结果标签：回落。
+#[allow(dead_code)] // native codegen 用；wasm codegen 不直接引用。
+pub const TAG_FALLBACK: u64 = 0;
+/// 结果标签：int。
+pub const TAG_INT: u64 = 1;
+/// 结果标签：bool。
+pub const TAG_BOOL: u64 = 2;
+/// 结果标签：对象（`out[0]` 是调用 helper 交出的新引用）。
+pub const TAG_OBJECT: u64 = 3;
+/// 结果标签：调用抛异常（异常在 [`take_error`]，**不回落**）。
+pub const TAG_RAISED: u64 = 4;
+/// 尾调用参数在影子数组里的最大槽数（`CALL` oparg 上限）。
+pub const CALL_SCRATCH: usize = 16;
+
+const KIND_INT: u8 = 0;
+const KIND_OBJECT: u8 = 3;
+
+thread_local! {
+    static LAST_ERROR: RefCell<Option<ExecError>> = const { RefCell::new(None) };
+}
+
+/// 取走并清空调用异常；`None` ＝ 这次 `None` 结果是普通回落。
+pub fn take_error() -> Option<ExecError> {
+    LAST_ERROR.with(|cell| cell.borrow_mut().take())
+}
+
+fn set_error(error: ExecError) {
+    LAST_ERROR.with(|cell| *cell.borrow_mut() = Some(error));
+}
+
+/// **共享尾调用实现**：native helper 与 wasm 导出都走这里。
+pub fn call_tail_values(
+    instance: &Instance,
+    code: &CodeObject,
+    callable_payload: i64,
+    callable_kind: i64,
+    args: &[(i64, u8)],
+    out: *mut i64,
+) -> i64 {
+    if out.is_null() || args.len() > CALL_SCRATCH {
+        return 0;
+    }
+    let callable = if callable_kind == i64::from(KIND_OBJECT) {
+        let Some(pointer) = NonNull::new(callable_payload as *mut Header) else {
+            return 0;
+        };
+        pointer
+    } else {
+        instance.singletons().small_int(0).expect("0 是小整数")
+    };
+    let mut values = Vec::with_capacity(args.len());
+    for &(payload, kind) in args {
+        match kind {
+            KIND_INT => {
+                if (pyawa_core::SMALL_INT_MIN..=pyawa_core::SMALL_INT_MAX).contains(&payload) {
+                    values.push(Value::small_int(payload));
+                } else {
+                    let pointer = instance.new_int(payload);
+                    // SAFETY: `new_int` 返回新引用。
+                    values.push(Value::Object(unsafe { PyRef::from_raw(pointer, instance) }));
+                }
+            }
+            1 => values.push(Value::Bool(payload != 0)),
+            KIND_OBJECT => {
+                let Some(pointer) = NonNull::new(payload as *mut Header) else {
+                    return 0;
+                };
+                // SAFETY: 帧持有这份借用；retain 取得一份新引用。
+                let held = instance.retain(pointer);
+                values.push(Value::Object(unsafe { PyRef::from_raw(held, instance) }));
+            }
+            _ => return 0,
+        }
+    }
+    crate::attr::commit_frame(instance, code);
+    match instance.call_for_jit(callable, values) {
+        Ok(value) => {
+            let tag = match value {
+                Value::Int(payload) => {
+                    unsafe { *out = payload };
+                    TAG_INT
+                }
+                Value::Bool(flag) => {
+                    unsafe { *out = if flag { 1 } else { 0 } };
+                    TAG_BOOL
+                }
+                Value::None => {
+                    let pointer = instance.retain(instance.singletons().none());
+                    unsafe { *out = pointer.as_ptr() as i64 };
+                    TAG_OBJECT
+                }
+                Value::Object(reference) => {
+                    unsafe { *out = reference.into_raw().as_ptr() as i64 };
+                    TAG_OBJECT
+                }
+            };
+            tag as i64
+        }
+        Err(error) => {
+            set_error(error);
+            TAG_RAISED as i64
+        }
+    }
+}

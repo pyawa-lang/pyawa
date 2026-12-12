@@ -137,6 +137,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'call_tail',
+    // 尾调用：`apply` 先跑循环，最后 `return f(x)`；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def twice(x):',
+      '    return x + x',
+      'def apply(f, x):',
+      '    n = 1',
+      '    while n > 0:',
+      '        n = n - 1',
+      '    return f(x)',
+      'print(apply(twice, 21))',
+    ].join('\n'),
+  },
+  {
     name: 'calls_not_compiled',
     // 模块帧含 `CALL` ⇒ 谓词拦下；结果照常由解释器算。
     expect: 'none',

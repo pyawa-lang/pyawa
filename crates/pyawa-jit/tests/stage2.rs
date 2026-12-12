@@ -133,10 +133,10 @@ fn compilable_frame_is_counted_once_per_call() {
     assert_eq!(row.obstacle, None, "形状与运行态都干净");
 }
 
-/// `P3`：码元含 `CALL` ⇒ 拦下且**不计数**（`§4.4` 的"不计数"）。
+/// `P3`：码元含仍禁的调用族（`CALL_KW`）⇒ 拦下且**不计数**（`§4.4` 的"不计数"）。
 ///
-/// `CALL` 放在 `RETURN_VALUE` 之后：扫描看整段码元，执行路径碰不到它 —— 这样这条用例只钉
-/// "扫描判据"，不牵扯调用语义。
+/// 尾调用 `CALL` 已放开；这里用 `CALL_KW`（仍禁）放在 `RETURN_VALUE` 之后：扫描看整段码元，
+/// 执行路径碰不到它 —— 这条用例只钉"扫描判据"，不牵扯调用语义。
 #[test]
 fn call_opcode_blocks_without_counting() {
     pyawa_jit::clear();
@@ -153,7 +153,7 @@ fn call_opcode_blocks_without_counting() {
             (op("RESUME"), 0),
             (op("LOAD_CONST"), 0),
             (op("RETURN_VALUE"), 0),
-            (op("CALL"), 0),
+            (op("CALL_KW"), 0),
         ],
         vec![Some(vm.constant(1))],
     );
@@ -277,7 +277,7 @@ fn report_lists_counts_and_verdicts() {
             (op("RESUME"), 0),
             (op("LOAD_CONST"), 0),
             (op("RETURN_VALUE"), 0),
-            (op("CALL"), 0),
+            (op("CALL_KW"), 0),
         ],
         vec![Some(vm.constant(1))],
     );

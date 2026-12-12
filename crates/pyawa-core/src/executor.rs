@@ -2848,8 +2848,11 @@ fn run_frame<'a>(
     if let Some(entry) = instance.jit_entry() {
         let current = frame.get();
         if current.instruction_pointer() == 0 && !current.is_suspended() {
-            if let crate::JitOutcome::Compiled(value) = entry(instance, code, current) {
-                return Ok(FrameEvent::Return(value));
+            match entry(instance, code, current) {
+                crate::JitOutcome::Compiled(value) => return Ok(FrameEvent::Return(value)),
+                // 异常已由 JIT 的调用 helper 保活 ⇒ 直接交给上层，**不再回落重跑**。
+                crate::JitOutcome::Raised(error) => return Err(error),
+                crate::JitOutcome::Fallback => {}
             }
         }
     }

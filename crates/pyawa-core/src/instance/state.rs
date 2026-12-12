@@ -6,6 +6,43 @@ use crate::HotId;
 use super::*;
 
 impl Instance {
+    /// **JIT 调用桥**：把一个 callable 和一组 JIT 影子参数按解释器同口径调用。
+    ///
+    /// `args` 只在这调用期间借用；返回**新引用**。异常原样返回（异常对象由实例 pending 保活）。
+    pub fn call_for_jit<'a>(
+        &'a self,
+        callable: NonNull<Header>,
+        args: Vec<crate::Value<'a>>,
+    ) -> Result<crate::Value<'a>, ExecError> {
+        // `call_callable` 接管实参那份引用（它在返回前会 release）⇒ 这里必须**交出所有权**，
+        // 不能传借用后再让 `Value` 的 Drop 释放一次。
+        let raw: Vec<NonNull<Header>> = args
+            .into_iter()
+            .map(|value| match value {
+                crate::Value::None => self.retain(self.singletons().none()),
+                crate::Value::Bool(flag) => self.retain(self.singletons().boolean(flag)),
+                crate::Value::Int(number) => self.retain(
+                    self.singletons()
+                        .small_int(number)
+                        .expect("Value::Int 一定在小整数表内"),
+                ),
+                crate::Value::Object(reference) => reference.into_raw(),
+            })
+            .collect();
+        let result = crate::executor::call::call_callable(
+            self,
+            callable,
+            None,
+            raw,
+            Vec::new(),
+            0,
+        )?;
+        // SAFETY: `call_callable` 返回新引用（OM-16）。
+        Ok(crate::Value::Object(unsafe {
+            crate::PyRef::from_raw(result, self)
+        }))
+    }
+
     /// 装/取**模块表**（与 `sys.modules` 同一份 ✓；返回旧的，调用方负责释放）。
     pub fn set_modules(&self, mapping: Option<NonNull<Header>>) -> Option<NonNull<Header>> {
         // **本方法自己 `retain` 新的那一份** ✓（第 199 轮**真 bug 修复** ✗）：模块表有**两处**持有者 ✓

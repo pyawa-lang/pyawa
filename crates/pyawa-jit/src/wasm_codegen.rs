@@ -22,6 +22,7 @@ use pyawa_core::decode::Instruction;
 use pyawa_core::opcode::{get_cmp_op, get_nb_ops, opname};
 
 use crate::analysis::{analyze, Analysis};
+use crate::call::CALL_SCRATCH;
 use crate::predicate::{BlockReason, Plan};
 
 const KIND_INT: i32 = 0;
@@ -29,6 +30,8 @@ const KIND_BOOL: i32 = 1;
 const KIND_UNBOUND: i32 = 2;
 /// 对象句柄（只供 `LOAD_ATTR` 用）。
 const KIND_OBJECT: i32 = 3;
+/// 召唤协议 NULL 占位（`PUSH_NULL`）。
+const KIND_NULL: i32 = 4;
 
 /// 生成一份 wasm 模块。
 pub(crate) fn emit(plan: &Plan, _token: u32) -> Result<Vec<u8>, BlockReason> {
@@ -173,6 +176,12 @@ impl<'a> Emitter<'a> {
     fn i64_load(&mut self) {
         self.byte(0x29); // i64.load
         self.uleb(3); // align = 8
+        self.uleb(0); // offset
+    }
+
+    fn i32_store8(&mut self) {
+        self.byte(0x3a); // i32.store8
+        self.uleb(0); // align
         self.uleb(0); // offset
     }
 
@@ -371,15 +380,19 @@ impl<'a> Emitter<'a> {
         // type 0: run (locals,kinds,out,globals,state,code) -> i32
         // type 1: load helper (state,code,object,name_index,payload_ptr) -> i32
         // type 2: store helper (state,code,object,name_index,payload) -> i32
+        // type 3: call helper (state,code,callable,kind,args,argkinds,nargs,out) -> i32
         let mut types = Vec::new();
-        types.push(0x03);
+        types.push(0x04);
         types.extend_from_slice(&[0x60, 0x06, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7e, 0x01, 0x7f]);
+        types.extend_from_slice(&[
+            0x60, 0x08, 0x7f, 0x7f, 0x7e, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f,
+        ]);
         push_section(&mut module, 1, &types);
-        // imports: env.memory + env.pyawa_wasm_jit_load_attr + env.pyawa_wasm_jit_store_attr
+        // imports: memory + load + store + call helpers
         let mut import = Vec::new();
-        import.push(0x03);
+        import.push(0x04);
         import.push(0x03);
         import.extend_from_slice(b"env");
         import.push(0x06);
@@ -399,16 +412,22 @@ impl<'a> Emitter<'a> {
         import.extend_from_slice(b"pyawa_wasm_jit_store_attr");
         import.push(0x00); // func
         import.push(0x02); // type 2
+        import.push(0x03);
+        import.extend_from_slice(b"env");
+        import.push(24);
+        import.extend_from_slice(b"pyawa_wasm_jit_call_tail");
+        import.push(0x00); // func
+        import.push(0x03); // type 3
         push_section(&mut module, 2, &import);
         // function: one defined function, type 0
         push_section(&mut module, 3, &[0x01, 0x00]);
-        // export "run" = func index 2 (0/1 are the imported helpers)
+        // export "run" = func index 3 (0/1/2 are the imported helpers)
         let mut export = Vec::new();
         export.push(0x01);
         export.push(0x03);
         export.extend_from_slice(b"run");
         export.push(0x00);
-        export.push(0x02);
+        export.push(0x03);
         push_section(&mut module, 7, &export);
         // code
         let mut body = Vec::new();
@@ -445,6 +464,10 @@ impl<'a> Emitter<'a> {
             let sp = self.analysis.sp_before[&instruction.offset];
             let name = opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
             match name {
+                "CALL" => {
+                    self.emit_tail_call(&instruction, sp)?;
+                    return Ok(());
+                }
                 "POP_JUMP_IF_TRUE" | "POP_JUMP_IF_FALSE" => {
                     let target = instruction.jump_target().ok_or(BlockReason::Malformed)?;
                     let fall = self
@@ -569,6 +592,12 @@ impl<'a> Emitter<'a> {
                 }
             }
             "RESUME" | "NOP" | "NOT_TAKEN" | "POP_TOP" => {}
+            "PUSH_NULL" => {
+                self.i64_const(0);
+                self.local_set(self.sloc(sp));
+                self.i32_const(KIND_NULL);
+                self.local_set(self.tloc(sp));
+            }
             "LOAD_SMALL_INT" => {
                 self.i64_const(i64::from(instruction.oparg));
                 self.local_set(self.sloc(sp));
@@ -752,6 +781,51 @@ impl<'a> Emitter<'a> {
             }
             _ => return Err(BlockReason::UnsupportedInstruction),
         }
+        Ok(())
+    }
+
+    /// 尾调用：copy callable/args 到影子数组尾部，调 `pyawa_wasm_jit_call_tail`，直接 return。
+    fn emit_tail_call(
+        &mut self,
+        instruction: &Instruction,
+        sp: usize,
+    ) -> Result<(), BlockReason> {
+        let nargs = instruction.oparg as usize;
+        if nargs > CALL_SCRATCH {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        let callable = sp
+            .checked_sub(nargs + 2)
+            .ok_or(BlockReason::Malformed)?;
+        let base = self.nlocals + 1;
+        for argument in 0..nargs {
+            let slot = sp - nargs + argument;
+            let offset = ((base + argument) * 8) as i32;
+            self.local_get(0);
+            self.i32_const(offset);
+            self.i32_add();
+            self.local_get(self.sloc(slot));
+            self.i64_store();
+            self.local_get(1);
+            self.i32_const((base + argument) as i32);
+            self.i32_add();
+            self.local_get(self.tloc(slot));
+            self.i32_store8();
+        }
+        self.local_get(4); // state
+        self.local_get(5); // code
+        self.local_get(self.sloc(callable));
+        self.local_get(self.tloc(callable)); // i32 kind
+        self.local_get(0);
+        self.i32_const((base * 8) as i32);
+        self.i32_add();
+        self.local_get(1);
+        self.i32_const(base as i32);
+        self.i32_add();
+        self.i32_const(nargs as i32);
+        self.local_get(2); // out
+        self.call(2);
+        self.byte(0x0f); // return tag
         Ok(())
     }
 

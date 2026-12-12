@@ -32,12 +32,7 @@ use pyawa_core::opcode::{self, get_cmp_op, get_nb_ops};
 use crate::analysis::{analyze, Analysis};
 use crate::predicate::{BlockReason, Plan};
 
-/// ABI：返回 0 ＝ **回落**（解释器从 `ip = 0` 重跑整帧；帧上一个字节都没动）。
-pub const TAG_FALLBACK: u64 = 0;
-/// ABI：返回 1 ＝ 结果是 `int`，载荷写在 `out[0]`。
-pub const TAG_INT: u64 = 1;
-/// ABI：返回 2 ＝ 结果是 `bool`，载荷（`0`／`1`）写在 `out[0]`。
-pub const TAG_BOOL: u64 = 2;
+use crate::call::{CALL_SCRATCH, TAG_BOOL, TAG_FALLBACK, TAG_INT};
 
 /// 种类字：精确 `int`。
 const KIND_INT: i64 = 0;
@@ -47,6 +42,8 @@ const KIND_BOOL: i64 = 1;
 const KIND_UNBOUND: i64 = 2;
 /// 种类字：对象句柄（载荷是 `NonNull<Header>` 的地址；只供 `LOAD_ATTR` 用）。
 const KIND_OBJECT: i64 = 3;
+/// 召唤协议里的 NULL 占位（`PUSH_NULL`；只用于尾调用栈形状）。
+const KIND_NULL: i64 = 4;
 
 /// 编译一份 [`Plan`]：成功返回函数号与机器码字节数。
 ///
@@ -97,6 +94,20 @@ pub fn compile(
         .declare_function("pyawa_jit_store_attr", Linkage::Import, &store_signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
 
+    let mut call_signature = module.make_signature();
+    call_signature.params.push(AbiParam::new(pointer)); // Instance
+    call_signature.params.push(AbiParam::new(pointer)); // CodeObject
+    call_signature.params.push(AbiParam::new(types::I64)); // callable payload
+    call_signature.params.push(AbiParam::new(types::I64)); // callable kind
+    call_signature.params.push(AbiParam::new(pointer)); // args payload
+    call_signature.params.push(AbiParam::new(pointer)); // args kinds
+    call_signature.params.push(AbiParam::new(types::I64)); // nargs
+    call_signature.params.push(AbiParam::new(pointer)); // out
+    call_signature.returns.push(AbiParam::new(types::I64));
+    let call_func_id = module
+        .declare_function("pyawa_jit_call_tail", Linkage::Import, &call_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
+
     let analysis = analyze(plan)?;
 
     let mut context = module.make_context();
@@ -105,6 +116,7 @@ pub fn compile(
     let mut builder_context = FunctionBuilderContext::new();
     let attr_func = module.declare_func_in_func(attr_func_id, &mut context.func);
     let store_func = module.declare_func_in_func(store_func_id, &mut context.func);
+    let call_func = module.declare_func_in_func(call_func_id, &mut context.func);
     build_function(
         &mut context.func,
         &mut builder_context,
@@ -113,6 +125,7 @@ pub fn compile(
         &analysis,
         attr_func,
         store_func,
+        call_func,
     )?;
 
     module.define_function(func, &mut context).map_err(|_| BlockReason::UnsupportedTarget)?;
@@ -165,6 +178,7 @@ fn build_function(
     analysis: &Analysis,
     attr_func: FuncRef,
     store_func: FuncRef,
+    call_func: FuncRef,
 ) -> Result<(), BlockReason> {
     let pointer = target.pointer_type();
     let mut builder = FunctionBuilder::new(func, builder_context);
@@ -228,7 +242,9 @@ fn build_function(
         interrupt_signature,
         attr_func,
         store_func,
+        call_func,
         locals_ptr,
+        kinds_ptr,
         trusted,
     };
 
@@ -273,6 +289,10 @@ fn build_function(
                     emitter.emit_return(sp);
                     break;
                 }
+                "CALL" => {
+                    emitter.emit_tail_call(&instruction, sp)?;
+                    break;
+                }
                 _ => {
                     emitter.emit_simple(&instruction, sp)?;
                     index += 1;
@@ -307,7 +327,9 @@ struct Emitter<'a, 'b> {
     interrupt_signature: SigRef,
     attr_func: FuncRef,
     store_func: FuncRef,
+    call_func: FuncRef,
     locals_ptr: Value,
+    kinds_ptr: Value,
     trusted: MemFlagsData,
 }
 
@@ -463,6 +485,11 @@ impl Emitter<'_, '_> {
         let name = opcode::opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
         match name {
             "RESUME" | "NOP" | "NOT_TAKEN" => {}
+            "PUSH_NULL" => {
+                let payload = self.builder.ins().iconst(types::I64, 0);
+                let kind = self.kind(KIND_NULL);
+                self.push(sp, payload, kind);
+            }
             "LOAD_SMALL_INT" => {
                 let payload = self.builder.ins().iconst(types::I64, i64::from(instruction.oparg));
                 let kind = self.kind(KIND_INT);
@@ -669,6 +696,68 @@ impl Emitter<'_, '_> {
             }
             _ => return Err(BlockReason::UnsupportedInstruction),
         }
+        Ok(())
+    }
+
+    /// 尾调用：把 callable 与实参拷到影子数组尾部，交给 `call_tail` helper。
+    ///
+    /// 成功/异常都由 helper 决定；这里直接把标签 `return` 出去，**不再回落**。
+    fn emit_tail_call(
+        &mut self,
+        instruction: &Instruction,
+        sp: usize,
+    ) -> Result<(), BlockReason> {
+        let nargs = instruction.oparg as usize;
+        if nargs > CALL_SCRATCH {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        // 标准调用协议：`[callable, NULL, args...]`；NULL 不传给被调方。
+        let callable = sp
+            .checked_sub(nargs + 2)
+            .ok_or(BlockReason::Malformed)?;
+        let base = self.plan.nlocals + 1;
+        for argument in 0..nargs {
+            let slot = sp - nargs + argument;
+            let payload = self.builder.use_var(self.vars.stack_payload[slot]);
+            let kind = self.builder.use_var(self.vars.stack_kind[slot]);
+            let offset = i32::try_from((base + argument) * 8)
+                .map_err(|_| BlockReason::Malformed)?;
+            let address = self.builder.ins().iadd_imm_s(self.locals_ptr, i64::from(offset));
+            self.builder.ins().store(self.trusted, payload, address, 0);
+            let kind_address =
+                self.builder.ins().iadd_imm_s(self.kinds_ptr, i64::from(offset));
+            self.builder.ins().store(self.trusted, kind, kind_address, 0);
+        }
+        let callable_payload = self.builder.use_var(self.vars.stack_payload[callable]);
+        let callable_kind = self.builder.use_var(self.vars.stack_kind[callable]);
+        let base_offset = i32::try_from(base * 8).map_err(|_| BlockReason::Malformed)?;
+        let args_payload = self
+            .builder
+            .ins()
+            .iadd_imm_s(self.locals_ptr, i64::from(base_offset));
+        let args_kinds = self
+            .builder
+            .ins()
+            .iadd_imm_s(self.kinds_ptr, i64::from(base_offset));
+        let nargs_value = self.builder.ins().iconst(types::I64, nargs as i64);
+        let out = self.builder.use_var(self.vars.out);
+        let ctx = self.builder.use_var(self.vars.ctx);
+        let code = self.builder.use_var(self.vars.code);
+        let call = self.builder.ins().call(
+            self.call_func,
+            &[
+                ctx,
+                code,
+                callable_payload,
+                callable_kind,
+                args_payload,
+                args_kinds,
+                nargs_value,
+                out,
+            ],
+        );
+        let tag = self.builder.inst_results(call)[0];
+        self.builder.ins().return_(&[tag]);
         Ok(())
     }
 

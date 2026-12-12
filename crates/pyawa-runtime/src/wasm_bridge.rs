@@ -218,6 +218,46 @@ pub extern "C" fn pyawa_wasm_jit_store_attr(
     ))
 }
 
+/// **JIT 尾调用 helper**（wasm-to-wasm）：把影子参数交给解释器调用；异常经 pyawa-jit 错误槽。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_call_tail(
+    instance: *const Instance,
+    code: *const c_void,
+    callable_payload: i64,
+    callable_kind: i32,
+    args_payload: *const i64,
+    args_kinds: *const u8,
+    nargs: i32,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || code.is_null() || args_payload.is_null() || args_kinds.is_null() {
+        return 0;
+    }
+    if out.is_null() || nargs < 0 || nargs as usize > pyawa_jit::CALL_SCRATCH {
+        return 0;
+    }
+    // SAFETY: instance/code 由 JIT 帧保证存活；参数数组在影子数组尾部。
+    let instance = unsafe { &*instance };
+    let code = unsafe { &*code.cast::<CodeObject>() };
+    let nargs = nargs as usize;
+    let mut args = Vec::with_capacity(nargs);
+    for index in 0..nargs {
+        args.push((
+            unsafe { *args_payload.add(index) },
+            unsafe { *args_kinds.add(index) },
+        ));
+    }
+    pyawa_jit::call_tail_values(
+        instance,
+        code,
+        callable_payload,
+        i64::from(callable_kind),
+        &args,
+        out,
+    ) as i32
+}
+
 /// **JS 侧基础签名构造**：`nparams` 个位置形参（未标注、无默认值），供 `pa_register`（`AB-25`
 /// 要求签名必须给）。
 ///

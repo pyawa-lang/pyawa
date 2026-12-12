@@ -7,16 +7,12 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use pyawa_core::{CodeObject, Frame, Instance, Value};
+use pyawa_core::{CodeObject, Frame, Header, Instance, PyRef, Value};
 
+use crate::call::{CALL_SCRATCH, TAG_BOOL, TAG_INT, TAG_OBJECT, TAG_RAISED};
 use crate::predicate::{self, BlockReason};
 use crate::result::small_or_object;
 use crate::wasm_codegen;
-
-/// 标签：结果是 `int`（载荷在 `out[0]`）。
-const TAG_INT: i32 = 1;
-/// 标签：结果是 `bool`（载荷在 `out[0]`，`0`／`1`）。
-const TAG_BOOL: i32 = 2;
 
 /// 种类字：精确 `int`。
 const KIND_INT: u8 = 0;
@@ -126,9 +122,9 @@ pub(crate) fn run<'a>(
         let mut scratch = cell.borrow_mut();
         let Scratch { locals, kinds, out, globals } = &mut *scratch;
         locals.clear();
-        locals.resize(nlocals + 1, 0);
+        locals.resize(nlocals + 1 + CALL_SCRATCH, 0);
         kinds.clear();
-        kinds.resize(nlocals, KIND_UNBOUND);
+        kinds.resize(nlocals + 1 + CALL_SCRATCH, KIND_UNBOUND);
         out.clear();
         out.push(0);
         globals.clear();
@@ -151,6 +147,7 @@ pub(crate) fn run<'a>(
         // SAFETY: 三个指针都指向本次调用存活的 `Vec`；宿主只在该调用期间使用。
         let state = instance as *const Instance as i32;
         let code_ptr = code as *const CodeObject as i32;
+        let _ = crate::call::take_error();
         crate::attr::begin_frame();
         let tag = unsafe {
             pa_host_jit_run(
@@ -164,14 +161,19 @@ pub(crate) fn run<'a>(
             )
         };
         match tag {
-            TAG_INT => {
+            value if value == TAG_INT as i32 => {
                 crate::attr::commit_frame(instance, code);
                 Some(small_or_object(instance, out[0]))
             }
-            TAG_BOOL => {
+            value if value == TAG_BOOL as i32 => {
                 crate::attr::commit_frame(instance, code);
                 Some(Value::Bool(out[0] != 0))
             }
+            value if value == TAG_OBJECT as i32 => {
+                let pointer = core::ptr::NonNull::new(out[0] as *mut Header)?;
+                Some(Value::Object(unsafe { PyRef::from_raw(pointer, instance) }))
+            }
+            value if value == TAG_RAISED as i32 => None,
             _ => {
                 crate::attr::discard_frame();
                 None

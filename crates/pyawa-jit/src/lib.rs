@@ -18,6 +18,8 @@ use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome};
 
 mod analysis;
 pub mod attr;
+mod call;
+pub use call::{call_tail_values, take_error, CALL_SCRATCH};
 #[cfg(all(any(target_arch = "wasm32", test), feature = "js-source-jit"))]
 mod js_codegen;
 mod ledger;
@@ -116,7 +118,10 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         }
         None => {
             ledger::note_run(token, false);
-            JitOutcome::Fallback
+            match crate::call::take_error() {
+                Some(error) => JitOutcome::Raised(error),
+                None => JitOutcome::Fallback,
+            }
         }
     }
 }
@@ -153,7 +158,10 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         }
         None => {
             ledger::note_run(token, false);
-            JitOutcome::Fallback
+            match crate::call::take_error() {
+                Some(error) => JitOutcome::Raised(error),
+                None => JitOutcome::Fallback,
+            }
         }
     }
 }

@@ -140,11 +140,11 @@ fn opcode_id(name: &str) -> u16 {
     opcode(name).expect("BC-38：指令表必须含该指令")
 }
 
-/// `P3` 的禁词表（含 inline cache 的 `CALL` 一族与生成器族）。
+/// `P3` 的禁词表（`CALL` 可做尾调用；其余调用族/生成器族仍禁）。
 fn banned_calls() -> &'static [u16] {
     static BANNED: OnceLock<Vec<u16>> = OnceLock::new();
     BANNED.get_or_init(|| {
-        ["CALL", "CALL_KW", "CALL_FUNCTION_EX", "SEND", "YIELD_VALUE", "RETURN_GENERATOR"]
+        ["CALL_KW", "CALL_FUNCTION_EX", "SEND", "YIELD_VALUE", "RETURN_GENERATOR"]
             .iter()
             .map(|name| opcode_id(name))
             .collect()
@@ -193,7 +193,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
     let nlocals = code.nlocals();
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
-    for instruction in &instructions {
+    for (index, instruction) in instructions.iter().enumerate() {
         let name = opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
         if !is_supported(name) {
             return Err(BlockReason::UnsupportedInstruction);
@@ -252,6 +252,19 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
             "STORE_ATTR" => {
                 if instruction.oparg as usize >= code.name_count() {
                     return Err(BlockReason::Malformed);
+                }
+            }
+            "CALL" => {
+                // 只接**尾调用**：`CALL` 后紧跟 `RETURN_VALUE`，且是整个码元的最后两条。
+                if instruction.oparg as usize > crate::call::CALL_SCRATCH {
+                    return Err(BlockReason::UnsupportedInstruction);
+                }
+                let next = instructions.get(index + 1).ok_or(BlockReason::Malformed)?;
+                if opname(u16::from(next.opcode)) != Some("RETURN_VALUE") {
+                    return Err(BlockReason::UnsupportedInstruction);
+                }
+                if index + 2 != instructions.len() {
+                    return Err(BlockReason::UnsupportedInstruction);
                 }
             }
             "LOAD_CONST" => {
@@ -347,6 +360,8 @@ fn is_supported(name: &str) -> bool {
             | "LOAD_GLOBAL"
             | "LOAD_ATTR"
             | "STORE_ATTR"
+            | "PUSH_NULL"
+            | "CALL"
             | "UNARY_NEGATIVE"
             | "UNARY_INVERT"
             | "UNARY_NOT"
