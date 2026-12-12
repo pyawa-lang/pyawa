@@ -1070,6 +1070,10 @@ fn execute_pyawa(program: &str, probe_count: usize) -> Observation {
         // SAFETY: `state` 由 `pa_create` 交回，活到本函数末尾。
         // 语料 harness 没有"真实入口"：`sys.argv` 报占位名 ✓（语料不依赖 `argv[0]` 的真值 ✓）
         pyawa_stdlib::install((&*state).instance(), "[corpus]", &[]);
+        // **`G1` 双模式**（`DESIGN-JIT` §6）：与 CLI 同一处装配 ⇒ `PYAWA_JIT=1` 时同一份语料
+        // 也走整帧整数 JIT；关态（默认）`install` 不碰实例、不分配（`G6`）。
+        #[cfg(not(target_arch = "wasm32"))]
+        pyawa_jit::install((&*state).instance());
         // **模块搜索路径**：语料目录 ✓（与参照侧 `PYTHONPATH` 同一份 ✓）⇒ 导入用例两边都找得到 ✓
         // **搜索路径要两侧对称** ✓（第 216 轮修 harness 假阳性 ✗，`MS-11`）：参照侧是 `python3 <脚本>` ＋
         // `PYTHONPATH=<语料目录>` ✓ ⇒ 它的 `sys.path` 里**还有标准库**（含 `os`／`posixpath` 等 ✓）。

@@ -1,0 +1,315 @@
+//! **wasm-to-wasm JIT（spike）**：与 [`crate::js_backend`] 同构，只把“生成物”换成
+//! [`crate::wasm_codegen`] 产出的 wasm 模块，并让宿主用 `WebAssembly.Module` 编译。
+//!
+//! 影子数组改用 **i64**（与 native 的 `execute.rs` 同口径），不再受 JS 的 `2^53`／int32
+//! 限制；wasm 代码直接读写 `locals_ptr`／`kinds_ptr`／`out_ptr` 所指的线性内存。
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use pyawa_core::{CodeObject, Frame, Header, Instance, PyRef, Value};
+
+use crate::call::{CALL_SCRATCH, TAG_BOOL, TAG_INT, TAG_OBJECT, TAG_RAISED};
+use crate::predicate::{self, BlockReason};
+use crate::result::small_or_object;
+use crate::wasm_codegen;
+
+/// 种类字：精确 `int`。
+const KIND_INT: u8 = 0;
+/// 种类字：**未绑定**。
+const KIND_UNBOUND: u8 = 2;
+/// 种类字：对象句柄（只供 `LOAD_ATTR`）。
+const KIND_OBJECT: u8 = 3;
+
+#[link(wasm_import_module = "pyawa_host")]
+unsafe extern "C" {
+    /// **JIT 协议（编译）**：把一段生成物交给宿主。wasm 模块以 `\0asm` 开头，宿主据此
+    /// 走 `WebAssembly.Module`；JS 源码走 `new Function`。`0` ＝ 接受；非 `0` ＝ 拒绝。
+    fn pa_host_jit_compile(token: i32, src: *const u8, len: usize, nlocals: i32) -> i32;
+
+    /// **JIT 协议（执行）**：跑 token 对应的生成物。`locals`／`out` 是 **i64** 视图，
+    /// `kinds` 是 `u8` 视图；返回标签（`0` 回落／`1` int／`2` bool）。
+    fn pa_host_jit_run(
+        token: i32,
+        locals: *const i64,
+        kinds: *const u8,
+        out: *mut i64,
+        globals: *const i64,
+        state: i32,
+        code: i32,
+    ) -> i32;
+}
+
+#[derive(Default)]
+struct Scratch {
+    locals: Vec<i64>,
+    kinds: Vec<u8>,
+    out: Vec<i64>,
+    globals: Vec<i64>,
+}
+
+thread_local! {
+    static CACHE: RefCell<HashMap<u32, Result<(
+        usize,
+        Vec<usize>,
+        Vec<(usize, usize)>,
+        usize,
+        Vec<(usize, usize)>,
+        Vec<(usize, usize)>,
+        Vec<usize>,
+    ), BlockReason>>> =
+        RefCell::new(HashMap::new());
+    static SCRATCH: RefCell<Scratch> = const { RefCell::new(Scratch {
+        locals: Vec::new(),
+        kinds: Vec::new(),
+        out: Vec::new(),
+        globals: Vec::new(),
+    }) };
+}
+
+pub(crate) fn prepare(
+    instance: &Instance,
+    code: &CodeObject,
+    token: u32,
+) -> Result<(
+        usize,
+        Vec<usize>,
+        Vec<(usize, usize)>,
+        usize,
+        Vec<(usize, usize)>,
+        Vec<(usize, usize)>,
+        Vec<usize>,
+    ), BlockReason> {
+    CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if let Some(entry) = cache.get(&token) {
+            return entry.clone();
+        }
+        let entry = compile(instance, code, token);
+        cache.insert(token, entry.clone());
+        entry
+    })
+}
+
+fn compile(
+    instance: &Instance,
+    code: &CodeObject,
+    token: u32,
+) -> Result<(
+        usize,
+        Vec<usize>,
+        Vec<(usize, usize)>,
+        usize,
+        Vec<(usize, usize)>,
+        Vec<(usize, usize)>,
+        Vec<usize>,
+    ), BlockReason> {
+    let plan = predicate::compile_plan(instance, code)?;
+    let intrinsics = predicate::intrinsic_calls(code, &plan.instructions);
+    let mut intrinsic_guards = Vec::new();
+    for name_index in predicate::intrinsic_names(code, &plan.instructions) {
+        let Some(name) = code.name_at(name_index) else {
+            return Err(BlockReason::Malformed);
+        };
+        let Some(expected) = instance
+            .builtins()
+            .and_then(|builtins| instance.dict_get(builtins, name))
+        else {
+            return Err(BlockReason::UnsupportedInstruction);
+        };
+        intrinsic_guards.push((name_index, expected.as_ptr() as usize));
+    }
+    for &name_index in &plan.range_guards {
+        let Some(name) = code.name_at(name_index) else {
+            return Err(BlockReason::Malformed);
+        };
+        let Some(expected) = instance
+            .builtins()
+            .and_then(|builtins| instance.dict_get(builtins, name))
+        else {
+            return Err(BlockReason::UnsupportedInstruction);
+        };
+        intrinsic_guards.push((name_index, expected.as_ptr() as usize));
+    }
+    let module = wasm_codegen::emit(&plan, token, &intrinsics)?;
+    // SAFETY: 模块字节在本次调用期间存活；宿主只读这段线性内存。
+    let accepted =
+        unsafe { pa_host_jit_compile(token as i32, module.as_ptr(), module.len(), plan.nlocals as i32) };
+    if accepted == 0 {
+        Ok((
+            plan.nlocals,
+            crate::analysis::global_slots(&plan),
+            intrinsic_guards,
+            plan.extra_locals,
+            plan.initialized_locals.clone(),
+            plan.builtin_callables.clone(),
+            plan.object_globals.clone(),
+        ))
+    } else {
+        Err(BlockReason::UnsupportedTarget)
+    }
+}
+
+pub(crate) fn run<'a>(
+    instance: &'a Instance,
+    code: &CodeObject,
+    frame: &Frame,
+    token: u32,
+    nlocals: usize,
+    global_indices: &[usize],
+    intrinsic_guards: &[(usize, usize)],
+    extra_locals: usize,
+    initialized_locals: &[(usize, usize)],
+    builtin_callables: &[(usize, usize)],
+    object_globals: &[usize],
+) -> Option<Value<'a>> {
+    if instance.interrupted() {
+        return None;
+    }
+    if frame.local_count() != nlocals {
+        return None;
+    }
+    for &(name_index, expected) in intrinsic_guards {
+        let Some(name) = code.name_at(name_index) else {
+            return None;
+        };
+        let current = frame
+            .effective_globals()
+            .and_then(|globals| instance.dict_get(globals, name))
+            .or_else(|| {
+                instance
+                    .builtins()
+                    .and_then(|builtins| instance.dict_get(builtins, name))
+            });
+        let Some(current) = current else {
+            return None;
+        };
+        if current.as_ptr() as usize != expected {
+            return None;
+        }
+    }
+
+    let mut global_values = Vec::with_capacity(global_indices.len());
+    if !global_indices.is_empty() {
+        let mapping = frame.effective_globals()?;
+        for &name_index in global_indices {
+            let name = code.name_at(name_index)?;
+            if object_globals.contains(&name_index) {
+                let object = instance
+                    .dict_get(mapping, name)
+                    .or_else(|| {
+                        instance
+                            .builtins()
+                            .and_then(|builtins| instance.dict_get(builtins, name))
+                    })?;
+                global_values.push(object.as_ptr() as i64);
+                continue;
+            }
+            let object = instance.dict_get(mapping, name)?;
+            if instance.type_of(object) != instance.singletons().int_type() {
+                return None;
+            }
+            global_values.push(instance.int_value(object)?);
+        }
+    }
+    SCRATCH.with(|cell| {
+        let mut scratch = cell.borrow_mut();
+        let Scratch { locals, kinds, out, globals } = &mut *scratch;
+        locals.clear();
+        locals.resize(nlocals + 1 + CALL_SCRATCH, 0);
+        kinds.clear();
+        kinds.resize(nlocals + 1 + CALL_SCRATCH, KIND_UNBOUND);
+        out.clear();
+        out.push(0);
+        globals.clear();
+        globals.extend_from_slice(&global_values);
+        for slot in 0..nlocals {
+            match frame.local(slot) {
+                Ok(Some(raw)) => {
+                    if instance.type_of(raw) == instance.singletons().int_type() {
+                        locals[slot] = instance.int_value(raw)?;
+                        kinds[slot] = KIND_INT;
+                    } else {
+                        locals[slot] = raw.as_ptr() as i64;
+                        kinds[slot] = KIND_OBJECT;
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => return None,
+            }
+        }
+        for &(container_slot, hidden_slot) in initialized_locals {
+            let raw = match frame.local(container_slot) {
+                Ok(Some(raw)) => raw,
+                _ => return None,
+            };
+            let ty = instance.type_of(raw);
+            let list = instance.type_named("list")?;
+            let tuple = instance.type_named("tuple")?;
+            let range = instance.type_named("range")?;
+            let dict = instance.type_named("dict")?;
+            let set = instance.type_named("set")?;
+            let frozenset = instance.type_named("frozenset")?;
+            if ty != list && ty != tuple && ty != range && ty != dict && ty != set && ty != frozenset
+            {
+                return None;
+            }
+            locals[hidden_slot] = instance.length_of(raw)? as i64;
+            kinds[hidden_slot] = KIND_INT;
+        }
+        for &(name_index, expected) in builtin_callables {
+            let Some(name) = code.name_at(name_index) else {
+                return None;
+            };
+            let current = frame
+                .effective_globals()
+                .and_then(|globals| instance.dict_get(globals, name))
+                .or_else(|| {
+                    instance
+                        .builtins()
+                        .and_then(|builtins| instance.dict_get(builtins, name))
+                });
+            let Some(current) = current else {
+                return None;
+            };
+            if current.as_ptr() as usize != expected {
+                return None;
+            }
+        }
+        // SAFETY: 三个指针都指向本次调用存活的 `Vec`；宿主只在该调用期间使用。
+        let state = instance as *const Instance as i32;
+        let code_ptr = code as *const CodeObject as i32;
+        let _ = crate::call::take_error();
+        crate::attr::begin_frame();
+        let tag = unsafe {
+            pa_host_jit_run(
+                token as i32,
+                locals.as_ptr(),
+                kinds.as_ptr(),
+                out.as_mut_ptr(),
+                globals.as_ptr(),
+                state,
+                code_ptr,
+            )
+        };
+        match tag {
+            value if value == TAG_INT as i32 => {
+                crate::attr::commit_frame(instance, code);
+                Some(small_or_object(instance, out[0]))
+            }
+            value if value == TAG_BOOL as i32 => {
+                crate::attr::commit_frame(instance, code);
+                Some(Value::Bool(out[0] != 0))
+            }
+            value if value == TAG_OBJECT as i32 => {
+                let pointer = core::ptr::NonNull::new(out[0] as *mut Header)?;
+                Some(Value::Object(unsafe { PyRef::from_raw(pointer, instance) }))
+            }
+            value if value == TAG_RAISED as i32 => None,
+            _ => {
+                crate::attr::discard_frame();
+                None
+            }
+        }
+    })
+}

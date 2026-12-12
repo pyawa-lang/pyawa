@@ -152,10 +152,35 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                             what: "BINARY_OP 的 oparg 超出 get_nb_ops() 的范围（BC-39）",
                         })?;
 
-                    // **W2 / B**：`int ± int` 走标签字，结果小整数继续内联。
-                    if matches!(name, "NB_ADD" | "NB_SUBTRACT" | "NB_INPLACE_ADD" | "NB_INPLACE_SUBTRACT") {
+                    // **W2 / B**：`int` 的算术与位运算走标签字，结果小整数继续内联。
+                    //
+                    // 位运算只接 AND／OR／XOR：i64 的二补语结果与参照的**无限位**语义一致，
+                    // 而且结果必然落在 i64 内 ⇒ **不需要** `checked_`。移位不接（负移位报
+                    // `ValueError`、位移溢出要进大整数，是另一套语义面）；非精确 `int`
+                    // （`bool`／int 子类／大整数）由 `int_value` 给 `None` ⇒ 自动回落通用路，
+                    // 用户的 `__and__` 覆写不会被跳过。
+                    if matches!(
+                        name,
+                        "NB_ADD"
+                            | "NB_SUBTRACT"
+                            | "NB_INPLACE_ADD"
+                            | "NB_INPLACE_SUBTRACT"
+                            | "NB_AND"
+                            | "NB_INPLACE_AND"
+                            | "NB_OR"
+                            | "NB_INPLACE_OR"
+                            | "NB_XOR"
+                            | "NB_INPLACE_XOR"
+                    ) {
                         if let (Some(a), Some(b)) = (left_tag.int_value(instance), right_tag.int_value(instance)) {
-                            let value = if name.ends_with("ADD") { a.checked_add(b) } else { a.checked_sub(b) };
+                            let value = match name {
+                                "NB_ADD" | "NB_INPLACE_ADD" => a.checked_add(b),
+                                "NB_SUBTRACT" | "NB_INPLACE_SUBTRACT" => a.checked_sub(b),
+                                "NB_AND" | "NB_INPLACE_AND" => Some(a & b),
+                                "NB_OR" | "NB_INPLACE_OR" => Some(a | b),
+                                "NB_XOR" | "NB_INPLACE_XOR" => Some(a ^ b),
+                                _ => None,
+                            };
                             if let Some(value) = value {
                                 release_tagged(instance, left_tag);
                                 release_tagged(instance, right_tag);
@@ -172,7 +197,8 @@ pub(super) fn step_operators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame
                     let right = right_tag.into_owned_ptr(instance);
                     if name == "NB_SUBSCR" {
                         // 下标读：`[容器, 键]`（实测）
-                        let result = subscript_get(instance, left, right, opcode_number);
+                        // **阶段 0 形状 IC**：容器类型没变就跳过整条分派判定链。
+                        let result = subscript_get_cached(instance, frame.get(), left, right, opcode_number);
                         release(instance, left);
                         release(instance, right);
                         frame.get().push(result?)?;

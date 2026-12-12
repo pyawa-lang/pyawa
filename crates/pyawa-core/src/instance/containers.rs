@@ -25,6 +25,191 @@ impl Instance {
         Some(unsafe { &*object.as_ptr().cast::<ListObject>() }.items().to_vec())
     }
 
+    /// **只读序列元素**（JIT 快路）：精确 `list`／`tuple` 的精确 `int` 元素。
+    ///
+    /// - 只接**精确类型**（子类可能覆写 `__getitem__` ⇒ 不碰）；
+    /// - 负下标按 Python 口径；越界／非精确 int／非 list/tuple ⇒ `None`；
+    /// - 不跑用户代码、不返回新引用（元素由容器持有，调用方只在容器存活期内用值）。
+    pub fn sequence_int_at(&self, object: NonNull<Header>, index: i64) -> Option<i64> {
+        let list_type = self.hot_type(HotId::List)?;
+        let tuple_type = self.hot_type(HotId::Tuple)?;
+        let range_type = self.hot_type(HotId::Range);
+        let ty = self.type_of(object);
+        if Some(ty) == range_type {
+            // SAFETY: 类型身份已确认。
+            let range = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::RangeObject>() };
+            if range.long_range() {
+                return None;
+            }
+            let count = range.count();
+            let index = if index < 0 { index + count } else { index };
+            if index < 0 || index >= count {
+                return None;
+            }
+            return range
+                .start()
+                .checked_add(index.checked_mul(range.step())?);
+        }
+        // SAFETY: 类型身份已确认。
+        let item = if ty == list_type {
+            let items = unsafe { &*object.as_ptr().cast::<ListObject>() }.items();
+            let index = if index < 0 { index + items.len() as i64 } else { index };
+            let index = usize::try_from(index).ok()?;
+            items.get(index).copied()
+        } else if ty == tuple_type {
+            let tuple = unsafe { &*object.as_ptr().cast::<TupleObject>() };
+            let index = if index < 0 { index + tuple.len() as i64 } else { index };
+            let index = usize::try_from(index).ok()?;
+            tuple.item(index)
+        } else {
+            return None;
+        };
+        let value = item?;
+        if self.type_of(value) != self.singletons().int_type() {
+            return None;
+        }
+        self.int_value(value)
+    }
+
+    /// **for-each 的“第 index 个元素”**（JIT）：list/tuple/range 走 `sequence_int_at`；
+    /// 精确 dict 取第 index 个**键**（只接精确 int 键）；精确 set/frozenset 取第 index 个元素
+    /// （只接精确 int 元素）。顺序与解释器迭代的底层存储顺序一致。
+    pub fn iter_int_at(&self, object: NonNull<Header>, index: i64) -> Option<i64> {
+        match self.iter_value_at(object, index)? {
+            (value, 0) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// **for-each 的“第 index 个元素”（含对象）**：返回 `(payload, kind)`。
+    ///
+    /// kind `0` = 精确 int（payload 是值）；kind `3` = 对象（payload 是**借用**指针）。
+    /// list/tuple/range 先走 int 快路；list/tuple 的非 int 元素、dict 的键、set/frozenset 的
+    /// 元素都可返回对象（只用于只读 body，例如 `len(x)`）。
+    pub fn iter_value_at(&self, object: NonNull<Header>, index: i64) -> Option<(i64, u8)> {
+        if let Some(value) = self.sequence_int_at(object, index) {
+            return Some((value, 0));
+        }
+        let ty = self.type_of(object);
+        let list_type = self.hot_type(HotId::List);
+        let tuple_type = self.hot_type(HotId::Tuple);
+        let dict_type = self.hot_type(HotId::Dict);
+        let set_type = self.hot_type(HotId::Set);
+        let frozen_type = self.hot_type(HotId::FrozenSet);
+        let element = if Some(ty) == list_type {
+            // SAFETY: 类型身份已确认。
+            let items = unsafe { &*object.as_ptr().cast::<ListObject>() }.items();
+            let normalized = if index < 0 {
+                index + items.len() as i64
+            } else {
+                index
+            };
+            let index = usize::try_from(normalized).ok()?;
+            *items.get(index)?
+        } else if Some(ty) == tuple_type {
+            // SAFETY: 类型身份已确认。
+            let tuple = unsafe { &*object.as_ptr().cast::<TupleObject>() };
+            let normalized = if index < 0 {
+                index + tuple.len() as i64
+            } else {
+                index
+            };
+            let index = usize::try_from(normalized).ok()?;
+            tuple.item(index)?
+        } else if Some(ty) == dict_type {
+            // SAFETY: 同上。
+            let entries = unsafe { &*object.as_ptr().cast::<DictObject>() }.entries();
+            let normalized = if index < 0 {
+                index + entries.len() as i64
+            } else {
+                index
+            };
+            let index = usize::try_from(normalized).ok()?;
+            entries.get(index)?.0
+        } else if Some(ty) == set_type || Some(ty) == frozen_type {
+            // SAFETY: set/frozenset 布局同形。
+            let items = unsafe { &*object.as_ptr().cast::<SetObject>() }.items().to_vec();
+            let normalized = if index < 0 {
+                index + items.len() as i64
+            } else {
+                index
+            };
+            let index = usize::try_from(normalized).ok()?;
+            *items.get(index)?
+        } else {
+            return None;
+        };
+        if self.type_of(element) == self.singletons().int_type() {
+            Some((self.int_value(element)?, 0))
+        } else {
+            Some((element.as_ptr() as i64, 3))
+        }
+    }
+
+    /// **只读/只写 list 的精确 int 元素**（JIT 快路）：写第 `index` 项为 `payload`。
+    ///
+    /// 只接**精确 list**（不碰子类的 `__setitem__`）；负下标按 Python 口径；越界 ⇒ `false`
+    /// （调用方回落，让解释器抛 `IndexError`）。新 int 由本方法创建，字典/list 接管引用。
+    pub fn list_int_set(&self, list: NonNull<Header>, index: i64, payload: i64) -> bool {
+        let Some(list_type) = self.hot_type(HotId::List) else {
+            return false;
+        };
+        if self.type_of(list) != list_type {
+            return false;
+        }
+        let Some(length) = self.length_of(list) else {
+            return false;
+        };
+        let index = if index < 0 { index + length as i64 } else { index };
+        let Ok(index) = usize::try_from(index) else {
+            return false;
+        };
+        if index >= length {
+            return false;
+        }
+        let value = self.new_int(payload);
+        // SAFETY: 类型身份刚确认是精确 list。
+        let replaced = unsafe { &*list.as_ptr().cast::<ListObject>() }.replace(index, value);
+        let Some(old) = replaced else {
+            self.release(value);
+            return false;
+        };
+        self.release(old);
+        true
+    }
+
+    /// **只读/只写 dict 的字符串键 + 精确 int 值**（JIT 快路）。
+    ///
+    /// 只接**精确 dict**（子类可能覆写 `__getitem__`/`__setitem__`）与精确 `str` 键；
+    /// 不跑用户代码。写时 core 创建新 int，dict 接管引用。
+    pub fn dict_text_int_get(&self, mapping: NonNull<Header>, key: &str) -> Option<i64> {
+        let Some(dict_type) = self.type_named("dict") else {
+            return None;
+        };
+        if self.type_of(mapping) != dict_type {
+            return None;
+        }
+        let value = self.dict_get(mapping, key)?;
+        if self.type_of(value) != self.singletons().int_type() {
+            return None;
+        }
+        self.int_value(value)
+    }
+
+    /// 写 dict 的字符串键为精确 int；只接精确 dict。
+    pub fn dict_text_int_set(&self, mapping: NonNull<Header>, key: &str, payload: i64) -> bool {
+        let Some(dict_type) = self.type_named("dict") else {
+            return false;
+        };
+        if self.type_of(mapping) != dict_type {
+            return false;
+        }
+        let value = self.new_int(payload);
+        self.dict_set(mapping, key, value);
+        self.release(value);
+        true
+    }
+
     /// 摊开一个 `dict` 的键值对。
     pub fn dict_entries(
         &self,
@@ -194,6 +379,11 @@ impl Instance {
             // SAFETY: 同上。
             return Some(unsafe { &*object.as_ptr().cast::<TupleObject>() }.len());
         }
+        if Some(ty) == self.hot_type(HotId::Range) {
+            // SAFETY: 类型身份已确认。
+            let range = unsafe { &*object.as_ptr().cast::<crate::builtin_objects::RangeObject>() };
+            return usize::try_from(range.count()).ok();
+        }
         None
     }
 
@@ -297,6 +487,42 @@ impl Instance {
         // SAFETY: 调用方保证 mapping 存活。
         let dict = unsafe { &*mapping.as_ptr().cast::<DictObject>() };
         dict.insert_hashed(stored_key, value, hash);
+    }
+
+    /// 读 dict 的**精确 int 键**为精确 int 值；只接精确 dict（JIT 快路）。
+    pub fn dict_int_int_get(&self, mapping: NonNull<Header>, key: i64) -> Option<i64> {
+        let dict_type = self.type_named("dict")?;
+        if self.type_of(mapping) != dict_type {
+            return None;
+        }
+        let hash = crate::executor::values::hash_i64(key);
+        let probe = self.new_int(key);
+        let position = self.dict_lookup_hashed(mapping, hash, |existing| {
+            crate::executor::values_equal_public(self, existing, probe).unwrap_or(false)
+        });
+        // SAFETY: probe 是本次新建的引用，比较完归还。
+        unsafe { self.release_object(probe.as_ptr()) };
+        let position = position?;
+        // SAFETY: 类型身份已确认。
+        let dict = unsafe { &*mapping.as_ptr().cast::<DictObject>() };
+        let value = dict.entry(position)?.1;
+        if self.type_of(value) != self.singletons().int_type() {
+            return None;
+        }
+        self.int_value(value)
+    }
+
+    /// 写 dict 的**精确 int 键**为精确 int 值；只接精确 dict（JIT 快路）。
+    pub fn dict_int_int_set(&self, mapping: NonNull<Header>, key: i64, payload: i64) -> bool {
+        let Some(dict_type) = self.type_named("dict") else {
+            return false;
+        };
+        if self.type_of(mapping) != dict_type {
+            return false;
+        }
+        let value = self.new_int(payload);
+        self.dict_set_int(mapping, key, value);
+        true
     }
 
     /// 往 `dict` 里按**整数**键写一个值（**接管** `value`；`errorcode` 这类用）。
@@ -471,12 +697,24 @@ impl Instance {
         mapping: NonNull<Header>,
         key: NonNull<Header>,
     ) -> Result<Option<usize>, crate::ExecError> {
-        match crate::executor::values::key_hash_checked(self, key)? {
+        // **round 343 快路**：精确 `int` 键的哈希直接算（见 `exact_int_key_hash`）。通用路要经过
+        // `IntValue → BigInt → f64`，而 `BigInt` 的载荷是 `Vec<u32>` ⇒ **每探一个整数键分配一次**。
+        let hash = match crate::executor::values::exact_int_key_hash(self, key) {
+            Some(hash) => Some(hash),
+            None => crate::executor::values::key_hash_checked(self, key)?,
+        };
+        match hash {
             Some(hash) => {
                 // 闭包是 `Fn`（不是 `FnMut`）⇒ 用 `RefCell` 记异常 ✓。
                 let error: core::cell::RefCell<Option<crate::ExecError>> =
                     core::cell::RefCell::new(None);
                 let found = self.dict_lookup_hashed(mapping, hash, |existing| {
+                    // **round 343 快路**：同一哈希的候选若两边都是精确 `int`，比值就够了 ——
+                    // 不必再走 `equality_public` 的类型判定（`bool`／int 子类／外部对象
+                    // 仍然交回通用路，`True == 1` 一类语义一字不改）。
+                    if let Some(same) = crate::executor::values::exact_int_equal(self, existing, key) {
+                        return same;
+                    }
                     match crate::executor::protocol::equality_public(self, existing, key) {
                         Ok(same) => same,
                         Err(raised) => {

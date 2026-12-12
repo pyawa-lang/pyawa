@@ -118,7 +118,9 @@ step "python3 tools/check_corpus_floor.py" python3 tools/check_corpus_floor.py |
 if [ "$FAILED" = "1" ]; then echo "slowcheck: 红 ✗（第 $STEP_NO 项）  墙钟 $(( $(date +%s) - START ))s"; exit "$STEP_NO"; fi
 # ⑨⑩ **并行执行**（闸门提速；两条命令互相独立、各自判退出码 ⇒ 判定口径不变 ✓）。
 begin=$(date +%s)
-( cargo test "${CARGO_TEST_PROFILE[@]}" -p pyawa-abi --test conformance >"$LOGDIR/9.log" 2>&1 ) &
+# ⑨ **`G1` 双模式**（`DESIGN-JIT` §6）：同一命令里先关态、再 `PYAWA_JIT=1`；两次都绿才算过。
+( cargo test "${CARGO_TEST_PROFILE[@]}" -p pyawa-abi --test conformance >"$LOGDIR/9.log" 2>&1 && \
+  env PYAWA_JIT=1 cargo test "${CARGO_TEST_PROFILE[@]}" -p pyawa-abi --test conformance >>"$LOGDIR/9.log" 2>&1 ) &
 _PID9=$!
 ( env PYAWA_DANGLING=1 cargo test "${CARGO_TEST_PROFILE[@]}" -p pyawa-abi --test conformance >"$LOGDIR/10.log" 2>&1 ) &
 _PID10=$!
@@ -128,9 +130,9 @@ end=$(date +%s)
 _ELAPSED=$((end - begin))
 STEP_NO=$((STEP_NO + 1))
 if [ "$_RC9" = "0" ]; then
-  [ "$QUIET" = "0" ] && printf '%2d/12 ✓ %-58s %3ds（与 ⑩ 并行，合计墙钟）\n' "$STEP_NO" "cargo test -p pyawa-abi --test conformance" "$_ELAPSED"
+  [ "$QUIET" = "0" ] && printf '%2d/12 ✓ %-58s %3ds（与 ⑩ 并行，合计墙钟）\n' "$STEP_NO" "cargo test -p pyawa-abi --test conformance（关／PYAWA_JIT=1）" "$_ELAPSED"
 else
-  printf '%2d/12 ✗ %-58s %3ds（与 ⑩ 并行；日志 %s）\n' "$STEP_NO" "cargo test -p pyawa-abi --test conformance" "$_ELAPSED" "$LOGDIR/9.log"
+  printf '%2d/12 ✗ %-58s %3ds（与 ⑩ 并行；日志 %s）\n' "$STEP_NO" "cargo test -p pyawa-abi --test conformance（关／PYAWA_JIT=1）" "$_ELAPSED" "$LOGDIR/9.log"
   tail -20 "$LOGDIR/9.log"
   FAILED=1
 fi

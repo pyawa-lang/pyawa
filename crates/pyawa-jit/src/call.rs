@@ -1,0 +1,334 @@
+//! **调用桥**（`DESIGN-JIT` §7）：JIT 影子参数 ↔ 解释器调用，异常经 `JitOutcome::Raised` 交回。
+//!
+//! 只用于**尾调用**：调用成功后整帧就返回；异常也不再回落重跑（避免重复副作用）。
+
+use core::ptr::NonNull;
+use std::cell::RefCell;
+
+use pyawa_core::{CodeObject, ExecError, Header, Instance, PyRef, Value};
+
+/// 结果标签：回落。
+#[allow(dead_code)] // native codegen 用；wasm codegen 不直接引用。
+pub const TAG_FALLBACK: u64 = 0;
+/// 结果标签：int。
+pub const TAG_INT: u64 = 1;
+/// 结果标签：bool。
+pub const TAG_BOOL: u64 = 2;
+/// 结果标签：对象（`out[0]` 是调用 helper 交出的新引用）。
+pub const TAG_OBJECT: u64 = 3;
+/// 结果标签：调用抛异常（异常在 [`take_error`]，**不回落**）。
+pub const TAG_RAISED: u64 = 4;
+/// 尾调用参数在影子数组里的最大槽数（`CALL` oparg 上限）。
+pub const CALL_SCRATCH: usize = 16;
+
+const KIND_INT: u8 = 0;
+const KIND_OBJECT: u8 = 3;
+
+thread_local! {
+    static LAST_ERROR: RefCell<Option<ExecError>> = const { RefCell::new(None) };
+}
+
+/// 取走并清空调用异常；`None` ＝ 这次 `None` 结果是普通回落。
+pub fn take_error() -> Option<ExecError> {
+    LAST_ERROR.with(|cell| cell.borrow_mut().take())
+}
+
+fn set_error(error: ExecError) {
+    LAST_ERROR.with(|cell| *cell.borrow_mut() = Some(error));
+}
+
+/// **共享尾调用实现**：native helper 与 wasm 导出都走这里。
+pub fn call_tail_values(
+    instance: &Instance,
+    code: &CodeObject,
+    callable_payload: i64,
+    callable_kind: i64,
+    args: &[(i64, u8)],
+    out: *mut i64,
+) -> i64 {
+    if args.len() > CALL_SCRATCH {
+        return 0;
+    }
+    // `out == null` = **丢弃结果**模式：调用成功后把结果 Value 丢掉（不交出引用），
+    // 只返回成功/异常标签；调用者随后可以安全地继续（结果已无所有权）。
+    let discard = out.is_null();
+    let callable = if callable_kind == i64::from(KIND_OBJECT) {
+        let Some(pointer) = NonNull::new(callable_payload as *mut Header) else {
+            return 0;
+        };
+        pointer
+    } else {
+        instance.singletons().small_int(0).expect("0 是小整数")
+    };
+    let mut values = Vec::with_capacity(args.len());
+    for &(payload, kind) in args {
+        match kind {
+            KIND_INT => {
+                if (pyawa_core::SMALL_INT_MIN..=pyawa_core::SMALL_INT_MAX).contains(&payload) {
+                    values.push(Value::small_int(payload));
+                } else {
+                    let pointer = instance.new_int(payload);
+                    // SAFETY: `new_int` 返回新引用。
+                    values.push(Value::Object(unsafe { PyRef::from_raw(pointer, instance) }));
+                }
+            }
+            1 => values.push(Value::Bool(payload != 0)),
+            KIND_OBJECT => {
+                let Some(pointer) = NonNull::new(payload as *mut Header) else {
+                    return 0;
+                };
+                // SAFETY: 帧持有这份借用；retain 取得一份新引用。
+                let held = instance.retain(pointer);
+                values.push(Value::Object(unsafe { PyRef::from_raw(held, instance) }));
+            }
+            _ => return 0,
+        }
+    }
+    crate::attr::commit_frame(instance, code);
+    match instance.call_for_jit(callable, values) {
+        Ok(value) => {
+            if discard {
+                drop(value);
+                return TAG_INT as i64;
+            }
+            let tag = match value {
+                Value::Int(payload) => {
+                    unsafe { *out = payload };
+                    TAG_INT
+                }
+                Value::Bool(flag) => {
+                    unsafe { *out = if flag { 1 } else { 0 } };
+                    TAG_BOOL
+                }
+                Value::None => {
+                    let pointer = instance.retain(instance.singletons().none());
+                    unsafe { *out = pointer.as_ptr() as i64 };
+                    TAG_OBJECT
+                }
+                Value::Object(reference) => {
+                    unsafe { *out = reference.into_raw().as_ptr() as i64 };
+                    TAG_OBJECT
+                }
+            };
+            tag as i64
+        }
+        Err(error) => {
+            set_error(error);
+            TAG_RAISED as i64
+        }
+    }
+}
+
+/// `sum(iterable[, start])` 的共享实现：精确容器 + 精确 int 元素 + checked_add。
+fn sum_iterable(instance: &Instance, object: NonNull<Header>, start: i64) -> Option<i64> {
+    let ty = instance.type_of(object);
+    let mut supported = false;
+    for name in ["list", "tuple", "range", "dict", "set", "frozenset"] {
+        if instance.type_named(name) == Some(ty) {
+            supported = true;
+            break;
+        }
+    }
+    if !supported {
+        return None;
+    }
+    let length = instance.length_of(object)?;
+    let mut total = start;
+    for index in 0..length {
+        let (value, kind) = instance.iter_value_at(object, index as i64)?;
+        if kind == 0 {
+            total = total.checked_add(value)?;
+        } else {
+            // Python 的 bool 是 int：True/False 按 1/0 求和（其它对象仍回落）。
+            let pointer = NonNull::new(value as *mut Header)?;
+            let bool_type = instance.type_named("bool")?;
+            if instance.type_of(pointer) != bool_type {
+                return None;
+            }
+            let flag = instance.bool_value(pointer)?;
+            total = total.checked_add(i64::from(flag))?;
+        }
+    }
+    Some(total)
+}
+
+/// 纯内建 `len`/`abs` 的求值（无副作用；失败返回 0 让整帧回落）。
+pub fn intrinsic_value(
+    instance: &Instance,
+    intrinsic: i64,
+    a_payload: i64,
+    a_kind: i64,
+    b_payload: i64,
+    b_kind: i64,
+    c_payload: i64,
+    c_kind: i64,
+    out: *mut i64,
+) -> i64 {
+    if out.is_null() {
+        return 0;
+    }
+    match intrinsic {
+        1 => {
+            if a_kind != i64::from(KIND_OBJECT) {
+                return 0;
+            }
+            let Some(object) = NonNull::new(a_payload as *mut Header) else {
+                return 0;
+            };
+            let ty = instance.type_of(object);
+            for name in ["list", "tuple", "str", "dict", "bytes", "bytearray"] {
+                if instance.type_named(name) == Some(ty) {
+                    let Some(length) = instance.length_of(object) else {
+                        return 0;
+                    };
+                    unsafe { *out = length as i64 };
+                    return 1;
+                }
+            }
+            0
+        }
+        2 => {
+            if a_kind != 0 && a_kind != 1 {
+                return 0;
+            }
+            let Some(value) = a_payload.checked_abs() else {
+                return 0;
+            };
+            unsafe { *out = value };
+            1
+        }
+        3 | 4 => {
+            if (a_kind != 0 && a_kind != 1) || (b_kind != 0 && b_kind != 1) {
+                return 0;
+            }
+            let value = if intrinsic == 3 {
+                a_payload.min(b_payload)
+            } else {
+                a_payload.max(b_payload)
+            };
+            unsafe { *out = value };
+            1
+        }
+        12 => {
+            if a_kind != i64::from(KIND_OBJECT) {
+                return 0;
+            }
+            let Some(object) = NonNull::new(a_payload as *mut Header) else {
+                return 0;
+            };
+            let Some(total) = sum_iterable(instance, object, 0) else {
+                return 0;
+            };
+            unsafe { *out = total };
+            1
+        }
+        13 => {
+            if a_kind != i64::from(KIND_OBJECT) || (b_kind != 0 && b_kind != 1) {
+                return 0;
+            }
+            let Some(object) = NonNull::new(a_payload as *mut Header) else {
+                return 0;
+            };
+            let Some(total) = sum_iterable(instance, object, b_payload) else {
+                return 0;
+            };
+            unsafe { *out = total };
+            1
+        }
+        11 => {
+            if (a_kind != 0 && a_kind != 1)
+                || (b_kind != 0 && b_kind != 1)
+                || (c_kind != 0 && c_kind != 1)
+                || b_payload < 0
+                || c_payload <= 0
+            {
+                return 0;
+            }
+            let modulus = c_payload as u128;
+            let mut base = (a_payload.rem_euclid(c_payload)) as u128;
+            let mut exponent = b_payload as u128;
+            let mut accumulator = 1u128 % modulus;
+            while exponent > 0 {
+                if exponent & 1 != 0 {
+                    accumulator = accumulator * base % modulus;
+                }
+                base = base * base % modulus;
+                exponent >>= 1;
+            }
+            let Ok(value) = i64::try_from(accumulator) else {
+                return 0;
+            };
+            unsafe { *out = value };
+            1
+        }
+        10 => {
+            if (a_kind != 0 && a_kind != 1) || (b_kind != 0 && b_kind != 1) {
+                return 0;
+            }
+            let Ok(exponent) = u32::try_from(b_payload) else {
+                return 0;
+            };
+            let Some(value) = a_payload.checked_pow(exponent) else {
+                return 0;
+            };
+            unsafe { *out = value };
+            1
+        }
+        8 | 9 => {
+            if (a_kind != 0 && a_kind != 1)
+                || (b_kind != 0 && b_kind != 1)
+                || (c_kind != 0 && c_kind != 1)
+            {
+                return 0;
+            }
+            let value = if intrinsic == 8 {
+                a_payload.min(b_payload).min(c_payload)
+            } else {
+                a_payload.max(b_payload).max(c_payload)
+            };
+            unsafe { *out = value };
+            1
+        }
+        5 => {
+            if a_kind != 0 && a_kind != 1 {
+                return 0;
+            }
+            unsafe { *out = a_payload };
+            1
+        }
+        6 => {
+            if a_kind != i64::from(KIND_OBJECT) {
+                return 0;
+            }
+            let Some(object) = NonNull::new(a_payload as *mut Header) else {
+                return 0;
+            };
+            let Some(str_type) = instance.type_named("str") else {
+                return 0;
+            };
+            if instance.type_of(object) != str_type {
+                return 0;
+            }
+            let Some(text) = instance.text_of(object) else {
+                return 0;
+            };
+            let mut chars = text.chars();
+            let Some(character) = chars.next() else {
+                return 0;
+            };
+            if chars.next().is_some() {
+                return 0;
+            }
+            unsafe { *out = character as i64 };
+            1
+        }
+        7 => {
+            if a_kind != 0 && a_kind != 1 {
+                return 0;
+            }
+            unsafe { *out = i64::from(a_payload != 0) };
+            1
+        }
+        _ => 0,
+    }
+}

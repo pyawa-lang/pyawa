@@ -2842,6 +2842,20 @@ fn run_frame<'a>(
     // SAFETY: 帧存活，code object 由其持有。
     let code: &'a CodeObject = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
     let frame = &slot.frame;
+    // **ADR-006／`DESIGN-JIT` §4.3**：JIT 接缝**只在帧起点**问一次（`ip == 0` 且未挂起）。
+    // 关态（默认）这里只多一次 `Cell::get()`（`G9` 的 off-path 成本）；`Compiled` 的返回值
+    // 与解释器自己跑完 `RETURN_VALUE` 走**同一条**收编路径（下面的 `FrameEvent::Return` 消费方）。
+    if let Some(entry) = instance.jit_entry() {
+        let current = frame.get();
+        if current.instruction_pointer() == 0 && !current.is_suspended() {
+            match entry(instance, code, current) {
+                crate::JitOutcome::Compiled(value) => return Ok(FrameEvent::Return(value)),
+                // 异常已由 JIT 的调用 helper 保活 ⇒ 直接交给上层，**不再回落重跑**。
+                crate::JitOutcome::Raised(error) => return Err(error),
+                crate::JitOutcome::Fallback => {}
+            }
+        }
+    }
     crate::executor::quickening::ensure(instance, code);
     // **W4b-1**：计划建好后不可变；无融合的 code 完全跳过 `try_execute`。
     let quick_plan = code.quick_plan_ptr();

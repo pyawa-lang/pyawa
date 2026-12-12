@@ -37,6 +37,9 @@ function main() {
   // `pyawa_host` 的 import 面＝E2（宿主调用）＋ E4（JS clock 三条）；E2 只需前者，clock 给占位。
   const imports = {
     pyawa_host: {
+      // JIT 未启用（真宿主见 E10 `e10_js_jit.js`）：编译一律拒绝、执行一律回落。
+      pa_host_jit_compile: () => 1,
+      pa_host_jit_run: () => 0,
       clock_now_ns: () => 0n,
       clock_monotonic_ns: () => 0n,
       clock_sleep_ns: () => {},
@@ -57,7 +60,16 @@ function main() {
 
   const module = new WebAssembly.Module(fs.readFileSync(wasmPath));
   const moduleImports = WebAssembly.Module.imports(module);
-  const expectedImports = ['pa_host_slot_call', 'clock_now_ns', 'clock_monotonic_ns', 'clock_sleep_ns', 'fs_write'];
+  // E10（`DESIGN-JIT` §11）给 `pyawa_host` 加了 JIT 的两条 import ⇒ 导入面固定为 7 条。
+  const expectedImports = [
+    'pa_host_slot_call',
+    'clock_now_ns',
+    'clock_monotonic_ns',
+    'clock_sleep_ns',
+    'fs_write',
+    'pa_host_jit_compile',
+    'pa_host_jit_run',
+  ];
   const actualImports = moduleImports.map((entry) => `${entry.module}.${entry.name}`).sort();
   if (actualImports.join(',') !== expectedImports.map((name) => `pyawa_host.${name}`).sort().join(',')) {
     fail(`import 面不符：${JSON.stringify(moduleImports)}`);

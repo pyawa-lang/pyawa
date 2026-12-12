@@ -11,7 +11,16 @@
 #     `pyawa-core` → `pyawa-capabilities`（VM 要"判定"就需要槽位形状，`DESIGN.md` §13-21）
 #     `pyawa-abi` → `pyawa-core`（对外出口驱动 `Instance`，`AB-55`）
 #     `pyawa-runtime` 是组合根，依赖各 crate
-# 因此当前 **crate 之间仍零依赖**，这是有意的空档，不是遗漏。
+# 因此 crate 之间只有下面几条依赖边，这是有意的空档，不是遗漏：
+#   `pyawa-core → pyawa-capabilities`、`pyawa-stdlib → core ＋ capabilities`、
+#   `pyawa-abi → core ＋ capabilities ＋ stdlib`、`pyawa-lsp → core`、
+#   `pyawa-runtime → 上面各 crate`（组合根）；
+#   `ADR-006` 追加的 `pyawa-jit → pyawa-core`（单向；core 永不回指，组合根按
+#   `cfg(not(target_arch = "wasm32"))` 装配）。
+#   `pyawa-jit` 是**唯一**带第三方依赖的非核心 crate（Cranelift，锁 `0.138.0`；许可
+#   Apache-2.0 WITH LLVM-exception），核心五 crate 的依赖面不受影响（`T-CX-17`）。
+#   `pyawa-abi` 对 `pyawa-jit` 只有一条 **dev-dependency**（`G1` 双模式对拍 harness 的
+#   测试装配），不进交付依赖图；交付侧仍是 `pyawa-runtime → pyawa-jit` 一条边。
 
 [workspace]
 resolver = "3"

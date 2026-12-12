@@ -1140,6 +1140,9 @@ def check_core_zero_deps() -> list[str]:
     import tomllib
 
     core = ("pyawa-core", "pyawa-abi", "pyawa-stdlib", "pyawa-runtime", "pyawa-capabilities")
+    # `CX-27` 禁的是**第三方**：workspace 内部成员（`pyawa-jit` 是可选加速器，非核心五 crate）
+    # 一律合法。名单之外的才需要逐 crate 的 `extra` 白名单。
+    workspace_internal = set(core) | {"pyawa-jit", "pyawa-lsp"}
     # 每个 crate 允许的第三方（workspace 内部依赖一律允许）
     extra = {
         "pyawa-core": set(),
@@ -1155,7 +1158,7 @@ def check_core_zero_deps() -> list[str]:
             continue
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         for dep in data.get("dependencies", {}):
-            if dep not in core and dep not in extra.get(name, set()):
+            if dep not in workspace_internal and dep not in extra.get(name, set()):
                 failures.append(
                     f"crates/{name}/Cargo.toml: 依赖 {dep} 越出 `CX-27` 的白名单（`T-CX-17`）"
                 )

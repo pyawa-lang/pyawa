@@ -225,16 +225,36 @@ impl TextProtocol {
     }
 }
 
+/// **按字节码偏移的"安全形状"缓存**（`W3a` 起：属性；阶段 0 起：下标分派路线）。
+///
+/// 一张表按 `kind` 分用 —— 同一偏移只会属于一条指令，所以互不干扰，也不必为下标
+/// 另开一个 `Vec`（第 339 轮的教训：往帧里塞新结构要按字节算）。
+///
+/// | `kind` | 含义 | 用到的字段 |
+/// |---|---|---|
+/// | 0 | 空 | — |
+/// | 1 | `LOAD_ATTR` 的实例属性形状 | `mapping_address`／`mapping_version`／`position`（键位置） |
+/// | 2 | `STORE_ATTR` 的实例属性形状 | 同上 |
+/// | 3 | `LOAD_GLOBAL` 的全局映射位置 | 同上 |
+/// | 6 | `BINARY_OP`／`NB_SUBSCR` 的下标读路线 | `position`（`SubscriptRoute::code`） |
+/// | 7 | `STORE_SUBSCR` 的下标写路线 | `position`（`SubscriptRoute::code`） |
+///
+/// 4／5 **不在本表**：那是 `CodeObject` 的 `AttrInline`（`LOAD_NAME`／`STORE_NAME` 位置、
+/// `LOAD_ATTR` 方法 IC）自己的编号，两张表按不同键分槽，别混着读。
+///
+/// 守卫统一是「类型指针 ＋ `Instance::type_version()`」——任何类字典**或实例字典**
+/// 变更都会让版本前进，因此缓存只可能**多失效**，不会漏失效。
 #[derive(Clone, Copy, Default)]
-pub struct AttrCacheEntry {
-    /// 0 空；1 LOAD_ATTR 安全形状；2 STORE_ATTR 安全形状。
+pub struct ShapeCacheEntry {
+    /// 见类型文档的分用表。
     pub kind: u8,
     pub type_address: usize,
     /// 实例级全局类型版本（任何类型字典变更即失效）。
     pub type_version: u64,
-    /// 实例字典地址／结构版本／键位置（仅 kind==1）。
+    /// 实例字典地址／结构版本（仅 kind 1／2）。
     pub mapping_address: usize,
     pub mapping_version: u64,
+    /// kind 1／2：实例字典里的键位置；kind 3／4：下标分派路线（`SubscriptRoute` 的 `u8`）。
     pub position: usize,
 }
 
@@ -256,8 +276,9 @@ py_object! {
         code: RefCell<Option<NonNull<Header>>>,
         /// **BC-42**／**BC-44**：局部槽数组，长度 = `co_nlocals`。
         locals: UnsafeCell<Vec<Option<NonNull<Header>>>>,
-        /// **W3a**：按指令偏移缓存属性安全形状（不改字节码/ABI）。
-        attr_cache: RefCell<Vec<AttrCacheEntry>>,
+        /// **W3a**／阶段 0：按指令偏移缓存"安全形状"（属性读写 ＋ 下标分派路线；
+        /// 见 [`ShapeCacheEntry`] 的分用表）。不改字节码／ABI。
+        shape_cache: RefCell<Vec<ShapeCacheEntry>>,
         /// **`LOAD_NAME`／`STORE_NAME` 的落点**：类体／模块帧的"局部变量"是一个**映射**
         /// （`dict`），而不是槽数组——`__build_class__` 把类命名空间交给类体帧。
         namespace: RefCell<Option<NonNull<Header>>>,
@@ -494,7 +515,7 @@ impl Frame {
             code: RefCell::new(Some(code_reference)),
             f_back: RefCell::new(None),
             locals: UnsafeCell::new(locals),
-            attr_cache: RefCell::new(Vec::new()),
+            shape_cache: RefCell::new(Vec::new()),
             namespace: RefCell::new(None),
             globals: RefCell::new(None),
             stack: UnsafeCell::new(info.take_frame_stack(info.stacksize())),
@@ -535,7 +556,7 @@ impl Frame {
         *frame.code.borrow_mut() = Some(code_header);
         *frame.f_back.borrow_mut() = None;
         *frame.locals_mut() = locals;
-        frame.attr_cache.borrow_mut().clear();
+        frame.shape_cache.borrow_mut().clear();
         *frame.namespace.borrow_mut() = None;
         *frame.globals.borrow_mut() = None;
         *frame.stack_mut() = info.take_frame_stack(info.stacksize());
@@ -637,23 +658,23 @@ impl Frame {
         self.stack_ref().len()
     }
 
-    /// **BC-43**：入栈。`value` 是**新引用**（`OM-16`），成功后由帧托管；
-    /// 失败（栈满）时**引用仍归调用方**。
-    /// **W3a**：按指令字节偏移取属性形状缓存（0 表示未缓存）。
-    pub(crate) fn attr_cache_entry(&self, offset: usize) -> AttrCacheEntry {
-        self.attr_cache.borrow().get(offset / 2).copied().unwrap_or_default()
+    /// **W3a**：按指令字节偏移取"安全形状"缓存（`kind == 0` 表示这个偏移还没缓存过）。
+    pub(crate) fn shape_cache_entry(&self, offset: usize) -> ShapeCacheEntry {
+        self.shape_cache.borrow().get(offset / 2).copied().unwrap_or_default()
     }
 
-    pub(crate) fn set_attr_cache_entry(&self, offset: usize, entry: AttrCacheEntry) {
-        let mut cache = self.attr_cache.borrow_mut();
+    /// 写入"安全形状"缓存（偏移按 2 字节指令对齐，所以索引是 `offset / 2`）。
+    pub(crate) fn set_shape_cache_entry(&self, offset: usize, entry: ShapeCacheEntry) {
+        let mut cache = self.shape_cache.borrow_mut();
         let index = offset / 2;
         if cache.len() <= index {
-            cache.resize(index + 1, AttrCacheEntry::default());
+            cache.resize(index + 1, ShapeCacheEntry::default());
         }
         cache[index] = entry;
     }
 
-    /// 压入对象指针槽（`value` 须已是本帧要托管的那份引用）。
+    /// **BC-43**：入栈。`value` 是**新引用**（`OM-16`），成功后由帧托管；
+    /// 失败（栈满）时**引用仍归调用方**。
     pub fn push(&self, value: NonNull<Header>) -> Result<(), FrameError> {
         self.push_tagged(TaggedValue::from_ptr(value))
     }

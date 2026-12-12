@@ -23,12 +23,14 @@
 
 use core::alloc::Layout;
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use pyawa_abi::capability::{PA_ASYNC_OK, PA_DOMAIN_CLOCK, PA_DOMAIN_FS};
 use pyawa_abi::host::{param_flags, pa_param, pa_sig};
 use pyawa_abi::{pa_setcapability, pa_setcapability_async, pa_state, status};
 use pyawa_capabilities::clock::{CapStatus, CpClockVtable};
 use pyawa_capabilities::fs::{CapStatus as FsCapStatus, CpFsVtable, Handle as FsHandle};
+use pyawa_core::{CodeObject, Header, Instance};
 
 /// 固定槽位数（编译期常量；JS 用 [`pyawa_wasm_trampoline_capacity`] 取）。
 pub const TRAMPOLINE_SLOTS: u32 = 64;
@@ -139,6 +141,232 @@ pub extern "C" fn pyawa_wasm_free(ptr: *mut u8, len: usize) {
     };
     // SAFETY: ptr 由同名 alloc 按同一 layout 分配；调用方不得重复释放。
     unsafe { std::alloc::dealloc(ptr, layout) };
+}
+
+/// **JIT 入口（wasm）**：给实例装 `pyawa-jit` 的入口，返回 `0`（成功）／非 `0`（state 不可用）。
+///
+/// 默认**不装**：`wasm32-unknown-unknown` 读不到 `PYAWA_JIT` 环境变量，所以开关交给 JS 宿主
+/// 显式调用本函数（`DESIGN-JIT` §11）。宿主没提供 `pa_host_jit_compile`／`pa_host_jit_run`
+/// 时实例化就会失败，所以这里不需要再探测能力——装上入口后，拒绝发生在第一次编译时。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_install(state: *mut pa_state) -> i32 {
+    if state.is_null() {
+        return -1;
+    }
+    // SAFETY: 上面已判空；`pa_state` 由 `pa_create`／`paL_newstate` 交出且存活。
+    let instance = unsafe { &*state }.instance();
+    pyawa_jit::install_forced(instance);
+    0
+}
+
+/// **JIT 只读属性 helper**（wasm-to-wasm 用）：解释器侧导出，JIT 模块 `import env` 直接调。
+///
+/// 只查实例字典、只接精确 `int`；不跑描述符/`__getattr__`，没有副作用。结果写 `out`，返回 1／0。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_load_attr(
+    instance: *const Instance,
+    code: *const c_void,
+    object: i64,
+    name_index: i64,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || code.is_null() || out.is_null() {
+        return 0;
+    }
+    // SAFETY: instance 是本次 JIT 帧的 Instance 指针；code 是它的 CodeObject 指针。
+    let instance = unsafe { &*instance };
+    let code = unsafe { &*code.cast::<CodeObject>() };
+    let Some(object) = NonNull::new(object as *mut Header) else {
+        return 0;
+    };
+    let Some(payload) = pyawa_jit::attr::load_attr_int(instance, code, object, name_index as usize)
+    else {
+        return 0;
+    };
+    // SAFETY: out 指向 JIT 影子数组末尾那一格（宿主编排保证）。
+    unsafe { *out = payload };
+    1
+}
+
+/// **JIT 属性写 helper**（wasm-to-wasm）：只暂存普通实例字典的 int 写，帧成功才提交。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_store_attr(
+    instance: *const Instance,
+    code: *const c_void,
+    object: i64,
+    name_index: i64,
+    payload: i64,
+) -> i32 {
+    if instance.is_null() || code.is_null() {
+        return 0;
+    }
+    // SAFETY: instance/code 由 JIT 帧保证存活。
+    let instance = unsafe { &*instance };
+    let code = unsafe { &*code.cast::<CodeObject>() };
+    let Some(object) = NonNull::new(object as *mut Header) else {
+        return 0;
+    };
+    i32::from(pyawa_jit::attr::stage_store_attr(
+        instance,
+        code,
+        object,
+        name_index as usize,
+        payload,
+    ))
+}
+
+/// **JIT 尾调用 helper**（wasm-to-wasm）：把影子参数交给解释器调用；异常经 pyawa-jit 错误槽。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_call_tail(
+    instance: *const Instance,
+    code: *const c_void,
+    callable_payload: i64,
+    callable_kind: i32,
+    args_payload: *const i64,
+    args_kinds: *const u8,
+    nargs: i32,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || code.is_null() || args_payload.is_null() || args_kinds.is_null() {
+        return 0;
+    }
+    if nargs < 0 || nargs as usize > pyawa_jit::CALL_SCRATCH {
+        return 0;
+    }
+    // `out == null` 是丢弃结果模式（discard），允许。
+    // SAFETY: instance/code 由 JIT 帧保证存活；参数数组在影子数组尾部。
+    let instance = unsafe { &*instance };
+    let code = unsafe { &*code.cast::<CodeObject>() };
+    let nargs = nargs as usize;
+    let mut args = Vec::with_capacity(nargs);
+    for index in 0..nargs {
+        args.push((
+            unsafe { *args_payload.add(index) },
+            unsafe { *args_kinds.add(index) },
+        ));
+    }
+    pyawa_jit::call_tail_values(
+        instance,
+        code,
+        callable_payload,
+        i64::from(callable_kind),
+        &args,
+        out,
+    ) as i32
+}
+
+/// **for-each 下标 helper**：list/tuple/range/dict 键/set 元素（精确 int）。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_iter(
+    instance: *const Instance,
+    object: i64,
+    index: i64,
+    index_kind: i32,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || out.is_null() || index_kind != 0 {
+        return 0;
+    }
+    // SAFETY: instance 由 JIT 帧保证存活；object 是帧持有的对象。
+    let instance = unsafe { &*instance };
+    let Some(object) = core::ptr::NonNull::new(object as *mut pyawa_core::Header) else {
+        return 0;
+    };
+    let Some((value, kind)) = instance.iter_value_at(object, index) else {
+        return 0;
+    };
+    unsafe { *out = value };
+    if kind == 0 { 1 } else { 2 }
+}
+
+/// **JIT 序列下标 helper**（wasm-to-wasm）：只读精确 list/tuple 的精确 int。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_subscr(
+    instance: *const Instance,
+    object: i64,
+    key_payload: i64,
+    key_kind: i32,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || out.is_null() {
+        return 0;
+    }
+    // SAFETY: instance 由 JIT 帧保证存活。
+    let instance = unsafe { &*instance };
+    let Some(object) = NonNull::new(object as *mut Header) else {
+        return 0;
+    };
+    let Some(payload) = pyawa_jit::attr::load_subscr_int(instance, object, key_payload, key_kind as u8) else {
+        return 0;
+    };
+    // SAFETY: out 指向影子数组末尾的 scratch 槽。
+    unsafe { *out = payload };
+    1
+}
+
+/// **JIT list 下标写 helper**（wasm-to-wasm）：只暂存精确 list 的精确 int 写。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_store_subscr(
+    instance: *const Instance,
+    container: i64,
+    key_payload: i64,
+    key_kind: i32,
+    payload: i64,
+) -> i32 {
+    if instance.is_null() {
+        return 0;
+    }
+    // SAFETY: instance 由 JIT 帧保证存活。
+    let instance = unsafe { &*instance };
+    let Some(container) = NonNull::new(container as *mut Header) else {
+        return 0;
+    };
+    i32::from(pyawa_jit::attr::stage_store_subscr(
+        instance,
+        container,
+        key_payload,
+        key_kind as u8,
+        payload,
+    ))
+}
+
+/// **JIT 纯内建 len/abs helper**（wasm-to-wasm）：无副作用，失败返回 0。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_intrinsic(
+    instance: *const Instance,
+    intrinsic: i64,
+    a_payload: i64,
+    a_kind: i32,
+    b_payload: i64,
+    b_kind: i32,
+    c_payload: i64,
+    c_kind: i32,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || out.is_null() {
+        return 0;
+    }
+    // SAFETY: instance 由 JIT 帧保证存活。
+    let instance = unsafe { &*instance };
+    pyawa_jit::intrinsic_value(
+        instance,
+        intrinsic,
+        a_payload,
+        i64::from(a_kind),
+        b_payload,
+        i64::from(b_kind),
+        c_payload,
+        i64::from(c_kind),
+        out,
+    ) as i32
 }
 
 /// **JS 侧基础签名构造**：`nparams` 个位置形参（未标注、无默认值），供 `pa_register`（`AB-25`

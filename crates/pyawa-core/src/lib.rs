@@ -151,6 +151,28 @@ pub use builtin_objects::new_classmethod;
 pub type AstParserFn =
     fn(&crate::Instance, &str, &str)
         -> Result<core::ptr::NonNull<crate::Header>, crate::ExecError>;
+
+/// **ADR-006**／`docs/DESIGN-JIT.md` §4.2（接缝槽 1 的类型）：JIT 的**一次进出**。
+///
+/// 签名刻意只给三样东西 —— 实例、这份 code、这一帧 —— 返回值有三态
+/// （[`JitOutcome`]：整帧完成／回落／调用抛异常）。**不给** JIT 改 ip／值栈的权限：要么整帧算完交回值，
+/// 要么什么都不做让解释器照旧走，这样"哪些帧由 JIT 负责"永远只有一个是非判断。
+pub type JitEntryFn =
+    for<'a> fn(&'a crate::Instance, &crate::CodeObject, &crate::Frame) -> JitOutcome<'a>;
+
+/// JIT 一次进出的**全部**结果。
+///
+/// `DESIGN-JIT` §4.3：`Compiled` 意味着**整个** `CodeObject` 已经跑完、返回值在这里；
+/// `Fallback` 意味着 JIT 没接这一帧，解释器从当前状态继续；`Raised` 意味着帧里的尾调用
+/// 抛了异常，异常已保活，**不得**再回落重跑（否则副作用会重复）。
+pub enum JitOutcome<'a> {
+    /// JIT 接管了整帧并给出了返回值（新引用，由调用方接手）。
+    Compiled(crate::Value<'a>),
+    /// 这一帧不归 JIT（不可编译、或编译单元的守卫没通过）⇒ 解释器照旧。
+    Fallback,
+    /// JIT 帧里的调用抛出了 Python 异常；异常已由调用 helper 保活，**不得**再回落重跑这一帧。
+    Raised(crate::ExecError),
+}
 pub use builtin_objects::copy_context_value;
 pub use builtin::thread::thread_handle_new;
 pub use builtin::thread::{thread_handle_mark_done, thread_handle_getattr};
