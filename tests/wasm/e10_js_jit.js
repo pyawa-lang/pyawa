@@ -137,6 +137,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'range_break',
+    // `if cond: break` 的迭代器清理 POP_TOP 换成跳出口；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def sum_break(n):',
+      '    s = 0',
+      '    for i in range(n):',
+      '        if i == 2:',
+      '            break',
+      '        s = s + i',
+      '    return s',
+      'print(sum_break(6))',
+    ].join('\n'),
+  },
+  {
     name: 'range_step_var',
     // step 为参数（运行时符号分支）；0 回落解释器抛 ValueError。
     expect: 'run',

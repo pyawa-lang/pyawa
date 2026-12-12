@@ -187,7 +187,6 @@ pub(crate) fn rewrite(
             || start_slot.is_some_and(|slot| stores_local(instruction, slot))
             || stop_slot.is_some_and(|slot| stores_local(instruction, slot))
             || step_slot.is_some_and(|slot| stores_local(instruction, slot))
-            || name(instruction) == Some("POP_TOP")
             || matches!(name(instruction), Some("FOR_ITER" | "GET_ITER" | "END_FOR" | "POP_ITER"))
         {
             return Err(BlockReason::UnsupportedInstruction);
@@ -272,6 +271,23 @@ pub(crate) fn rewrite(
     let body_old_offsets: Vec<usize> = body.iter().map(|instruction| instruction.offset).collect();
     for (offset, instruction) in body.iter().enumerate() {
         let new_offset = body_start_new + offset;
+        if name(instruction) == Some("POP_TOP") {
+            // `if cond: break` 的迭代器清理：把 POP_TOP 换成跳到循环出口；后面
+            // 编译器复制的 after-loop 代码留在同一块里，codegen 在 JUMP_FORWARD 后不再发射。
+            let mut previous = offset;
+            while previous > 0 && name(&body[previous - 1]) == Some("NOT_TAKEN") {
+                previous -= 1;
+            }
+            let conditional = previous > 0
+                && name(&body[previous - 1])
+                    .is_some_and(|name| name.starts_with("POP_JUMP_IF_"));
+            if !conditional {
+                return Err(BlockReason::UnsupportedInstruction);
+            }
+            let oparg = (after_start - (new_offset + 1)) as u32;
+            rewritten.push(make("JUMP_FORWARD", oparg, new_offset));
+            continue;
+        }
         if let Some(target) = instruction.jump_target() {
             let target_new = if target == for_offset
                 || target == instructions[jump_index].offset

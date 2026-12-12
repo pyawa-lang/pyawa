@@ -437,7 +437,7 @@ type CompiledFn =
 **只读 `NB_SUBSCR`**（精确 list/tuple 的精确 int 元素，或精确 dict 的精确 str 键 + int 值；
 负下标按 Python 口径；越界／非 int／子类都回落；helper 只读、不跑用户代码）。
 **`for i in range(...)`**（窄改写：`range(stop)`／`range(start, stop)`／`range(start, stop, step)`，start/stop/step 为简单局部/常量；
-body 可带 if/else/continue/内层 while（跳转按新偏移重映射）、无 break、body 不写 i/界、循环后不读 i；
+body 可带 if/else/continue/内层 while（跳转按新偏移重映射）、`if cond: break`（POP_TOP 换成跳出口）、body 不写 i/界、循环后不读 i；
 改写为 while 计数器；step 在进环前用 `1 // step` 做零值守卫，环内按 `step > 0` 选 `i < stop`／`i > stop`；
 `range` 全局仍需是同一 builtin，否则回落；step 为 0/非 int 回落解释器）。
 **`STORE_SUBSCR`**（精确 list 的 int 写，或精确 dict 的 str 键 + int 值；先记帧内缓冲，帧成功
