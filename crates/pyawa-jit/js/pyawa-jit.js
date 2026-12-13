@@ -59,6 +59,8 @@ function createJit(wasm) {
   var unavailable = false;
   var stats = {
     compiled: 0, // 成功编译的函数数
+    optimized: 0, // 经过可选 wasm 优化 hook 的模块数
+    optimizeErrors: 0, // 优化 hook 抛错的次数（抛错时退回未优化字节）
     refused: 0, // 被拒绝的编译请求数
     runs: 0, // 进入 JS 函数的帧数
     compiledRuns: 0, // JS 函数跑完整帧的次数
@@ -109,6 +111,22 @@ function createJit(wasm) {
           // 导出 `run(locals_ptr: i32, kinds_ptr: i32, out_ptr: i32) -> i32`。
           if (raw.length >= 4 && raw[0] === 0x00 && raw[1] === 0x61 &&
               raw[2] === 0x73 && raw[3] === 0x6d) {
+            // P2：可选 wasm 优化 hook（例如 Binaryen.js）。默认不启用；hook 抛错时
+            // 退回未优化字节，保证 JIT 编译不被外部优化器拖垮。
+            var optimize = typeof globalThis !== 'undefined'
+              ? globalThis.PyawaJitOptimizeWasm
+              : undefined;
+            if (typeof optimize === 'function') {
+              try {
+                var optimized = optimize(raw);
+                if (optimized && optimized.length >= 4) {
+                  raw = optimized;
+                  stats.optimized += 1;
+                }
+              } catch (error) {
+                stats.optimizeErrors += 1;
+              }
+            }
             var module = new WebAssembly.Module(raw);
             var imports = { env: { memory: wasm.memory } };
             var exports = wasm.exports || wasm;

@@ -20,6 +20,13 @@ const { createJit } = require('../../crates/pyawa-jit/js/pyawa-jit.js');
 
 const PA_OK = 0;
 
+// P2：验证可选 wasm 优化 hook 被调用；identity 不改变字节，只测接口/回归。
+let optimizeCalls = 0;
+globalThis.PyawaJitOptimizeWasm = function (bytes) {
+  optimizeCalls += 1;
+  return bytes;
+};
+
 function fail(message) {
   console.error(`E10 FAIL: ${message}`);
   process.exit(1);
@@ -989,6 +996,11 @@ function main() {
     `E10 PASS: 中断（rc=${interruptOn.rc}、message=${JSON.stringify(interruptOn.message)}；` +
       '清掉中断后两档都跑完）'
   );
+
+  if (optimizeCalls === 0) {
+    fail('P2 优化 hook 没有被调用');
+  }
+  console.log(`E10 PASS: P2 优化 hook（调用 ${optimizeCalls} 次）`);
 
   // 性能门：整帧整数循环，JIT 每轮耗时 ≤ 解释器 1/3。
   const bench = {
