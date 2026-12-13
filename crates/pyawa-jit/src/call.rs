@@ -300,23 +300,14 @@ pub fn intrinsic_value(
                 let Some(right) = NonNull::new(b_payload as *mut Header) else {
                     return 0;
                 };
-                let Some(str_type) = instance.type_named("str") else {
-                    return 0;
-                };
-                if instance.type_of(left) != str_type || instance.type_of(right) != str_type {
-                    return 0;
-                }
-                let Some(left_text) = instance.text_of(left) else {
-                    return 0;
-                };
-                let Some(right_text) = instance.text_of(right) else {
+                let Some(order) = instance.exact_value_compare(left, right) else {
                     return 0;
                 };
                 match intrinsic {
-                    18 => left_text < right_text,
-                    19 => left_text <= right_text,
-                    20 => left_text > right_text,
-                    _ => left_text >= right_text,
+                    18 => order == std::cmp::Ordering::Less,
+                    19 => order != std::cmp::Ordering::Greater,
+                    20 => order == std::cmp::Ordering::Greater,
+                    _ => order != std::cmp::Ordering::Less,
                 }
             } else {
                 return 0;

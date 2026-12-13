@@ -253,6 +253,20 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'list_order',
+    // 精确 list/tuple 的字典序 <；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def count(values, target):',
+      '    s = 0',
+      '    for x in values:',
+      '        if x < target:',
+      '            s = s + 1',
+      '    return s',
+      'print(count([[1], [2], [1, 2]], [1, 2]))',
+    ].join('\n'),
+  },
+  {
     name: 'str_order',
     // 精确 str 的 <（字典序）；B 编译，A 回落。
     expect: 'run',

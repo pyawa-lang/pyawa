@@ -71,6 +71,81 @@ impl Instance {
         self.int_value(value)
     }
 
+    /// **精确内建值的排序**（JIT）：int/bool/str/list/tuple 递归；返回 `None` ⇒ 不可比/回落。
+    pub fn exact_value_compare(
+        &self,
+        left: NonNull<Header>,
+        right: NonNull<Header>,
+    ) -> Option<std::cmp::Ordering> {
+        self.exact_value_compare_at(left, right, 0)
+    }
+
+    fn exact_value_compare_at(
+        &self,
+        left: NonNull<Header>,
+        right: NonNull<Header>,
+        depth: u32,
+    ) -> Option<std::cmp::Ordering> {
+        if depth > 32 {
+            return None;
+        }
+        let lt = self.type_of(left);
+        let rt = self.type_of(right);
+        let int_type = self.singletons().int_type();
+        let bool_type = self.type_named("bool");
+        let str_type = self.type_named("str");
+        let list_type = self.hot_type(HotId::List);
+        let tuple_type = self.hot_type(HotId::Tuple);
+        let numeric = |ty, object| {
+            if ty == int_type {
+                self.int_value(object)
+            } else if Some(ty) == bool_type {
+                self.bool_value(object).map(i64::from)
+            } else {
+                None
+            }
+        };
+        if let (Some(l), Some(r)) = (numeric(lt, left), numeric(rt, right)) {
+            return Some(l.cmp(&r));
+        }
+        if Some(lt) == str_type && Some(rt) == str_type {
+            let l = self.text_of(left)?;
+            let r = self.text_of(right)?;
+            return Some(l.cmp(r));
+        }
+        if (Some(lt) == list_type || Some(lt) == tuple_type)
+            && (Some(rt) == list_type || Some(rt) == tuple_type)
+        {
+            if lt != rt {
+                return None;
+            }
+            let left_items: Vec<NonNull<Header>> = if Some(lt) == list_type {
+                // SAFETY: 类型身份已确认。
+                unsafe { &*left.as_ptr().cast::<ListObject>() }.items().to_vec()
+            } else {
+                // SAFETY: 同上。
+                let tuple = unsafe { &*left.as_ptr().cast::<TupleObject>() };
+                (0..tuple.len()).filter_map(|index| tuple.item(index)).collect()
+            };
+            let right_items: Vec<NonNull<Header>> = if Some(rt) == list_type {
+                // SAFETY: 同上。
+                unsafe { &*right.as_ptr().cast::<ListObject>() }.items().to_vec()
+            } else {
+                // SAFETY: 同上。
+                let tuple = unsafe { &*right.as_ptr().cast::<TupleObject>() };
+                (0..tuple.len()).filter_map(|index| tuple.item(index)).collect()
+            };
+            for (l, r) in left_items.iter().zip(&right_items) {
+                match self.exact_value_compare_at(*l, *r, depth + 1)? {
+                    std::cmp::Ordering::Equal => continue,
+                    other => return Some(other),
+                }
+            }
+            return Some(left_items.len().cmp(&right_items.len()));
+        }
+        None
+    }
+
     /// **精确内建值的相等**（JIT）：int/bool/str/list/tuple 递归，绝不跑用户 `__eq__`。
     ///
     /// 返回 `None` ⇒ 含不支持的类型/过深；调用方回落。不同精确类型按 Python 口径 false
