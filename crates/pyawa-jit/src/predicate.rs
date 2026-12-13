@@ -220,7 +220,7 @@ pub(crate) fn intrinsic_calls(
 /// 内建 id → 参数个数。
 pub(crate) fn intrinsic_arity(id: u8) -> usize {
     match id {
-        3 | 4 | 10 | 13 | 16..=23 => 2,
+        3 | 4 | 10 | 13 | 16..=24 => 2,
         8 | 9 | 11 => 3,
         14 | 15 => 0,
         _ => 1,
@@ -293,6 +293,8 @@ pub struct Plan {
     pub object_add_tails: Vec<usize>,
     /// 尾部对象 `*` 的 BINARY_OP 偏移（`a*b; return` 形状）。
     pub object_mul_tails: Vec<usize>,
+    /// `len(a+b); return` 形状的 BINARY_OP 偏移（长度快路，不分配）。
+    pub add_len_tails: Vec<usize>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -328,6 +330,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         Some(rewritten) => rewritten,
         None => instructions,
     };
+    let mut range_guards = range_guards;
     if !has_back_edge(&instructions) {
         return Err(BlockReason::NoBackEdge);
     }
@@ -498,6 +501,57 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         }
     }
 
+    let mut add_len_tails = Vec::new();
+    let mut add_len_guard = None;
+    let add_len_add = |add: Instruction| {
+        opname(u16::from(add.opcode)) == Some("BINARY_OP")
+            && get_nb_ops()
+                .get(add.oparg as usize)
+                .is_some_and(|(name, _)| *name == "NB_ADD")
+    };
+    let add_len_tail = |call: Instruction, ret: Instruction| {
+        opname(u16::from(call.opcode)) == Some("CALL")
+            && call.oparg == 1
+            && opname(u16::from(ret.opcode)) == Some("RETURN_VALUE")
+    };
+    // `LOAD_GLOBAL len|NULL; a; b; +; CALL 1; RETURN`（两条 load）
+    if instructions.len() >= 6 {
+        let load = instructions[instructions.len() - 6];
+        let add = instructions[instructions.len() - 3];
+        let call = instructions[instructions.len() - 2];
+        let ret = instructions[instructions.len() - 1];
+        if opname(u16::from(load.opcode)) == Some("LOAD_GLOBAL")
+            && load.oparg & 1 != 0
+            && code.name_at((load.oparg >> 1) as usize) == Some("len")
+            && add_len_add(add)
+            && add_len_tail(call, ret)
+        {
+            add_len_tails.push(add.offset);
+            add_len_guard = Some((load.oparg >> 1) as usize);
+        }
+    }
+    // `LOAD_GLOBAL len|NULL; <两槽 load>; +; CALL 1; RETURN`（合形 load）
+    if instructions.len() >= 5 {
+        let load = instructions[instructions.len() - 5];
+        let add = instructions[instructions.len() - 3];
+        let call = instructions[instructions.len() - 2];
+        let ret = instructions[instructions.len() - 1];
+        if opname(u16::from(load.opcode)) == Some("LOAD_GLOBAL")
+            && load.oparg & 1 != 0
+            && code.name_at((load.oparg >> 1) as usize) == Some("len")
+            && add_len_add(add)
+            && add_len_tail(call, ret)
+        {
+            add_len_tails.push(add.offset);
+            add_len_guard = Some((load.oparg >> 1) as usize);
+        }
+    }
+    if let Some(name) = add_len_guard {
+        if !range_guards.contains(&name) {
+            range_guards.push(name);
+        }
+    }
+
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
     for (index, instruction) in instructions.iter().enumerate() {
@@ -665,6 +719,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         general_method_calls,
         object_add_tails,
         object_mul_tails,
+        add_len_tails,
     })
 }
 

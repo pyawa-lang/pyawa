@@ -200,6 +200,25 @@ impl Instance {
         None
     }
 
+    /// **`len(a + b)` 的长度快路**（JIT）：不分配新对象，只返回长度和。
+    pub fn exact_add_len(&self, left: NonNull<Header>, right: NonNull<Header>) -> Option<i64> {
+        let lt = self.type_of(left);
+        let rt = self.type_of(right);
+        let str_type = self.type_named("str")?;
+        let list_type = self.hot_type(HotId::List);
+        let tuple_type = self.hot_type(HotId::Tuple);
+        let same = (lt == str_type && rt == str_type)
+            || (Some(lt) == list_type && Some(rt) == list_type)
+            || (Some(lt) == tuple_type && Some(rt) == tuple_type);
+        if !same {
+            return None;
+        }
+        let left_len = self.length_of(left)?;
+        let right_len = self.length_of(right)?;
+        let total = left_len.checked_add(right_len)?;
+        i64::try_from(total).ok()
+    }
+
     /// **精确 str 的 `+`**（JIT tail）：返回新引用；非精确 str 返回 None。
     pub fn exact_add(&self, left: NonNull<Header>, right: NonNull<Header>) -> Option<NonNull<Header>> {
         let lt = self.type_of(left);

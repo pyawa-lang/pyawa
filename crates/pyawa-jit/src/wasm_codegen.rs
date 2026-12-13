@@ -623,6 +623,12 @@ impl<'a> Emitter<'a> {
                     return Ok(());
                 }
                 _ => {
+                    if name == "BINARY_OP"
+                        && self.plan.add_len_tails.contains(&instruction.offset)
+                    {
+                        self.emit_add_len_tail(sp)?;
+                        return Ok(());
+                    }
                     self.emit_simple(&instruction, sp, name)?;
                     index += 1;
                     if index == self.plan.instructions.len() {
@@ -1142,6 +1148,37 @@ impl<'a> Emitter<'a> {
     }
 
     /// 尾调用：copy callable/args 到影子数组尾部，调 `pyawa_wasm_jit_call_tail`，直接 return。
+    fn emit_add_len_tail(&mut self, sp: usize) -> Result<(), BlockReason> {
+        let left = sp - 2;
+        let right = sp - 1;
+        let scratch = ((self.nlocals + 10) * 8) as i32;
+        self.local_get(4);
+        self.i64_const(24);
+        self.local_get(self.sloc(left));
+        self.local_get(self.tloc(left));
+        self.local_get(self.sloc(right));
+        self.local_get(self.tloc(right));
+        self.i64_const(0);
+        self.i32_const(0);
+        self.local_get(0);
+        self.i32_const(scratch);
+        self.i32_add();
+        self.call(5);
+        self.i32_eqz();
+        self.if_empty();
+        self.return_zero();
+        self.end();
+        self.local_get(2); // out
+        self.local_get(0);
+        self.i32_const(scratch);
+        self.i32_add();
+        self.i64_load();
+        self.i64_store();
+        self.i32_const(1); // TAG_INT
+        self.byte(0x0f);
+        return Ok(());
+    }
+
     fn emit_method_call(
         &mut self,
         instruction: &Instruction,

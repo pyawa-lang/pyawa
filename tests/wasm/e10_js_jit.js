@@ -253,6 +253,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'len_add',
+    // len(a+b) 长度快路：不分配对象，直接算长度和；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def total(n, a, b):',
+      '    i = 0',
+      '    while i < n:',
+      '        i = i + 1',
+      '    return len(a + b)',
+      'print(total(2, "ab", "cd"))',
+    ].join('\n'),
+  },
+  {
     name: 'str_mul',
     // 尾部 str * int（新对象结果）；B 编译，A 回落。
     expect: 'run',

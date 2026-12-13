@@ -136,6 +136,7 @@ fn compile(
         || !plan.general_method_calls.is_empty()
         || !plan.object_add_tails.is_empty()
         || !plan.object_mul_tails.is_empty()
+        || !plan.add_len_tails.is_empty()
     {
         return Err(BlockReason::UnsupportedInstruction);
     }

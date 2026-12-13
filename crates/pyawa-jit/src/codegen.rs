@@ -442,6 +442,12 @@ fn build_function(
                     break;
                 }
                 _ => {
+                    if name == "BINARY_OP"
+                        && emitter.plan.add_len_tails.contains(&instruction.offset)
+                    {
+                        emitter.emit_add_len_tail(&instruction, sp)?;
+                        break;
+                    }
                     emitter.emit_simple(&instruction, sp)?;
                     index += 1;
                     if index == emitter.plan.instructions.len() {
@@ -568,6 +574,34 @@ impl Emitter<'_, '_> {
     }
 
     /// 纯内建 `len`/`abs`：调用 helper，把 int 结果压回 callable 槽；无副作用。
+    fn emit_add_len_tail(
+        &mut self,
+        instruction: &Instruction,
+        sp: usize,
+    ) -> Result<(), BlockReason> {
+        let (right, right_kind) = self.pop(sp);
+        let (left, left_kind) = self.pop(sp - 1);
+        let scratch_offset = (self.total_locals() * 8 + 40) as i64;
+        let scratch = self.builder.ins().iadd_imm_s(self.locals_ptr, scratch_offset);
+        let ctx = self.builder.use_var(self.vars.ctx);
+        let id = self.builder.ins().iconst(types::I64, 24);
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let call = self.builder.ins().call(
+            self.intrinsic_func,
+            &[ctx, id, left, left_kind, right, right_kind, zero, zero, scratch],
+        );
+        let tag = self.builder.inst_results(call)[0];
+        let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+        self.bail_if(bad);
+        let value = self.builder.ins().load(types::I64, self.trusted, scratch, 0);
+        let out = self.builder.use_var(self.vars.out);
+        self.builder.ins().store(self.trusted, value, out, 0);
+        let tag = self.builder.ins().iconst(types::I64, TAG_INT as i64);
+        self.builder.ins().return_(&[tag]);
+        let _ = instruction;
+        Ok(())
+    }
+
     /// `COMPARE_OP` 统一走 intrinsic helper（int/bool 与精确 str；其它对象回落）。
     fn emit_compare_intrinsic(
         &mut self,

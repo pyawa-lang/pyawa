@@ -284,6 +284,22 @@ pub fn intrinsic_value(
             unsafe { *out = value };
             1
         }
+        24 => {
+            if a_kind != 3 || b_kind != 3 {
+                return 0;
+            }
+            let Some(left) = NonNull::new(a_payload as *mut Header) else {
+                return 0;
+            };
+            let Some(right) = NonNull::new(b_payload as *mut Header) else {
+                return 0;
+            };
+            let Some(value) = instance.exact_add_len(left, right) else {
+                return 0;
+            };
+            unsafe { *out = value };
+            1
+        }
         23 => {
             let (object, count) = if a_kind == 3 && (b_kind == 0 || b_kind == 1) {
                 (a_payload, b_payload)
