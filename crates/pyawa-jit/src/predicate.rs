@@ -490,14 +490,33 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
     }
 
     let mut object_mul_tails = Vec::new();
-    if instructions.len() >= 2 {
-        let last = instructions[instructions.len() - 1];
-        let mul = instructions[instructions.len() - 2];
-        if opname(u16::from(last.opcode)) == Some("RETURN_VALUE")
-            && opname(u16::from(mul.opcode)) == Some("BINARY_OP")
+    let mul_tail = |mul: Instruction| {
+        opname(u16::from(mul.opcode)) == Some("BINARY_OP")
             && get_nb_ops()
                 .get(mul.oparg as usize)
                 .is_some_and(|(name, _)| *name == "NB_MULTIPLY")
+    };
+    if instructions.len() >= 2 {
+        let last = instructions[instructions.len() - 1];
+        let mul = instructions[instructions.len() - 2];
+        if opname(u16::from(last.opcode)) == Some("RETURN_VALUE") && mul_tail(mul) {
+            object_mul_tails.push(mul.offset);
+        }
+    }
+    if instructions.len() >= 4 {
+        let mul = instructions[instructions.len() - 4];
+        let store = instructions[instructions.len() - 3];
+        let load = instructions[instructions.len() - 2];
+        let ret = instructions[instructions.len() - 1];
+        let same_slot = opname(u16::from(store.opcode)) == Some("STORE_FAST")
+            && matches!(
+                opname(u16::from(load.opcode)),
+                Some("LOAD_FAST" | "LOAD_FAST_BORROW")
+            )
+            && store.oparg == load.oparg;
+        if mul_tail(mul)
+            && same_slot
+            && opname(u16::from(ret.opcode)) == Some("RETURN_VALUE")
         {
             object_mul_tails.push(mul.offset);
         }

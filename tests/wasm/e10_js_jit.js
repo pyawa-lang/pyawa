@@ -253,6 +253,20 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'str_mul_local',
+    // 尾部 x = a*k; return x：乘法对象结果经局部续用；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def repeat(n, a, k):',
+      '    i = 0',
+      '    while i < n:',
+      '        i = i + 1',
+      '    result = a * k',
+      '    return result',
+      'print(repeat(2, "ab", 3))',
+    ].join('\n'),
+  },
+  {
     name: 'len_mul',
     // len(a*b) 长度快路：不分配对象；B 编译，A 回落。
     expect: 'run',
