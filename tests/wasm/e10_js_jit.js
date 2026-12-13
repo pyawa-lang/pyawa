@@ -253,6 +253,20 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'str_add_local',
+    // 尾部 x = a+b; return x：对象结果经局部续用；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def concat(n, a, b):',
+      '    i = 0',
+      '    while i < n:',
+      '        i = i + 1',
+      '    result = a + b',
+      '    return result',
+      'print(concat(2, "ab", "cd"))',
+    ].join('\n'),
+  },
+  {
     name: 'list_add',
     // 尾部 list + list（新对象结果）；B 编译，A 回落。
     expect: 'run',

@@ -450,17 +450,35 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
     };
 
     let mut object_add_tails = Vec::new();
+    let add_tail = |instruction: Instruction| {
+        opname(u16::from(instruction.opcode)) == Some("BINARY_OP")
+            && get_nb_ops()
+                .get(instruction.oparg as usize)
+                .is_some_and(|(name, _)| *name == "NB_ADD")
+    };
     if instructions.len() >= 2 {
         let last = instructions[instructions.len() - 1];
         let add = instructions[instructions.len() - 2];
-        if opname(u16::from(last.opcode)) == Some("RETURN_VALUE")
-            && opname(u16::from(add.opcode)) == Some("BINARY_OP")
+        if opname(u16::from(last.opcode)) == Some("RETURN_VALUE") && add_tail(add) {
+            object_add_tails.push(add.offset);
+        }
+    }
+    if instructions.len() >= 4 {
+        let add = instructions[instructions.len() - 4];
+        let store = instructions[instructions.len() - 3];
+        let load = instructions[instructions.len() - 2];
+        let ret = instructions[instructions.len() - 1];
+        let same_slot = opname(u16::from(store.opcode)) == Some("STORE_FAST")
+            && matches!(
+                opname(u16::from(load.opcode)),
+                Some("LOAD_FAST" | "LOAD_FAST_BORROW")
+            )
+            && store.oparg == load.oparg;
+        if add_tail(add)
+            && same_slot
+            && opname(u16::from(ret.opcode)) == Some("RETURN_VALUE")
         {
-            if let Some((name, _)) = get_nb_ops().get(add.oparg as usize) {
-                if *name == "NB_ADD" {
-                    object_add_tails.push(add.offset);
-                }
-            }
+            object_add_tails.push(add.offset);
         }
     }
 
