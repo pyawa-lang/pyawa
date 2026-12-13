@@ -220,7 +220,7 @@ pub(crate) fn intrinsic_calls(
 /// 内建 id → 参数个数。
 pub(crate) fn intrinsic_arity(id: u8) -> usize {
     match id {
-        3 | 4 | 10 | 13 | 16..=24 => 2,
+        3 | 4 | 10 | 13 | 16..=25 => 2,
         8 | 9 | 11 => 3,
         14 | 15 => 0,
         _ => 1,
@@ -295,6 +295,8 @@ pub struct Plan {
     pub object_mul_tails: Vec<usize>,
     /// `len(a+b); return` 形状的 BINARY_OP 偏移（长度快路，不分配）。
     pub add_len_tails: Vec<usize>,
+    /// `len(a*b); return` 形状的 BINARY_OP 偏移（长度快路，不分配）。
+    pub mul_len_tails: Vec<usize>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -552,6 +554,37 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         }
     }
 
+    let mut mul_len_tails = Vec::new();
+    let mul_len_add = |mul: Instruction| {
+        opname(u16::from(mul.opcode)) == Some("BINARY_OP")
+            && get_nb_ops()
+                .get(mul.oparg as usize)
+                .is_some_and(|(name, _)| *name == "NB_MULTIPLY")
+    };
+    for distance in [5usize, 6] {
+        if instructions.len() >= distance {
+            let load = instructions[instructions.len() - distance];
+            let mul = instructions[instructions.len() - 3];
+            let call = instructions[instructions.len() - 2];
+            let ret = instructions[instructions.len() - 1];
+            if opname(u16::from(load.opcode)) == Some("LOAD_GLOBAL")
+                && load.oparg & 1 != 0
+                && code.name_at((load.oparg >> 1) as usize) == Some("len")
+                && mul_len_add(mul)
+                && opname(u16::from(call.opcode)) == Some("CALL")
+                && call.oparg == 1
+                && opname(u16::from(ret.opcode)) == Some("RETURN_VALUE")
+            {
+                mul_len_tails.push(mul.offset);
+                let name = (load.oparg >> 1) as usize;
+                if !range_guards.contains(&name) {
+                    range_guards.push(name);
+                }
+                break;
+            }
+        }
+    }
+
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
     for (index, instruction) in instructions.iter().enumerate() {
@@ -720,6 +753,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         object_add_tails,
         object_mul_tails,
         add_len_tails,
+        mul_len_tails,
     })
 }
 

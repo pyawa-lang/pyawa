@@ -219,6 +219,23 @@ impl Instance {
         i64::try_from(total).ok()
     }
 
+    /// **`len(a * n)` 的长度快路**（JIT）：不分配新对象，返回重复后的长度。
+    pub fn exact_mul_len(&self, object: NonNull<Header>, count: i64) -> Option<i64> {
+        if count <= 0 {
+            return Some(0);
+        }
+        let ty = self.type_of(object);
+        let str_type = self.type_named("str")?;
+        let list_type = self.hot_type(HotId::List);
+        let tuple_type = self.hot_type(HotId::Tuple);
+        if ty != str_type && Some(ty) != list_type && Some(ty) != tuple_type {
+            return None;
+        }
+        let length = self.length_of(object)?;
+        let total = length.checked_mul(usize::try_from(count).ok()?)?;
+        i64::try_from(total).ok()
+    }
+
     /// **精确 str 的 `+`**（JIT tail）：返回新引用；非精确 str 返回 None。
     pub fn exact_add(&self, left: NonNull<Header>, right: NonNull<Header>) -> Option<NonNull<Header>> {
         let lt = self.type_of(left);
