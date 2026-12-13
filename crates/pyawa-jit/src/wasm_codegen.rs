@@ -948,49 +948,37 @@ impl<'a> Emitter<'a> {
             "COMPARE_OP" => {
                 let index = (instruction.oparg >> 5) as usize;
                 let operator = *get_cmp_op().get(index).ok_or(BlockReason::Malformed)?;
+                let id = match operator {
+                    "==" => 16,
+                    "!=" => 17,
+                    "<" => 18,
+                    "<=" => 19,
+                    ">" => 20,
+                    ">=" => 21,
+                    _ => return Err(BlockReason::Malformed),
+                };
                 let left = sp - 2;
                 let right = sp - 1;
-                if operator == "==" || operator == "!=" {
-                    let id = if operator == "==" { 16 } else { 17 };
-                    self.local_get(4); // state
-                    self.i64_const(i64::from(id));
-                    self.local_get(self.sloc(left));
-                    self.local_get(self.tloc(left));
-                    self.local_get(self.sloc(right));
-                    self.local_get(self.tloc(right));
-                    self.i64_const(0);
-                    self.i32_const(0);
-                    self.local_get(0);
-                    self.i32_const(((self.nlocals + 2) * 8) as i32);
-                    self.i32_add();
-                    self.call(5);
-                    self.i32_eqz();
-                    self.if_empty();
-                    self.return_zero();
-                    self.end();
-                    self.local_get(0);
-                    self.i32_const(((self.nlocals + 2) * 8) as i32);
-                    self.i32_add();
-                    self.i64_load();
-                    self.local_set(self.sloc(left));
-                    self.i32_const(KIND_BOOL);
-                    self.local_set(self.tloc(left));
-                    return Ok(());
-                }
-                self.ensure_intlike(left);
-                self.ensure_intlike(right);
+                self.local_get(4); // state
+                self.i64_const(i64::from(id));
                 self.local_get(self.sloc(left));
+                self.local_get(self.tloc(left));
                 self.local_get(self.sloc(right));
-                match operator {
-                    "<" => self.i64_lt_s(),
-                    "<=" => self.i64_le_s(),
-                    "==" => self.i64_eq(),
-                    "!=" => self.i64_ne(),
-                    ">" => self.i64_gt_s(),
-                    ">=" => self.i64_ge_s(),
-                    _ => return Err(BlockReason::Malformed),
-                }
-                self.i64_extend_i32_u();
+                self.local_get(self.tloc(right));
+                self.i64_const(0);
+                self.i32_const(0);
+                self.local_get(0);
+                self.i32_const(((self.nlocals + 4) * 8) as i32);
+                self.i32_add();
+                self.call(5);
+                self.i32_eqz();
+                self.if_empty();
+                self.return_zero();
+                self.end();
+                self.local_get(0);
+                self.i32_const(((self.nlocals + 4) * 8) as i32);
+                self.i32_add();
+                self.i64_load();
                 self.local_set(self.sloc(left));
                 self.i32_const(KIND_BOOL);
                 self.local_set(self.tloc(left));

@@ -253,6 +253,20 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'str_order',
+    // 精确 str 的 <（字典序）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def count(values, target):',
+      '    s = 0',
+      '    for x in values:',
+      '        if x < target:',
+      '            s = s + 1',
+      '    return s',
+      'print(count(["a", "bb", "c"], "bb"))',
+    ].join('\n'),
+  },
+  {
     name: 'container_eq',
     // 精确 list/tuple 的 ==（递归、不跑用户 __eq__）；B 编译，A 回落。
     expect: 'run',

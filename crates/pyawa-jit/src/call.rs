@@ -284,6 +284,46 @@ pub fn intrinsic_value(
             unsafe { *out = value };
             1
         }
+        18..=21 => {
+            let compare = |left: i64, right: i64| match intrinsic {
+                18 => left < right,
+                19 => left <= right,
+                20 => left > right,
+                _ => left >= right,
+            };
+            let result = if (a_kind == 0 || a_kind == 1) && (b_kind == 0 || b_kind == 1) {
+                compare(a_payload, b_payload)
+            } else if a_kind == 3 && b_kind == 3 {
+                let Some(left) = NonNull::new(a_payload as *mut Header) else {
+                    return 0;
+                };
+                let Some(right) = NonNull::new(b_payload as *mut Header) else {
+                    return 0;
+                };
+                let Some(str_type) = instance.type_named("str") else {
+                    return 0;
+                };
+                if instance.type_of(left) != str_type || instance.type_of(right) != str_type {
+                    return 0;
+                }
+                let Some(left_text) = instance.text_of(left) else {
+                    return 0;
+                };
+                let Some(right_text) = instance.text_of(right) else {
+                    return 0;
+                };
+                match intrinsic {
+                    18 => left_text < right_text,
+                    19 => left_text <= right_text,
+                    20 => left_text > right_text,
+                    _ => left_text >= right_text,
+                }
+            } else {
+                return 0;
+            };
+            unsafe { *out = i64::from(result) };
+            1
+        }
         16 | 17 => {
             let equal = if (a_kind == 0 || a_kind == 1) && (b_kind == 0 || b_kind == 1) {
                 a_payload == b_payload
