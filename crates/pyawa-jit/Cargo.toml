@@ -13,6 +13,8 @@ pyawa-core = { path = "../pyawa-core" }
 # wasm-to-wasm 后端：模块/类型/导入/导出/局部/指令统一由 wasm-encoder 编码。
 # 只开 std，不拉 component-model/wasmparser。
 wasm-encoder = { version = "0.264.0", default-features = false, features = ["std"] }
+# P0：生成模块先在 Rust 侧校验，再交给宿主 `WebAssembly.Module`。
+wasmparser = { version = "0.264.0", default-features = false, features = ["std", "validate"] }
 
 # **`U4`（2026-12-09 用户拍）**：锁 Cranelift `0.138.0`（最近稳定版；`0.139.0-rc.1` 是 RC，
 # 不跟）。五件套都显式写出版本，避免 `cranelift` 的再导出把我们带到另一条 minor 线上。

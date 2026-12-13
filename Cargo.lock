@@ -420,6 +420,7 @@ dependencies = [
  "cranelift-native",
  "pyawa-core",
  "wasm-encoder",
+ "wasmparser",
 ]
 
 [[package]]

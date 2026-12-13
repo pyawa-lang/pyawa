@@ -46,6 +46,8 @@ pub enum BlockReason {
     NonIntegerConst,
     /// **编译期**：字节码自身不合法（解码失败、跳转目标不是指令边界、槽号越界、栈深不一致）。
     Malformed,
+    /// **编译期**：生成的 wasm 未通过 `wasmparser` 校验。
+    WasmValidation,
     /// **编译期**：本线程的机器码预算（8 MB）用尽（`U2`：只停止编译，不淘汰）。
     BudgetExhausted,
     /// **编译期／宿主**：本目标没有可用的 JIT 后端（wasm 上还需宿主提供
@@ -72,6 +74,7 @@ impl BlockReason {
             BlockReason::UnsupportedInstruction => "含白名单外的指令",
             BlockReason::NonIntegerConst => "常量不是精确 int",
             BlockReason::Malformed => "字节码形状不合法",
+            BlockReason::WasmValidation => "生成 wasm 未通过校验",
             BlockReason::BudgetExhausted => "机器码预算用尽",
             BlockReason::UnsupportedTarget => "本目标没有可用的 JIT 后端",
             BlockReason::UnsafeInteger => "int 超出 JS 安全整数（2^53）",

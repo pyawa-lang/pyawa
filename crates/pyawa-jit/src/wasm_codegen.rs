@@ -49,7 +49,15 @@ pub(crate) fn emit(
     let analysis = analyze(plan)?;
     let mut emitter = Emitter::new(plan, &analysis, intrinsics);
     emitter.emit()?;
-    Ok(emitter.finish())
+    let bytes = emitter.finish();
+    // P0：编码完成后先做一次 wasm 校验；浏览器还会再校验，但这里失败能给出
+    // Pyawa 自己的编译期原因，也避免把非法模块交给 `WebAssembly.Module`。
+    if let Err(_error) = wasmparser::Validator::new().validate_all(&bytes) {
+        #[cfg(debug_assertions)]
+        eprintln!("pyawa-jit: 生成 wasm 校验失败: {_error}");
+        return Err(BlockReason::WasmValidation);
+    }
+    Ok(bytes)
 }
 
 struct Emitter<'a> {
