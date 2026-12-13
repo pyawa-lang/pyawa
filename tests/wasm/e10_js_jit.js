@@ -22,10 +22,29 @@ const PA_OK = 0;
 
 // P2：验证可选 wasm 优化 hook 被调用；identity 不改变字节，只测接口/回归。
 let optimizeCalls = 0;
+let optimizeMs = 0;
 globalThis.PyawaJitOptimizeWasm = function (bytes) {
   optimizeCalls += 1;
   return bytes;
 };
+
+/**
+ * P2 可选：`PYAWA_BINARYEN=1` 时用 Binaryen.js 真实优化生成模块。
+ * 需要先 `npm install --no-save binaryen`；默认走 identity，保证 CI 无额外依赖。
+ */
+function installBinaryenHook(binaryen) {
+  globalThis.PyawaJitOptimizeWasm = function (bytes) {
+    optimizeCalls += 1;
+    const started = Date.now();
+    const module = binaryen.readBinary(bytes);
+    binaryen.setOptimizeLevel(2);
+    module.optimize();
+    const optimized = module.emitBinary();
+    module.dispose();
+    optimizeMs += Date.now() - started;
+    return optimized;
+  };
+}
 
 function fail(message) {
   console.error(`E10 FAIL: ${message}`);
@@ -1000,7 +1019,9 @@ function main() {
   if (optimizeCalls === 0) {
     fail('P2 优化 hook 没有被调用');
   }
-  console.log(`E10 PASS: P2 优化 hook（调用 ${optimizeCalls} 次）`);
+  console.log(
+    `E10 PASS: P2 优化 hook（调用 ${optimizeCalls} 次，优化 ${optimizeMs.toFixed(1)} ms）`
+  );
 
   // 性能门：整帧整数循环，JIT 每轮耗时 ≤ 解释器 1/3。
   const bench = {
@@ -1043,4 +1064,16 @@ function main() {
   process.exit(0);
 }
 
-main();
+if (process.env.PYAWA_BINARYEN === '1') {
+  import('binaryen')
+    .then((loaded) => {
+      installBinaryenHook(loaded.default);
+      main();
+    })
+    .catch((error) => {
+      console.error(`E10 FAIL: 加载 binaryen 失败: ${error && error.message}`);
+      process.exit(1);
+    });
+} else {
+  main();
+}
