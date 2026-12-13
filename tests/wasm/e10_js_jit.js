@@ -253,6 +253,20 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'str_eq',
+    // 精确 str 的 ==（对象比较 helper，int/str 混合 false）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def count(values, target):',
+      '    s = 0',
+      '    for x in values:',
+      '        if x == target:',
+      '            s = s + 1',
+      '    return s',
+      'print(count(["a", "b", "a"], "a"))',
+    ].join('\n'),
+  },
+  {
     name: 'method_general',
     // 用户类实例方法 tail 调用：core 绑定 method+self；B 编译，A 回落。
     expect: 'run',

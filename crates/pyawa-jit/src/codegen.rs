@@ -973,7 +973,8 @@ impl Emitter<'_, '_> {
             }
             "COMPARE_OP" => {
                 let index = (instruction.oparg >> 5) as usize;
-                let condition = match *get_cmp_op().get(index).ok_or(BlockReason::Malformed)? {
+                let operator = *get_cmp_op().get(index).ok_or(BlockReason::Malformed)?;
+                let condition = match operator {
                     "<" => IntCC::SignedLessThan,
                     "<=" => IntCC::SignedLessThanOrEqual,
                     "==" => IntCC::Equal,
@@ -984,6 +985,26 @@ impl Emitter<'_, '_> {
                 };
                 let (right, right_kind) = self.pop(sp);
                 let (left, left_kind) = self.pop(sp - 1);
+                if operator == "==" || operator == "!=" {
+                    // int/bool 也走同一 helper：精确 str 与 int 混合按 Python false，其它对象回落。
+                    let id = if operator == "==" { 16 } else { 17 };
+                    let scratch_offset = (self.total_locals() * 8 + 16) as i64;
+                    let scratch = self.builder.ins().iadd_imm_s(self.locals_ptr, scratch_offset);
+                    let ctx = self.builder.use_var(self.vars.ctx);
+                    let id = self.builder.ins().iconst(types::I64, id);
+                    let zero = self.builder.ins().iconst(types::I64, 0);
+                    let call = self.builder.ins().call(
+                        self.intrinsic_func,
+                        &[ctx, id, left, left_kind, right, right_kind, zero, zero, scratch],
+                    );
+                    let tag = self.builder.inst_results(call)[0];
+                    let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+                    self.bail_if(bad);
+                    let payload = self.builder.ins().load(types::I64, self.trusted, scratch, 0);
+                    let kind = self.kind(KIND_BOOL);
+                    self.push(sp - 2, payload, kind);
+                    return Ok(());
+                }
                 self.ensure_intlike(left_kind);
                 self.ensure_intlike(right_kind);
                 let truth = self.builder.ins().icmp(condition, left, right);

@@ -284,6 +284,55 @@ pub fn intrinsic_value(
             unsafe { *out = value };
             1
         }
+        16 | 17 => {
+            let equal = if (a_kind == 0 || a_kind == 1) && (b_kind == 0 || b_kind == 1) {
+                a_payload == b_payload
+            } else if a_kind == 3 && b_kind == 3 {
+                let Some(left) = NonNull::new(a_payload as *mut Header) else {
+                    return 0;
+                };
+                let Some(right) = NonNull::new(b_payload as *mut Header) else {
+                    return 0;
+                };
+                let Some(str_type) = instance.type_named("str") else {
+                    return 0;
+                };
+                if instance.type_of(left) != str_type || instance.type_of(right) != str_type {
+                    return 0;
+                }
+                let Some(left_text) = instance.text_of(left) else {
+                    return 0;
+                };
+                let Some(right_text) = instance.text_of(right) else {
+                    return 0;
+                };
+                left_text == right_text
+            } else if (a_kind == 3 && (b_kind == 0 || b_kind == 1))
+                || (b_kind == 3 && (a_kind == 0 || a_kind == 1))
+            {
+                // 精确 str 与 int 的 == 恒 False；非 str 对象仍回落。
+                let pointer = if a_kind == 3 {
+                    NonNull::new(a_payload as *mut Header)
+                } else {
+                    NonNull::new(b_payload as *mut Header)
+                };
+                let Some(pointer) = pointer else {
+                    return 0;
+                };
+                let Some(str_type) = instance.type_named("str") else {
+                    return 0;
+                };
+                if instance.type_of(pointer) != str_type {
+                    return 0;
+                }
+                false
+            } else {
+                return 0;
+            };
+            let value = if intrinsic == 16 { equal } else { !equal };
+            unsafe { *out = i64::from(value) };
+            1
+        }
         14 | 15 => {
             if a_kind != 0 && a_kind != 1 {
                 return 0;
