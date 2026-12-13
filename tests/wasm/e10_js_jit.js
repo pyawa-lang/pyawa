@@ -253,6 +253,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'list_add',
+    // 尾部 list + list（新对象结果）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def merge(n, a, b):',
+      '    i = 0',
+      '    while i < n:',
+      '        i = i + 1',
+      '    return a + b',
+      'print(merge(2, [1], [2]))',
+    ].join('\n'),
+  },
+  {
     name: 'str_add',
     // 尾部 str + str（新对象结果）；int + int 仍走整数快路。B 编译，A 回落。
     expect: 'run',

@@ -148,13 +148,41 @@ impl Instance {
 
     /// **精确 str 的 `+`**（JIT tail）：返回新引用；非精确 str 返回 None。
     pub fn exact_add(&self, left: NonNull<Header>, right: NonNull<Header>) -> Option<NonNull<Header>> {
+        let lt = self.type_of(left);
+        let rt = self.type_of(right);
         let str_type = self.type_named("str")?;
-        if self.type_of(left) != str_type || self.type_of(right) != str_type {
-            return None;
+        if lt == str_type && rt == str_type {
+            let left_text = self.text_of(left)?;
+            let right_text = self.text_of(right)?;
+            return Some(self.new_str(&format!("{left_text}{right_text}")));
         }
-        let left = self.text_of(left)?;
-        let right = self.text_of(right)?;
-        Some(self.new_str(&format!("{left}{right}")))
+        let list_type = self.hot_type(HotId::List);
+        let tuple_type = self.hot_type(HotId::Tuple);
+        if Some(lt) == list_type && Some(rt) == list_type {
+            // SAFETY: 类型身份已确认；items 是借用。
+            let left_items = unsafe { &*left.as_ptr().cast::<ListObject>() }.items().to_vec();
+            let right_items = unsafe { &*right.as_ptr().cast::<ListObject>() }.items().to_vec();
+            let mut items = Vec::with_capacity(left_items.len() + right_items.len());
+            for item in left_items.into_iter().chain(right_items) {
+                items.push(self.retain(item));
+            }
+            return Some(self.new_list(items));
+        }
+        if Some(lt) == tuple_type && Some(rt) == tuple_type {
+            // SAFETY: 同上。
+            let left_tuple = unsafe { &*left.as_ptr().cast::<TupleObject>() };
+            // SAFETY: 同上。
+            let right_tuple = unsafe { &*right.as_ptr().cast::<TupleObject>() };
+            let mut items = Vec::with_capacity(left_tuple.len() + right_tuple.len());
+            for index in 0..left_tuple.len() {
+                items.push(self.retain(left_tuple.item(index)?));
+            }
+            for index in 0..right_tuple.len() {
+                items.push(self.retain(right_tuple.item(index)?));
+            }
+            return Some(self.new_tuple(items));
+        }
+        None
     }
 
     /// **精确内建值的相等**（JIT）：int/bool/str/list/tuple 递归，绝不跑用户 `__eq__`。
