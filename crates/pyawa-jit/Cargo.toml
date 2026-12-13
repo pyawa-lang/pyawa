@@ -37,3 +37,8 @@ js-source-jit = []
 # P1：WAT 调试工具（native，不进 wasm 运行时）。
 wasm-encoder = { version = "0.264.0", default-features = false, features = ["std"] }
 wasmprinter = "0.264.0"
+# P3：Rust 侧 wasm 测试宿主与生成器（不参与运行时）。
+wasmi = "2.0.6"
+wasm-smith = "0.264.0"
+arbitrary = "1.4.2"
+wasmparser = { version = "0.264.0", default-features = false, features = ["std", "validate"] }
