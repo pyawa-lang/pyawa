@@ -33,4 +33,7 @@ cranelift-native = "0.138.0"
 js-source-jit = []
 
 [dev-dependencies]
-# 阶段 2／3 的验收跑真实帧（`pyawa_core::execute`），不需要额外依赖。
+# 阶段 2／3 的验收跑真实帧（`pyawa_core::execute`）。
+# P1：WAT 调试工具（native，不进 wasm 运行时）。
+wasm-encoder = { version = "0.264.0", default-features = false, features = ["std"] }
+wasmprinter = "0.264.0"

@@ -1,7 +1,7 @@
-# NEXT（2026-12-13 · P0 wasmparser 校验）
+# NEXT（2026-12-14 · P1 WAT 工具）
 
-- **HEAD**：`51c6e96d`（本轮之前）
-- **本轮**：生成 wasm 后 wasmparser 校验；新增 `BlockReason::WasmValidation`。
-- **实测**：B 0 警告；E10 全 PASS（28.5×）。
-- **闸门**：native check 0 警告、cargo test 待结果；check.py 20/20；slowcheck 待跑。
-- **下一步**：P1 wasmprinter WAT 调试开关。
+- **HEAD**：`da00ef1c`（本轮之前）
+- **本轮**：wasm_wat 示例 + wasmprinter 测试；dev-deps。
+- **验证**：wasm_wat 1/1。
+- **闸门**：native check 0 警告、check.py 20/20、slowcheck 待跑、E10 待复跑。
+- **下一步**：P2 Binaryen 可选优化 hook。
