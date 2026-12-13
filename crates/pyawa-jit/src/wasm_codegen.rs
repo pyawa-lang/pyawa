@@ -920,6 +920,37 @@ impl<'a> Emitter<'a> {
                 let (binary, _) = get_nb_ops().get(index).ok_or(BlockReason::Malformed)?;
                 let left = sp - 2;
                 let right = sp - 1;
+                if self.plan.object_mul_tails.contains(&instruction.offset) {
+                    let scratch = ((self.nlocals + 8) * 8) as i32;
+                    self.local_get(4);
+                    self.i64_const(23);
+                    self.local_get(self.sloc(left));
+                    self.local_get(self.tloc(left));
+                    self.local_get(self.sloc(right));
+                    self.local_get(self.tloc(right));
+                    self.i64_const(0);
+                    self.i32_const(0);
+                    self.local_get(0);
+                    self.i32_const(scratch);
+                    self.i32_add();
+                    self.call(5);
+                    self.i32_eqz();
+                    self.if_empty();
+                    self.ensure_intlike(left);
+                    self.ensure_intlike(right);
+                    self.emit_mul(left, right);
+                    self.else_empty();
+                    self.local_get(2); // out
+                    self.local_get(0);
+                    self.i32_const(scratch);
+                    self.i32_add();
+                    self.i64_load();
+                    self.i64_store();
+                    self.i32_const(3);
+                    self.byte(0x0f);
+                    self.end();
+                    return Ok(());
+                }
                 if self.plan.object_add_tails.contains(&instruction.offset) {
                     let scratch = ((self.nlocals + 6) * 8) as i32;
                     self.local_get(4); // state

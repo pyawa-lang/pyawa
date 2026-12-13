@@ -146,6 +146,60 @@ impl Instance {
         None
     }
 
+    /// **精确 str/list/tuple 的 `* int`**（JIT tail）：返回新引用；非精确/过大返回 None。
+    pub fn exact_repeat(
+        &self,
+        object: NonNull<Header>,
+        count: i64,
+    ) -> Option<NonNull<Header>> {
+        let count = usize::try_from(count.max(0)).ok()?;
+        let ty = self.type_of(object);
+        let str_type = self.type_named("str")?;
+        let list_type = self.hot_type(HotId::List);
+        let tuple_type = self.hot_type(HotId::Tuple);
+        if ty == str_type {
+            let text = self.text_of(object)?;
+            if text.is_empty() || count == 0 {
+                return Some(self.new_str(""));
+            }
+            text.len().checked_mul(count)?;
+            return Some(self.new_str(&text.repeat(count)));
+        }
+        if Some(ty) == list_type {
+            // SAFETY: 类型身份已确认。
+            let items = unsafe { &*object.as_ptr().cast::<ListObject>() }.items().to_vec();
+            if items.is_empty() || count == 0 {
+                return Some(self.new_list(Vec::new()));
+            }
+            let capacity = items.len().checked_mul(count)?;
+            let mut result = Vec::with_capacity(capacity);
+            for _ in 0..count {
+                for item in &items {
+                    result.push(self.retain(*item));
+                }
+            }
+            return Some(self.new_list(result));
+        }
+        if Some(ty) == tuple_type {
+            // SAFETY: 同上。
+            let tuple = unsafe { &*object.as_ptr().cast::<TupleObject>() };
+            let items: Vec<NonNull<Header>> =
+                (0..tuple.len()).filter_map(|index| tuple.item(index)).collect();
+            if items.is_empty() || count == 0 {
+                return Some(self.new_tuple(Vec::new()));
+            }
+            let capacity = items.len().checked_mul(count)?;
+            let mut result = Vec::with_capacity(capacity);
+            for _ in 0..count {
+                for item in &items {
+                    result.push(self.retain(*item));
+                }
+            }
+            return Some(self.new_tuple(result));
+        }
+        None
+    }
+
     /// **精确 str 的 `+`**（JIT tail）：返回新引用；非精确 str 返回 None。
     pub fn exact_add(&self, left: NonNull<Header>, right: NonNull<Header>) -> Option<NonNull<Header>> {
         let lt = self.type_of(left);

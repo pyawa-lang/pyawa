@@ -220,7 +220,7 @@ pub(crate) fn intrinsic_calls(
 /// 内建 id → 参数个数。
 pub(crate) fn intrinsic_arity(id: u8) -> usize {
     match id {
-        3 | 4 | 10 | 13 | 16..=22 => 2,
+        3 | 4 | 10 | 13 | 16..=23 => 2,
         8 | 9 | 11 => 3,
         14 | 15 => 0,
         _ => 1,
@@ -291,6 +291,8 @@ pub struct Plan {
     pub general_method_calls: Vec<(usize, usize, usize, usize)>,
     /// 尾部对象 `+` 的 BINARY_OP 偏移（`a+b; return` 形状）。
     pub object_add_tails: Vec<usize>,
+    /// 尾部对象 `*` 的 BINARY_OP 偏移（`a*b; return` 形状）。
+    pub object_mul_tails: Vec<usize>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -482,6 +484,20 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         }
     }
 
+    let mut object_mul_tails = Vec::new();
+    if instructions.len() >= 2 {
+        let last = instructions[instructions.len() - 1];
+        let mul = instructions[instructions.len() - 2];
+        if opname(u16::from(last.opcode)) == Some("RETURN_VALUE")
+            && opname(u16::from(mul.opcode)) == Some("BINARY_OP")
+            && get_nb_ops()
+                .get(mul.oparg as usize)
+                .is_some_and(|(name, _)| *name == "NB_MULTIPLY")
+        {
+            object_mul_tails.push(mul.offset);
+        }
+    }
+
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
     for (index, instruction) in instructions.iter().enumerate() {
@@ -648,6 +664,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         method_calls,
         general_method_calls,
         object_add_tails,
+        object_mul_tails,
     })
 }
 

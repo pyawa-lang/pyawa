@@ -284,6 +284,23 @@ pub fn intrinsic_value(
             unsafe { *out = value };
             1
         }
+        23 => {
+            let (object, count) = if a_kind == 3 && (b_kind == 0 || b_kind == 1) {
+                (a_payload, b_payload)
+            } else if b_kind == 3 && (a_kind == 0 || a_kind == 1) {
+                (b_payload, a_payload)
+            } else {
+                return 0;
+            };
+            let Some(object) = NonNull::new(object as *mut Header) else {
+                return 0;
+            };
+            let Some(value) = instance.exact_repeat(object, count) else {
+                return 0;
+            };
+            unsafe { *out = value.as_ptr() as i64 };
+            1
+        }
         22 => {
             if a_kind != 3 || b_kind != 3 {
                 return 0;

@@ -253,6 +253,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'str_mul',
+    // 尾部 str * int（新对象结果）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def repeat(n, a, k):',
+      '    i = 0',
+      '    while i < n:',
+      '        i = i + 1',
+      '    return a * k',
+      'print(repeat(2, "ab", 3))',
+    ].join('\n'),
+  },
+  {
     name: 'str_add_local',
     // 尾部 x = a+b; return x：对象结果经局部续用；B 编译，A 回落。
     expect: 'run',
