@@ -146,6 +146,17 @@ impl Instance {
         None
     }
 
+    /// **精确 str 的 `+`**（JIT tail）：返回新引用；非精确 str 返回 None。
+    pub fn exact_add(&self, left: NonNull<Header>, right: NonNull<Header>) -> Option<NonNull<Header>> {
+        let str_type = self.type_named("str")?;
+        if self.type_of(left) != str_type || self.type_of(right) != str_type {
+            return None;
+        }
+        let left = self.text_of(left)?;
+        let right = self.text_of(right)?;
+        Some(self.new_str(&format!("{left}{right}")))
+    }
+
     /// **精确内建值的相等**（JIT）：int/bool/str/list/tuple 递归，绝不跑用户 `__eq__`。
     ///
     /// 返回 `None` ⇒ 含不支持的类型/过深；调用方回落。不同精确类型按 Python 口径 false

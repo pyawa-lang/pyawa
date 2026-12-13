@@ -920,6 +920,37 @@ impl<'a> Emitter<'a> {
                 let (binary, _) = get_nb_ops().get(index).ok_or(BlockReason::Malformed)?;
                 let left = sp - 2;
                 let right = sp - 1;
+                if self.plan.object_add_tails.contains(&instruction.offset) {
+                    let scratch = ((self.nlocals + 6) * 8) as i32;
+                    self.local_get(4); // state
+                    self.i64_const(22);
+                    self.local_get(self.sloc(left));
+                    self.local_get(self.tloc(left));
+                    self.local_get(self.sloc(right));
+                    self.local_get(self.tloc(right));
+                    self.i64_const(0);
+                    self.i32_const(0);
+                    self.local_get(0);
+                    self.i32_const(scratch);
+                    self.i32_add();
+                    self.call(5);
+                    self.i32_eqz();
+                    self.if_empty();
+                    self.ensure_intlike(left);
+                    self.ensure_intlike(right);
+                    self.emit_add(left, right);
+                    self.else_empty();
+                    self.local_get(2); // out（store 的地址在前）
+                    self.local_get(0);
+                    self.i32_const(scratch);
+                    self.i32_add();
+                    self.i64_load();
+                    self.i64_store();
+                    self.i32_const(3); // TAG_OBJECT
+                    self.byte(0x0f);
+                    self.end();
+                    return Ok(());
+                }
                 if matches!(*binary, "NB_SUBSCR") {
                     let iter = self.plan.iter_subscripts.contains(&instruction.offset);
                     self.emit_subscr(left, right, iter);

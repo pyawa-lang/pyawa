@@ -32,7 +32,7 @@ use pyawa_core::opcode::{self, get_cmp_op, get_nb_ops};
 use crate::analysis::{analyze, Analysis};
 use crate::predicate::{BlockReason, Plan};
 
-use crate::call::{CALL_SCRATCH, TAG_BOOL, TAG_FALLBACK, TAG_INT};
+use crate::call::{CALL_SCRATCH, TAG_BOOL, TAG_FALLBACK, TAG_INT, TAG_OBJECT};
 
 /// 种类字：精确 `int`。
 const KIND_INT: i64 = 0;
@@ -964,6 +964,40 @@ impl Emitter<'_, '_> {
                 let (binary, _) = get_nb_ops().get(index).ok_or(BlockReason::Malformed)?;
                 let (right, right_kind) = self.pop(sp);
                 let (left, left_kind) = self.pop(sp - 1);
+                if self.plan.object_add_tails.contains(&instruction.offset) {
+                    // 尾部 `a+b; return`：helper 返回 1=新对象、0=int/不支持。
+                    let scratch_offset = (self.total_locals() * 8 + 24) as i64;
+                    let scratch = self.builder.ins().iadd_imm_s(self.locals_ptr, scratch_offset);
+                    let ctx = self.builder.use_var(self.vars.ctx);
+                    let id = self.builder.ins().iconst(types::I64, 22);
+                    let zero = self.builder.ins().iconst(types::I64, 0);
+                    let call = self.builder.ins().call(
+                        self.intrinsic_func,
+                        &[ctx, id, left, left_kind, right, right_kind, zero, zero, scratch],
+                    );
+                    let tag = self.builder.inst_results(call)[0];
+                    let is_object = self.builder.ins().icmp(IntCC::NotEqual, tag, zero);
+                    let object_block = self.builder.create_block();
+                    let int_block = self.builder.create_block();
+                    let cont = self.builder.create_block();
+                    self.builder
+                        .ins()
+                        .brif(is_object, object_block, &[], int_block, &[]);
+                    self.builder.switch_to_block(object_block);
+                    let pointer = self.builder.ins().load(types::I64, self.trusted, scratch, 0);
+                    let out = self.builder.use_var(self.vars.out);
+                    self.builder.ins().store(self.trusted, pointer, out, 0);
+                    let tag = self.builder.ins().iconst(types::I64, TAG_OBJECT as i64);
+                    self.builder.ins().return_(&[tag]);
+                    self.builder.switch_to_block(int_block);
+                    let (result, overflow) = self.builder.ins().sadd_overflow(left, right);
+                    self.guard_overflow(overflow);
+                    let int_kind = self.kind(KIND_INT);
+                    self.push(sp - 2, result, int_kind);
+                    self.builder.ins().jump(cont, &[]);
+                    self.builder.switch_to_block(cont);
+                    return Ok(());
+                }
                 if matches!(*binary, "NB_SUBSCR") {
                     let iter = self.plan.iter_subscripts.contains(&instruction.offset);
                     self.emit_subscr(left, left_kind, right, right_kind, sp, iter)?;

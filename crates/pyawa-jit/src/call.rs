@@ -284,6 +284,22 @@ pub fn intrinsic_value(
             unsafe { *out = value };
             1
         }
+        22 => {
+            if a_kind != 3 || b_kind != 3 {
+                return 0;
+            }
+            let Some(left) = NonNull::new(a_payload as *mut Header) else {
+                return 0;
+            };
+            let Some(right) = NonNull::new(b_payload as *mut Header) else {
+                return 0;
+            };
+            let Some(value) = instance.exact_add(left, right) else {
+                return 0;
+            };
+            unsafe { *out = value.as_ptr() as i64 };
+            1
+        }
         18..=21 => {
             let compare = |left: i64, right: i64| match intrinsic {
                 18 => left < right,

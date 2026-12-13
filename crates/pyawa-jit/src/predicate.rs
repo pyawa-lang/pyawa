@@ -220,7 +220,7 @@ pub(crate) fn intrinsic_calls(
 /// 内建 id → 参数个数。
 pub(crate) fn intrinsic_arity(id: u8) -> usize {
     match id {
-        3 | 4 | 10 | 13 | 16..=21 => 2,
+        3 | 4 | 10 | 13 | 16..=22 => 2,
         8 | 9 | 11 => 3,
         14 | 15 => 0,
         _ => 1,
@@ -289,6 +289,8 @@ pub struct Plan {
     pub method_calls: Vec<(usize, usize, u8)>,
     /// 通用方法调用（tail/discard）：`(LOAD_ATTR 偏移, CALL 偏移, 名字下标, 实参数)`。
     pub general_method_calls: Vec<(usize, usize, usize, usize)>,
+    /// 尾部对象 `+` 的 BINARY_OP 偏移（`a+b; return` 形状）。
+    pub object_add_tails: Vec<usize>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -446,6 +448,21 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
             .find(|(load, call, _, _)| *load == offset || *call == offset)
             .copied()
     };
+
+    let mut object_add_tails = Vec::new();
+    if instructions.len() >= 2 {
+        let last = instructions[instructions.len() - 1];
+        let add = instructions[instructions.len() - 2];
+        if opname(u16::from(last.opcode)) == Some("RETURN_VALUE")
+            && opname(u16::from(add.opcode)) == Some("BINARY_OP")
+        {
+            if let Some((name, _)) = get_nb_ops().get(add.oparg as usize) {
+                if *name == "NB_ADD" {
+                    object_add_tails.push(add.offset);
+                }
+            }
+        }
+    }
 
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
@@ -612,6 +629,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         iter_subscripts,
         method_calls,
         general_method_calls,
+        object_add_tails,
     })
 }
 
