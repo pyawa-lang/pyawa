@@ -512,7 +512,7 @@ stack_effect` 与 `Instruction::jump_target()`（`BC-55` 唯一口径），不�
 | U3 | 是否给 JIT 开 `#[inline]` 安全 ABI 子集 | 决定能否进 §6 的 `fib26`／`method_call` 门 | 阶段 3 之后再议，先只做骨架 |
 | U4 | ~~Cranelift 版本与 `cranelift-jit` vs 手写 `region`~~ | 依赖面大小 | **已拍板（2026-12-09）**：锁 `0.138.0`（不跟 `0.139.0-rc.1`），用 `cranelift-jit` 管可执行内存（§7.4） |
 | U5 | JIT 代码缓存淘汰策略 | RSS 红线 | 提议 LRU ＋ 8 MB 上限 |
-| U6 | ~~wasm 目标下的编译条件~~ | `pyawa-runtime` 能否跨 wasm | **已拍板并落地（2026-12-12）**：`pyawa-jit` 在 wasm 上**编译**，默认走 §11 的 wasm-to-wasm 后端（手写 wasm 模块，零第三方依赖）；A 案 JS 源码后端在 `js-source-jit` feature 后；`pyawa-runtime` 的依赖边仍不按目标分叉 |
+| U6 | ~~wasm 目标下的编译条件~~ | `pyawa-runtime` 能否跨 wasm | **已拍板并落地（2026-12-12）**：`pyawa-jit` 在 wasm 上**编译**，默认走 §11 的 wasm-to-wasm 后端（模块/指令由 `wasm-encoder` 编码）；A 案 JS 源码后端在 `js-source-jit` feature 后；`pyawa-runtime` 的依赖边仍不按目标分叉 |
 | U7 | 阶段 2 的 trace 数据是否入库 | 调试价值 vs 仓库体积 | 只在 `PYAWA_JIT_TRACE` 时输出，不入库 |
 | U8 | 阶段 3b 是否立项、`JitOutcome` 第三态怎么设计 | 决定「整帧」之外的收益 | **等阶段 3 收口**再单独评估；不在 v1 内预置 |
 
@@ -548,7 +548,7 @@ A 案（生成 JS 源码 ＋ `new Function`）保留在 `js-source-jit` feature 
 |---|---|---|
 | 形状判定 | `predicate::compile_plan` | **同一个**（白名单／码元上限／cell 检查都复用） |
 | 控制流分析 | `analysis.rs` | **同一个**（`starts`／`sp_before`／`index_of`） |
-| 生成物 | Cranelift IR → 机器码 | **wasm 模块字节**（`wasm_codegen.rs`，手写二进制、零第三方） |
+| 生成物 | Cranelift IR → 机器码 | **wasm 模块字节**（`wasm_codegen.rs`，`wasm-encoder` 编码模块/指令） |
 | 编译 | `JITModule::define_function` | 宿主 `WebAssembly.Module`（`pa_host_jit_compile` 按 `\0asm` 识别） |
 | 执行 | 直接调函数指针 | 宿主 `pa_host_jit_run` → `instance.exports.run(locals,kinds,out)` |
 | 缓存 | `thread_local` `JITModule` ＋ 8 MB 预算 | `thread_local` `token → 结论`（**无预算**） |

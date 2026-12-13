@@ -15,11 +15,16 @@
 //! 其余指令在**编译期**拒绝（`UnsupportedInstruction`），整帧回落。位运算、移位、整除、
 //! 乘法等后续再补。
 //!
-//! 手写 wasm 二进制：不引第三方 crate（`CX-27` 对核心的约束不适用于本 crate，但 wasm 侧
-//! 一直保持零依赖；这里继续保持）。
+//! 模块结构（类型/导入/导出/局部）与指令流统一由 `wasm-encoder` 编码，
+//! 不再手写 wasm 二进制；`CX-27` 的零依赖约束只约束核心 crate。
 
 use pyawa_core::decode::Instruction;
 use pyawa_core::opcode::{get_cmp_op, get_nb_ops, opname};
+use wasm_encoder::{
+    BlockType, CodeSection, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
+    MemArg, MemoryType, Module, TypeSection, ValType,
+};
+use wasm_encoder::Instruction as WasmInstruction;
 
 use crate::analysis::{analyze, Analysis};
 use crate::call::CALL_SCRATCH;
@@ -50,7 +55,7 @@ pub(crate) fn emit(
 struct Emitter<'a> {
     plan: &'a Plan,
     analysis: &'a Analysis,
-    code: Vec<u8>,
+    code: Vec<WasmInstruction<'static>>,
     nlocals: usize,
     stacksize: usize,
     i64_base: usize,
@@ -115,169 +120,127 @@ impl<'a> Emitter<'a> {
         self.i32_base + 1 + self.nlocals + sp
     }
 
-    // ---- raw encoding -------------------------------------------------------
+    // ---- instruction stream（wasm-encoder） --------------------------------
 
-    fn byte(&mut self, byte: u8) {
-        self.code.push(byte);
+    fn push(&mut self, instruction: WasmInstruction<'static>) {
+        self.code.push(instruction);
     }
 
-    fn uleb(&mut self, mut value: u32) {
-        loop {
-            let byte = (value & 0x7f) as u8;
-            value >>= 7;
-            if value != 0 {
-                self.code.push(byte | 0x80);
-            } else {
-                self.code.push(byte);
-                break;
-            }
-        }
-    }
-
-    fn sleb32(&mut self, value: i32) {
-        self.sleb64(i64::from(value));
-    }
-
-    fn sleb64(&mut self, mut value: i64) {
-        loop {
-            let byte = (value & 0x7f) as u8;
-            value >>= 7;
-            let sign = byte & 0x40 != 0;
-            if (value == 0 && !sign) || (value == -1 && sign) {
-                self.code.push(byte);
-                break;
-            }
-            self.code.push(byte | 0x80);
+    fn mem_arg(align: u32) -> MemArg {
+        MemArg {
+            offset: 0,
+            align,
+            target: Default::default(),
+            ordering: None,
         }
     }
 
     fn local_get(&mut self, index: usize) {
-        self.byte(0x20);
-        self.uleb(index as u32);
+        self.push(WasmInstruction::LocalGet(index as u32));
     }
 
     fn local_set(&mut self, index: usize) {
-        self.byte(0x21);
-        self.uleb(index as u32);
+        self.push(WasmInstruction::LocalSet(index as u32));
     }
 
     fn i32_const(&mut self, value: i32) {
-        self.byte(0x41);
-        self.sleb32(value);
+        self.push(WasmInstruction::I32Const(value));
     }
 
     fn i64_const(&mut self, value: i64) {
-        self.byte(0x42);
-        self.sleb64(value);
+        self.push(WasmInstruction::I64Const(value));
     }
 
     fn i32_add(&mut self) {
-        self.byte(0x6a);
+        self.push(WasmInstruction::I32Add);
     }
 
     fn i32_eq(&mut self) {
-        self.byte(0x46);
+        self.push(WasmInstruction::I32Eq);
     }
 
     fn i32_load8_u(&mut self) {
-        self.byte(0x2d); // i32.load8_u
-        self.uleb(0); // align
-        self.uleb(0); // offset
+        self.push(WasmInstruction::I32Load8U(Self::mem_arg(0)));
     }
 
     fn i64_load(&mut self) {
-        self.byte(0x29); // i64.load
-        self.uleb(3); // align = 8
-        self.uleb(0); // offset
+        self.push(WasmInstruction::I64Load(Self::mem_arg(3)));
     }
 
     fn i32_store8(&mut self) {
-        self.byte(0x3a); // i32.store8
-        self.uleb(0); // align
-        self.uleb(0); // offset
+        self.push(WasmInstruction::I32Store8(Self::mem_arg(0)));
     }
 
     fn i64_store(&mut self) {
-        self.byte(0x37); // i64.store
-        self.uleb(3);
-        self.uleb(0);
+        self.push(WasmInstruction::I64Store(Self::mem_arg(3)));
     }
 
     fn i64_add(&mut self) {
-        self.byte(0x7c);
+        self.push(WasmInstruction::I64Add);
     }
 
     fn i64_sub(&mut self) {
-        self.byte(0x7d);
+        self.push(WasmInstruction::I64Sub);
     }
 
     fn i64_xor(&mut self) {
-        self.byte(0x85);
+        self.push(WasmInstruction::I64Xor);
     }
 
     fn i64_and(&mut self) {
-        self.byte(0x83);
+        self.push(WasmInstruction::I64And);
     }
 
     fn i64_mul(&mut self) {
-        self.byte(0x7e);
+        self.push(WasmInstruction::I64Mul);
     }
 
     fn i64_div_s(&mut self) {
-        self.byte(0x7f);
+        self.push(WasmInstruction::I64DivS);
     }
 
     fn i64_rem_s(&mut self) {
-        self.byte(0x81);
+        self.push(WasmInstruction::I64RemS);
     }
 
     fn i64_shl(&mut self) {
-        self.byte(0x86);
+        self.push(WasmInstruction::I64Shl);
     }
 
     fn i64_shr_s(&mut self) {
-        self.byte(0x87);
+        self.push(WasmInstruction::I64ShrS);
     }
 
     fn i32_ne(&mut self) {
-        self.byte(0x47);
+        self.push(WasmInstruction::I32Ne);
     }
 
     fn i64_eqz(&mut self) {
-        self.byte(0x50);
+        self.push(WasmInstruction::I64Eqz);
     }
 
     fn i64_eq(&mut self) {
-        self.byte(0x51);
+        self.push(WasmInstruction::I64Eq);
     }
 
     fn i64_ne(&mut self) {
-        self.byte(0x52);
+        self.push(WasmInstruction::I64Ne);
     }
 
     fn i64_lt_s(&mut self) {
-        self.byte(0x53);
-    }
-
-    fn i64_gt_s(&mut self) {
-        self.byte(0x55);
-    }
-
-    fn i64_le_s(&mut self) {
-        self.byte(0x57);
+        self.push(WasmInstruction::I64LtS);
     }
 
     fn i64_ge_s(&mut self) {
-        self.byte(0x59);
+        self.push(WasmInstruction::I64GeS);
     }
 
     fn i64_extend_i32_u(&mut self) {
-        self.byte(0xad);
+        self.push(WasmInstruction::I64ExtendI32U);
     }
 
     fn br(&mut self, depth: u32) {
-        self.byte(0x0c);
-        self.uleb(depth);
+        self.push(WasmInstruction::Br(depth));
     }
 
     fn br_loop(&mut self) {
@@ -286,20 +249,19 @@ impl<'a> Emitter<'a> {
 
     fn return_zero(&mut self) {
         self.i32_const(0);
-        self.byte(0x0f);
+        self.push(WasmInstruction::Return);
     }
 
     fn i32_eqz(&mut self) {
-        self.byte(0x45); // i32.eqz
+        self.push(WasmInstruction::I32Eqz);
     }
 
     fn i32_or(&mut self) {
-        self.byte(0x72); // i32.or
+        self.push(WasmInstruction::I32Or);
     }
 
     fn call(&mut self, index: u32) {
-        self.byte(0x10);
-        self.uleb(index);
+        self.push(WasmInstruction::Call(index));
     }
 
     /// 操作数只接 `int`/`bool`（kind 0/1）；否则整帧回落。
@@ -340,16 +302,15 @@ impl<'a> Emitter<'a> {
     }
 
     fn if_empty(&mut self) {
-        self.byte(0x04);
-        self.byte(0x40);
+        self.push(WasmInstruction::If(BlockType::Empty));
     }
 
     fn else_empty(&mut self) {
-        self.byte(0x05);
+        self.push(WasmInstruction::Else);
     }
 
     fn end(&mut self) {
-        self.byte(0x0b);
+        self.push(WasmInstruction::End);
     }
 
     // ---- module ------------------------------------------------------------
@@ -370,8 +331,7 @@ impl<'a> Emitter<'a> {
             self.local_set(self.kloc(slot));
         }
 
-        self.byte(0x03); // loop
-        self.byte(0x40);
+        self.push(WasmInstruction::Loop(BlockType::Empty));
         let starts = self.analysis.starts.clone();
         for start in starts {
             self.local_get(self.pc);
@@ -388,130 +348,154 @@ impl<'a> Emitter<'a> {
     }
 
     fn finish(self) -> Vec<u8> {
-        let mut module = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
-        // type 0: run (locals,kinds,out,globals,state,code) -> i32
-        // type 1: load helper (state,code,object,name_index,payload_ptr) -> i32
-        // type 2: store helper (state,code,object,name_index,payload) -> i32
-        // type 3: call helper (state,code,callable,kind,args,argkinds,nargs,out) -> i32
-        // type 4: subscr helper (instance,object,index,out) -> i32
-        // type 5: store_subscr helper (instance,list,index,payload) -> i32
-        // type 6: intrinsic helper (instance,id,payload,kind,out) -> i32
-        let mut types = Vec::new();
-        types.push(0x09);
-        types.extend_from_slice(&[0x60, 0x06, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
-        types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
-        types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7e, 0x01, 0x7f]);
-        types.extend_from_slice(&[
-            0x60, 0x08, 0x7f, 0x7f, 0x7e, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f,
+        // 模块结构（magic/version、类型段、导入段、函数段、导出段、代码段、
+        // 局部变量声明）与指令流都交给 `wasm-encoder`。
+        let mut types = TypeSection::new();
+        // type 0: run(locals,kinds,out,globals,state,code) -> i32
+        types.ty().function(
+            [
+                ValType::I32,
+                ValType::I32,
+                ValType::I32,
+                ValType::I32,
+                ValType::I32,
+                ValType::I32,
+            ],
+            [ValType::I32],
+        );
+        // type 1: load helper(state,code,object,name_index,payload_ptr) -> i32
+        types.ty().function(
+            [ValType::I32, ValType::I32, ValType::I64, ValType::I64, ValType::I32],
+            [ValType::I32],
+        );
+        // type 2: store helper(state,code,object,name_index,payload) -> i32
+        types.ty().function(
+            [ValType::I32, ValType::I32, ValType::I64, ValType::I64, ValType::I64],
+            [ValType::I32],
+        );
+        // type 3: call helper(state,code,callable,kind,args,argkinds,nargs,out) -> i32
+        types.ty().function(
+            [
+                ValType::I32,
+                ValType::I32,
+                ValType::I64,
+                ValType::I32,
+                ValType::I32,
+                ValType::I32,
+                ValType::I32,
+                ValType::I32,
+            ],
+            [ValType::I32],
+        );
+        // type 4: subscr/iter helper(instance,object,index,out) -> i32
+        types.ty().function(
+            [ValType::I32, ValType::I64, ValType::I64, ValType::I32, ValType::I32],
+            [ValType::I32],
+        );
+        // type 5: store_subscr helper(instance,list,index,payload) -> i32
+        types.ty().function(
+            [ValType::I32, ValType::I64, ValType::I64, ValType::I32, ValType::I64],
+            [ValType::I32],
+        );
+        // type 6: intrinsic helper(instance,id,payload,kind,out) -> i32
+        types.ty().function(
+            [
+                ValType::I32,
+                ValType::I64,
+                ValType::I64,
+                ValType::I32,
+                ValType::I64,
+                ValType::I32,
+                ValType::I64,
+                ValType::I32,
+                ValType::I32,
+            ],
+            [ValType::I32],
+        );
+        // type 7: call_method(instance,code,object,kind,name,args,argkinds,nargs,out)
+        types.ty().function(
+            [
+                ValType::I32,
+                ValType::I32,
+                ValType::I64,
+                ValType::I32,
+                ValType::I64,
+                ValType::I32,
+                ValType::I32,
+                ValType::I32,
+                ValType::I32,
+            ],
+            [ValType::I32],
+        );
+        // type 8: call_method_len(instance,code,object,kind,name,out) -> i32
+        types.ty().function(
+            [
+                ValType::I32,
+                ValType::I32,
+                ValType::I64,
+                ValType::I32,
+                ValType::I64,
+                ValType::I32,
+            ],
+            [ValType::I32],
+        );
+
+        let mut imports = ImportSection::new();
+        imports.import(
+            "env",
+            "memory",
+            MemoryType {
+                minimum: 0,
+                maximum: None,
+                memory64: false,
+                shared: false,
+                page_size_log2: None,
+            },
+        );
+        imports.import("env", "pyawa_wasm_jit_load_attr", wasm_encoder::EntityType::Function(1));
+        imports.import("env", "pyawa_wasm_jit_store_attr", wasm_encoder::EntityType::Function(2));
+        imports.import("env", "pyawa_wasm_jit_call_tail", wasm_encoder::EntityType::Function(3));
+        imports.import("env", "pyawa_wasm_jit_subscr", wasm_encoder::EntityType::Function(4));
+        imports.import("env", "pyawa_wasm_jit_store_subscr", wasm_encoder::EntityType::Function(5));
+        imports.import("env", "pyawa_wasm_jit_intrinsic", wasm_encoder::EntityType::Function(6));
+        imports.import("env", "pyawa_wasm_jit_iter", wasm_encoder::EntityType::Function(4));
+        imports.import("env", "pyawa_wasm_jit_call_method", wasm_encoder::EntityType::Function(7));
+        imports.import(
+            "env",
+            "pyawa_wasm_jit_call_method_len",
+            wasm_encoder::EntityType::Function(8),
+        );
+
+        let mut functions = FunctionSection::new();
+        functions.function(0);
+
+        let mut export = ExportSection::new();
+        // 0..=8 是导入函数，run 是第 9 个函数索引。
+        export.export("run", ExportKind::Func, 9);
+
+        let mut function = Function::new([
+            (
+                (self.nlocals + self.stacksize + 4) as u32,
+                ValType::I64,
+            ),
+            ((1 + self.nlocals + self.stacksize) as u32, ValType::I32),
         ]);
-        types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7f, 0x01, 0x7f]);
-        types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7e, 0x7e, 0x7f, 0x7e, 0x01, 0x7f]);
-        types.extend_from_slice(&[
-            0x60, 0x09, 0x7f, 0x7e, 0x7e, 0x7f, 0x7e, 0x7f, 0x7e, 0x7f, 0x7f, 0x01, 0x7f,
-        ]);
-        // type 7: call_method(instance, code, object, object_kind, name, args_payload,
-        //                     args_kinds, nargs, out) -> i32
-        types.extend_from_slice(&[
-            0x60, 0x09, 0x7f, 0x7f, 0x7e, 0x7f, 0x7e, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f,
-        ]);
-        // type 8: call_method_len(instance,code,object,object_kind,name,out)->i32
-        types.extend_from_slice(&[
-            0x60, 0x06, 0x7f, 0x7f, 0x7e, 0x7f, 0x7e, 0x7f, 0x01, 0x7f,
-        ]);
-        push_section(&mut module, 1, &types);
-        // imports: memory + load + store + call + subscr + store_subscr + intrinsic helpers
-        let mut import = Vec::new();
-        import.push(0x0a);
-        import.push(0x03);
-        import.extend_from_slice(b"env");
-        import.push(0x06);
-        import.extend_from_slice(b"memory");
-        import.push(0x02); // memory
-        import.push(0x00); // limits: min only
-        import.push(0x00); // min 0
-        import.push(0x03);
-        import.extend_from_slice(b"env");
-        import.push(24);
-        import.extend_from_slice(b"pyawa_wasm_jit_load_attr");
-        import.push(0x00); // func
-        import.push(0x01); // type 1
-        import.push(0x03);
-        import.extend_from_slice(b"env");
-        import.push(25);
-        import.extend_from_slice(b"pyawa_wasm_jit_store_attr");
-        import.push(0x00); // func
-        import.push(0x02); // type 2
-        import.push(0x03);
-        import.extend_from_slice(b"env");
-        import.push(24);
-        import.extend_from_slice(b"pyawa_wasm_jit_call_tail");
-        import.push(0x00); // func
-        import.push(0x03); // type 3
-        import.push(0x03);
-        import.extend_from_slice(b"env");
-        import.push(21);
-        import.extend_from_slice(b"pyawa_wasm_jit_subscr");
-        import.push(0x00); // func
-        import.push(0x04); // type 4
-        import.push(0x03);
-        import.extend_from_slice(b"env");
-        import.push(27);
-        import.extend_from_slice(b"pyawa_wasm_jit_store_subscr");
-        import.push(0x00); // func
-        import.push(0x05); // type 5
-        import.push(0x03);
-        import.extend_from_slice(b"env");
-        import.push(24);
-        import.extend_from_slice(b"pyawa_wasm_jit_intrinsic");
-        import.push(0x00); // func
-        import.push(0x06); // type 6
-        import.push(0x03);
-        import.extend_from_slice(b"env");
-        import.push(19);
-        import.extend_from_slice(b"pyawa_wasm_jit_iter");
-        import.push(0x00); // func
-        import.push(0x04); // type 4（与 subscr 同形）
-        import.push(0x03);
-        import.extend_from_slice(b"env");
-        import.push(26);
-        import.extend_from_slice(b"pyawa_wasm_jit_call_method");
-        import.push(0x00); // func
-        import.push(0x07); // type 7
-        import.push(0x03);
-        import.extend_from_slice(b"env");
-        import.push(30);
-        import.extend_from_slice(b"pyawa_wasm_jit_call_method_len");
-        import.push(0x00); // func
-        import.push(0x08); // type 8
-        push_section(&mut module, 2, &import);
-        // function: one defined function, type 0
-        push_section(&mut module, 3, &[0x01, 0x00]);
-        // export "run" = func index 9 (0..8 are the imported helpers)
-        let mut export = Vec::new();
-        export.push(0x01);
-        export.push(0x03);
-        export.extend_from_slice(b"run");
-        export.push(0x00);
-        export.push(0x09);
-        push_section(&mut module, 7, &export);
-        // code
-        let mut body = Vec::new();
-        let mut locals = 0u32;
-        // two local declaration groups
-        locals += 2;
-        uleb_push(&mut body, locals);
-        uleb_push(&mut body, (self.nlocals + self.stacksize + 4) as u32);
-        body.push(0x7e); // i64
-        uleb_push(&mut body, (1 + self.nlocals + self.stacksize) as u32);
-        body.push(0x7f); // i32
-        body.extend_from_slice(&self.code);
-        body.push(0x0b); // end function
-        let mut code = Vec::new();
-        uleb_push(&mut code, 1);
-        uleb_push(&mut code, body.len() as u32);
-        code.extend_from_slice(&body);
-        push_section(&mut module, 10, &code);
+        for instruction in self.code {
+            function.instruction(&instruction);
+        }
+        function.instruction(&WasmInstruction::End);
+
+        let mut code = CodeSection::new();
+        code.function(&function);
+
+        let mut module = Module::new();
         module
+            .section(&types)
+            .section(&imports)
+            .section(&functions)
+            .section(&export)
+            .section(&code);
+        module.finish()
     }
 
     // ---- blocks ------------------------------------------------------------
@@ -683,7 +667,7 @@ impl<'a> Emitter<'a> {
         self.local_get(self.sloc(slot));
         self.i64_store();
         self.i32_const(2);
-        self.byte(0x0f);
+        self.push(WasmInstruction::Return);
         self.end();
         self.local_get(self.tloc(slot));
         self.i32_const(KIND_INT);
@@ -693,7 +677,7 @@ impl<'a> Emitter<'a> {
         self.local_get(self.sloc(slot));
         self.i64_store();
         self.i32_const(1);
-        self.byte(0x0f);
+        self.push(WasmInstruction::Return);
         self.end();
         self.return_zero();
     }
@@ -980,7 +964,7 @@ impl<'a> Emitter<'a> {
                     self.i64_load();
                     self.i64_store();
                     self.i32_const(3);
-                    self.byte(0x0f);
+                    self.push(WasmInstruction::Return);
                     self.end();
                     return Ok(());
                 }
@@ -1011,7 +995,7 @@ impl<'a> Emitter<'a> {
                     self.i64_load();
                     self.i64_store();
                     self.i32_const(3); // TAG_OBJECT
-                    self.byte(0x0f);
+                    self.push(WasmInstruction::Return);
                     self.end();
                     return Ok(());
                 }
@@ -1202,7 +1186,7 @@ impl<'a> Emitter<'a> {
         self.i64_load();
         self.i64_store();
         self.i32_const(1);
-        self.byte(0x0f);
+        self.push(WasmInstruction::Return);
         return Ok(());
     }
 
@@ -1230,10 +1214,10 @@ impl<'a> Emitter<'a> {
         self.i32_eq();
         self.if_empty();
         self.local_get(self.tloc(sp - 1));
-        self.byte(0x0f);
+        self.push(WasmInstruction::Return);
         self.end();
         self.i32_const(1);
-        self.byte(0x0f);
+        self.push(WasmInstruction::Return);
         Ok(())
     }
 
@@ -1264,7 +1248,7 @@ impl<'a> Emitter<'a> {
         self.i64_load();
         self.i64_store();
         self.i32_const(1); // TAG_INT
-        self.byte(0x0f);
+        self.push(WasmInstruction::Return);
         return Ok(());
     }
 
@@ -1316,7 +1300,7 @@ impl<'a> Emitter<'a> {
         }
         self.call(7);
         if !discard {
-            self.byte(0x0f);
+            self.push(WasmInstruction::Return);
             return Ok(());
         }
         self.local_set(self.tloc(sp - 1));
@@ -1330,7 +1314,7 @@ impl<'a> Emitter<'a> {
         self.i32_eq();
         self.if_empty();
         self.local_get(self.tloc(sp - 1));
-        self.byte(0x0f);
+        self.push(WasmInstruction::Return);
         self.end();
         Ok(())
     }
@@ -1381,7 +1365,7 @@ impl<'a> Emitter<'a> {
         }
         self.call(2);
         if !discard {
-            self.byte(0x0f); // return tag
+            self.push(WasmInstruction::Return); // return tag
             return Ok(());
         }
         // 0 = 调用前不可接（无副作用）⇒ 回落；4 = 异常 ⇒ 返回标签；其余成功继续。
@@ -1396,7 +1380,7 @@ impl<'a> Emitter<'a> {
         self.i32_eq();
         self.if_empty();
         self.local_get(self.tloc(sp - 1));
-        self.byte(0x0f);
+        self.push(WasmInstruction::Return);
         self.end();
         Ok(())
     }
@@ -1548,9 +1532,17 @@ impl<'a> Emitter<'a> {
     }
 
     fn emit_bitwise(&mut self, left: usize, right: usize, opcode: u8) {
+        let instruction = match opcode {
+            0x83 => WasmInstruction::I64And,
+            0x84 => WasmInstruction::I64Or,
+            0x85 => WasmInstruction::I64Xor,
+            _ => {
+                return;
+            }
+        };
         self.local_get(self.sloc(left));
         self.local_get(self.sloc(right));
-        self.byte(opcode);
+        self.push(instruction);
         self.local_set(self.sloc(left));
         self.i32_const(KIND_INT);
         self.local_set(self.tloc(left));
@@ -1676,21 +1668,3 @@ impl<'a> Emitter<'a> {
     }
 }
 
-fn push_section(module: &mut Vec<u8>, id: u8, payload: &[u8]) {
-    module.push(id);
-    uleb_push(module, payload.len() as u32);
-    module.extend_from_slice(payload);
-}
-
-fn uleb_push(out: &mut Vec<u8>, mut value: u32) {
-    loop {
-        let byte = (value & 0x7f) as u8;
-        value >>= 7;
-        if value != 0 {
-            out.push(byte | 0x80);
-        } else {
-            out.push(byte);
-            break;
-        }
-    }
-}

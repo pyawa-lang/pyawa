@@ -158,7 +158,7 @@ pub(crate) fn run<'a>(
     nlocals: usize,
     global_indices: &[usize],
     intrinsic_guards: &[(usize, usize)],
-    extra_locals: usize,
+    _extra_locals: usize,
     initialized_locals: &[(usize, usize)],
     builtin_callables: &[(usize, usize)],
     object_globals: &[usize],

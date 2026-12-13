@@ -37,6 +37,7 @@ pub fn set_error_for_host(error: ExecError) {
     set_error(error);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn set_error_public(error: ExecError) {
     set_error(error);
 }
