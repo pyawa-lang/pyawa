@@ -297,6 +297,8 @@ pub struct Plan {
     pub add_len_tails: Vec<usize>,
     /// `len(a*b); return` 形状的 BINARY_OP 偏移（长度快路，不分配）。
     pub mul_len_tails: Vec<usize>,
+    /// `len(obj.m()); return` 的 `(LOAD_ATTR 偏移, 名字下标)`。
+    pub method_len_tails: Vec<(usize, usize, usize, usize)>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -604,6 +606,38 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         }
     }
 
+    let mut method_len_tails = Vec::new();
+    if instructions.len() >= 6 {
+        let load_len = instructions[instructions.len() - 6];
+        let load_obj = instructions[instructions.len() - 5];
+        let load_attr = instructions[instructions.len() - 4];
+        let call_method = instructions[instructions.len() - 3];
+        let call_len = instructions[instructions.len() - 2];
+        let ret = instructions[instructions.len() - 1];
+        if opname(u16::from(load_len.opcode)) == Some("LOAD_GLOBAL")
+            && load_len.oparg & 1 != 0
+            && code.name_at((load_len.oparg >> 1) as usize) == Some("len")
+            && matches!(
+                opname(u16::from(load_obj.opcode)),
+                Some("LOAD_FAST" | "LOAD_FAST_BORROW")
+            )
+            && opname(u16::from(load_attr.opcode)) == Some("LOAD_ATTR")
+            && load_attr.oparg & 1 != 0
+            && opname(u16::from(call_method.opcode)) == Some("CALL")
+            && call_method.oparg == 0
+            && opname(u16::from(call_len.opcode)) == Some("CALL")
+            && call_len.oparg == 1
+            && opname(u16::from(ret.opcode)) == Some("RETURN_VALUE")
+        {
+            let name = (load_attr.oparg >> 1) as usize;
+            method_len_tails.push((load_attr.offset, call_method.offset, call_len.offset, name));
+            let len_name = (load_len.oparg >> 1) as usize;
+            if !range_guards.contains(&len_name) {
+                range_guards.push(len_name);
+            }
+        }
+    }
+
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
     for (index, instruction) in instructions.iter().enumerate() {
@@ -665,6 +699,9 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                 if instruction.oparg & 1 != 0
                     && method_at(instruction.offset).is_none()
                     && general_at(instruction.offset).is_none()
+                    && !method_len_tails
+                        .iter()
+                        .any(|(load, _, _, _)| *load == instruction.offset)
                 {
                     return Err(BlockReason::UnsupportedInstruction);
                 }
@@ -680,6 +717,11 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
             "CALL" => {
                 if instruction.oparg as usize > crate::call::CALL_SCRATCH {
                     return Err(BlockReason::UnsupportedInstruction);
+                }
+                if method_len_tails.iter().any(|(_, call_method, call_len, _)| {
+                    *call_method == instruction.offset || *call_len == instruction.offset
+                }) {
+                    continue;
                 }
                 if method_at(instruction.offset).is_some() {
                     if instruction.oparg != 0 {
@@ -773,6 +815,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         object_mul_tails,
         add_len_tails,
         mul_len_tails,
+        method_len_tails,
     })
 }
 

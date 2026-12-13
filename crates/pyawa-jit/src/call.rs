@@ -33,6 +33,14 @@ pub fn take_error() -> Option<ExecError> {
     LAST_ERROR.with(|cell| cell.borrow_mut().take())
 }
 
+pub fn set_error_for_host(error: ExecError) {
+    set_error(error);
+}
+
+pub(crate) fn set_error_public(error: ExecError) {
+    set_error(error);
+}
+
 fn set_error(error: ExecError) {
     LAST_ERROR.with(|cell| *cell.borrow_mut() = Some(error));
 }

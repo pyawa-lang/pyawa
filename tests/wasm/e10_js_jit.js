@@ -267,6 +267,22 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'method_len',
+    // len(obj.m())：方法结果只取长度、结果对象释放；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'class Box:',
+      '    def text(self):',
+      '        return "abcd"',
+      'def run(n, box):',
+      '    i = 0',
+      '    while i < n:',
+      '        i = i + 1',
+      '    return len(box.text())',
+      'print(run(2, Box()))',
+    ].join('\n'),
+  },
+  {
     name: 'len_mul',
     // len(a*b) 长度快路：不分配对象；B 编译，A 回落。
     expect: 'run',

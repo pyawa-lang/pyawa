@@ -397,7 +397,7 @@ impl<'a> Emitter<'a> {
         // type 5: store_subscr helper (instance,list,index,payload) -> i32
         // type 6: intrinsic helper (instance,id,payload,kind,out) -> i32
         let mut types = Vec::new();
-        types.push(0x08);
+        types.push(0x09);
         types.extend_from_slice(&[0x60, 0x06, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7f, 0x01, 0x7f]);
         types.extend_from_slice(&[0x60, 0x05, 0x7f, 0x7f, 0x7e, 0x7e, 0x7e, 0x01, 0x7f]);
@@ -414,10 +414,14 @@ impl<'a> Emitter<'a> {
         types.extend_from_slice(&[
             0x60, 0x09, 0x7f, 0x7f, 0x7e, 0x7f, 0x7e, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f,
         ]);
+        // type 8: call_method_len(instance,code,object,object_kind,name,out)->i32
+        types.extend_from_slice(&[
+            0x60, 0x06, 0x7f, 0x7f, 0x7e, 0x7f, 0x7e, 0x7f, 0x01, 0x7f,
+        ]);
         push_section(&mut module, 1, &types);
         // imports: memory + load + store + call + subscr + store_subscr + intrinsic helpers
         let mut import = Vec::new();
-        import.push(0x09);
+        import.push(0x0a);
         import.push(0x03);
         import.extend_from_slice(b"env");
         import.push(0x06);
@@ -473,16 +477,22 @@ impl<'a> Emitter<'a> {
         import.extend_from_slice(b"pyawa_wasm_jit_call_method");
         import.push(0x00); // func
         import.push(0x07); // type 7
+        import.push(0x03);
+        import.extend_from_slice(b"env");
+        import.push(30);
+        import.extend_from_slice(b"pyawa_wasm_jit_call_method_len");
+        import.push(0x00); // func
+        import.push(0x08); // type 8
         push_section(&mut module, 2, &import);
         // function: one defined function, type 0
         push_section(&mut module, 3, &[0x01, 0x00]);
-        // export "run" = func index 8 (0..7 are the imported helpers)
+        // export "run" = func index 9 (0..8 are the imported helpers)
         let mut export = Vec::new();
         export.push(0x01);
         export.push(0x03);
         export.extend_from_slice(b"run");
         export.push(0x00);
-        export.push(0x08);
+        export.push(0x09);
         push_section(&mut module, 7, &export);
         // code
         let mut body = Vec::new();
@@ -634,6 +644,17 @@ impl<'a> Emitter<'a> {
                     {
                         self.emit_mul_len_tail(sp)?;
                         return Ok(());
+                    }
+                    if name == "LOAD_ATTR" {
+                        if let Some((_, _, _, method_name)) = self
+                            .plan
+                            .method_len_tails
+                            .iter()
+                            .find(|(load, _, _, _)| *load == instruction.offset)
+                        {
+                            self.emit_method_len_tail(sp, *method_name)?;
+                            return Ok(());
+                        }
                     }
                     self.emit_simple(&instruction, sp, name)?;
                     index += 1;
@@ -1183,6 +1204,37 @@ impl<'a> Emitter<'a> {
         self.i32_const(1);
         self.byte(0x0f);
         return Ok(());
+    }
+
+    fn emit_method_len_tail(
+        &mut self,
+        sp: usize,
+        name_index: usize,
+    ) -> Result<(), BlockReason> {
+        let object = sp - 1;
+        self.local_get(4); // state
+        self.local_get(5); // code
+        self.local_get(self.sloc(object));
+        self.local_get(self.tloc(object));
+        self.i64_const(name_index as i64);
+        self.local_get(2); // out
+        self.call(8);
+        self.local_set(self.tloc(sp - 1));
+        self.local_get(self.tloc(sp - 1));
+        self.i32_eqz();
+        self.if_empty();
+        self.return_zero();
+        self.end();
+        self.local_get(self.tloc(sp - 1));
+        self.i32_const(4);
+        self.i32_eq();
+        self.if_empty();
+        self.local_get(self.tloc(sp - 1));
+        self.byte(0x0f);
+        self.end();
+        self.i32_const(1);
+        self.byte(0x0f);
+        Ok(())
     }
 
     fn emit_add_len_tail(&mut self, sp: usize) -> Result<(), BlockReason> {

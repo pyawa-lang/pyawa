@@ -126,6 +126,18 @@ pub fn compile(
         .declare_function("pyawa_jit_call_method", Linkage::Import, &method_signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
 
+    let mut method_len_signature = module.make_signature();
+    method_len_signature.params.push(AbiParam::new(pointer));
+    method_len_signature.params.push(AbiParam::new(pointer));
+    method_len_signature.params.push(AbiParam::new(types::I64));
+    method_len_signature.params.push(AbiParam::new(types::I64));
+    method_len_signature.params.push(AbiParam::new(types::I64));
+    method_len_signature.params.push(AbiParam::new(pointer));
+    method_len_signature.returns.push(AbiParam::new(types::I64));
+    let method_len_func_id = module
+        .declare_function("pyawa_jit_call_method_len", Linkage::Import, &method_len_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
+
     let mut subscr_signature = module.make_signature();
     subscr_signature.params.push(AbiParam::new(pointer)); // Instance
     subscr_signature.params.push(AbiParam::new(types::I64)); // object
@@ -183,6 +195,7 @@ pub fn compile(
     let store_func = module.declare_func_in_func(store_func_id, &mut context.func);
     let call_func = module.declare_func_in_func(call_func_id, &mut context.func);
     let method_func = module.declare_func_in_func(method_func_id, &mut context.func);
+    let method_len_func = module.declare_func_in_func(method_len_func_id, &mut context.func);
     let subscr_func = module.declare_func_in_func(subscr_func_id, &mut context.func);
     let iter_func = module.declare_func_in_func(iter_func_id, &mut context.func);
     let store_subscr_func = module.declare_func_in_func(store_subscr_func_id, &mut context.func);
@@ -197,6 +210,7 @@ pub fn compile(
         store_func,
         call_func,
         method_func,
+        method_len_func,
         subscr_func,
         iter_func,
         store_subscr_func,
@@ -256,6 +270,7 @@ fn build_function(
     store_func: FuncRef,
     call_func: FuncRef,
     method_func: FuncRef,
+    method_len_func: FuncRef,
     subscr_func: FuncRef,
     iter_func: FuncRef,
     store_subscr_func: FuncRef,
@@ -326,6 +341,7 @@ fn build_function(
         store_func,
         call_func,
         method_func,
+        method_len_func,
         subscr_func,
         iter_func,
         store_subscr_func,
@@ -454,6 +470,17 @@ fn build_function(
                         emitter.emit_mul_len_tail(&instruction, sp)?;
                         break;
                     }
+                    if name == "LOAD_ATTR" {
+                        if let Some((_, _, _, method_name)) = emitter
+                            .plan
+                            .method_len_tails
+                            .iter()
+                            .find(|(load, _, _, _)| *load == instruction.offset)
+                        {
+                            emitter.emit_method_len_tail(sp, *method_name)?;
+                            break;
+                        }
+                    }
                     emitter.emit_simple(&instruction, sp)?;
                     index += 1;
                     if index == emitter.plan.instructions.len() {
@@ -489,6 +516,7 @@ struct Emitter<'a, 'b> {
     store_func: FuncRef,
     call_func: FuncRef,
     method_func: FuncRef,
+    method_len_func: FuncRef,
     subscr_func: FuncRef,
     iter_func: FuncRef,
     store_subscr_func: FuncRef,
@@ -580,6 +608,35 @@ impl Emitter<'_, '_> {
     }
 
     /// 纯内建 `len`/`abs`：调用 helper，把 int 结果压回 callable 槽；无副作用。
+    fn emit_method_len_tail(&mut self, sp: usize, name_index: usize) -> Result<(), BlockReason> {
+        let object_slot = sp - 1;
+        let object_payload = self.builder.use_var(self.vars.stack_payload[object_slot]);
+        let object_kind = self.builder.use_var(self.vars.stack_kind[object_slot]);
+        let name = self.builder.ins().iconst(types::I64, name_index as i64);
+        let out = self.builder.use_var(self.vars.out);
+        let ctx = self.builder.use_var(self.vars.ctx);
+        let code = self.builder.use_var(self.vars.code);
+        let call = self.builder.ins().call(
+            self.method_len_func,
+            &[ctx, code, object_payload, object_kind, name, out],
+        );
+        let tag = self.builder.inst_results(call)[0];
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+        self.bail_if(bad);
+        let four = self.builder.ins().iconst(types::I64, 4);
+        let raised = self.builder.ins().icmp(IntCC::Equal, tag, four);
+        let ret = self.builder.create_block();
+        let cont = self.builder.create_block();
+        self.builder.ins().brif(raised, ret, &[], cont, &[]);
+        self.builder.switch_to_block(ret);
+        self.builder.ins().return_(&[tag]);
+        self.builder.switch_to_block(cont);
+        let tag = self.builder.ins().iconst(types::I64, TAG_INT as i64);
+        self.builder.ins().return_(&[tag]);
+        Ok(())
+    }
+
     fn emit_mul_len_tail(
         &mut self,
         instruction: &Instruction,

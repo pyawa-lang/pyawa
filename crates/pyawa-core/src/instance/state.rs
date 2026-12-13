@@ -43,6 +43,48 @@ impl Instance {
         }))
     }
 
+    /// **`len(obj.m())`**：绑定并调用无参方法，只取结果长度（结果对象随即释放）。
+    pub fn call_method_len_for_jit(
+        &self,
+        object: NonNull<Header>,
+        name: &str,
+    ) -> Result<i64, ExecError> {
+        let value = self.call_method_for_jit(object, name, Vec::new())?;
+        let length = match &value {
+            crate::Value::Object(reference) => {
+                let pointer = reference.as_ptr();
+                let ty = self.type_of(pointer);
+                let supported = [
+                    "list",
+                    "tuple",
+                    "str",
+                    "dict",
+                    "set",
+                    "frozenset",
+                ]
+                .iter()
+                .any(|name| self.type_named(name) == Some(ty));
+                if supported {
+                    self.length_of(pointer)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        match length {
+            Some(length) => {
+                drop(value);
+                i64::try_from(length)
+                    .map_err(|_| self.raise_builtin_error("OverflowError", "len() 溢出"))
+            }
+            None => {
+                drop(value);
+                Err(self.raise_builtin_error("TypeError", "object has no len()"))
+            }
+        }
+    }
+
     /// **JIT 方法调用**（tail/discard）：按名字绑定方法（函数＋self）或普通可调用属性。
     ///
     /// 参数 `args` 是**所有权**（与 [`Self::call_for_jit`] 同契约）；`Attribute::Owned` 的

@@ -300,6 +300,40 @@ pub extern "C" fn pyawa_wasm_jit_call_method(
     ) as i32
 }
 
+/// **len(obj.m()) helper**（wasm-to-wasm）。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_call_method_len(
+    instance: *const Instance,
+    code: *const c_void,
+    object_payload: i64,
+    object_kind: i32,
+    name_index: i64,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || code.is_null() || out.is_null() || object_kind != 3 {
+        return 0;
+    }
+    let instance = unsafe { &*instance };
+    let code = unsafe { &*code.cast::<CodeObject>() };
+    let Some(name) = code.name_at(usize::try_from(name_index).unwrap_or(usize::MAX)) else {
+        return 0;
+    };
+    let Some(object) = core::ptr::NonNull::new(object_payload as *mut pyawa_core::Header) else {
+        return 0;
+    };
+    match instance.call_method_len_for_jit(object, name) {
+        Ok(value) => {
+            unsafe { *out = value };
+            1
+        }
+        Err(error) => {
+            pyawa_jit::set_error_for_host(error);
+            4
+        }
+    }
+}
+
 /// **for-each 下标 helper**：list/tuple/range/dict 键/set 元素（精确 int）。
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

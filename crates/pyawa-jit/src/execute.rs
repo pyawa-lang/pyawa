@@ -238,6 +238,47 @@ pub(crate) unsafe extern "C" fn call_tail(
     crate::call::call_tail_values(instance, code, callable_payload, callable_kind, &args, out)
 }
 
+/// **len(obj.m()) helper**：方法无参调用后取长度（结果对象释放；异常不回落）。
+#[allow(unsafe_code)]
+pub(crate) unsafe extern "C" fn call_method_len(
+    instance: *const (),
+    code: *const CodeObject,
+    object_payload: i64,
+    object_kind: i64,
+    name_index: i64,
+    out: *mut i64,
+) -> i64 {
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    let Some(code) = (unsafe { code.as_ref() }) else {
+        return 0;
+    };
+    let Ok(name_index) = usize::try_from(name_index) else {
+        return 0;
+    };
+    let Some(name) = code.name_at(name_index) else {
+        return 0;
+    };
+    if object_kind != i64::from(KIND_OBJECT) || out.is_null() {
+        return 0;
+    }
+    let Some(object) = NonNull::new(object_payload as *mut Header) else {
+        return 0;
+    };
+    crate::attr::commit_frame(instance, code);
+    match instance.call_method_len_for_jit(object, name) {
+        Ok(value) => {
+            unsafe { *out = value };
+            crate::call::TAG_INT as i64
+        }
+        Err(error) => {
+            crate::call::set_error_public(error);
+            crate::call::TAG_RAISED as i64
+        }
+    }
+}
+
 /// **方法调用 helper**（tail/discard）：object/name/args 交给 `call_method_tail_values`。
 #[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn call_method(

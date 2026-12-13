@@ -175,6 +175,7 @@ fn build_cache() -> Option<Cache> {
     );
     builder.symbol("pyawa_jit_iter", crate::execute::iter as *const u8);
     builder.symbol("pyawa_jit_call_method", crate::execute::call_method as *const u8);
+    builder.symbol("pyawa_jit_call_method_len", crate::execute::call_method_len as *const u8);
     builder.symbol(
         "pyawa_jit_subscr",
         crate::execute::subscr as *const u8,
