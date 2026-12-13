@@ -253,6 +253,20 @@ const PROGRAMS = [
     ].join('\n'),
   },
   {
+    name: 'container_eq',
+    // 精确 list/tuple 的 ==（递归、不跑用户 __eq__）；B 编译，A 回落。
+    expect: 'run',
+    source: [
+      'def count(values, target):',
+      '    s = 0',
+      '    for x in values:',
+      '        if x == target:',
+      '            s = s + 1',
+      '    return s',
+      'print(count([[1, 2], [3], [1, 2]], [1, 2]))',
+    ].join('\n'),
+  },
+  {
     name: 'str_eq',
     // 精确 str 的 ==（对象比较 helper，int/str 混合 false）；B 编译，A 回落。
     expect: 'run',

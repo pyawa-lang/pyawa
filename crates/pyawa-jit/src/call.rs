@@ -294,19 +294,10 @@ pub fn intrinsic_value(
                 let Some(right) = NonNull::new(b_payload as *mut Header) else {
                     return 0;
                 };
-                let Some(str_type) = instance.type_named("str") else {
+                let Some(equal) = instance.exact_value_equal(left, right) else {
                     return 0;
                 };
-                if instance.type_of(left) != str_type || instance.type_of(right) != str_type {
-                    return 0;
-                }
-                let Some(left_text) = instance.text_of(left) else {
-                    return 0;
-                };
-                let Some(right_text) = instance.text_of(right) else {
-                    return 0;
-                };
-                left_text == right_text
+                equal
             } else if (a_kind == 3 && (b_kind == 0 || b_kind == 1))
                 || (b_kind == 3 && (a_kind == 0 || a_kind == 1))
             {

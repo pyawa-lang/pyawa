@@ -120,6 +120,18 @@ fn compile(
         Vec<usize>,
     ), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
+    // A 案 JS 的 `==` 对对象是引用语义，和 Python 容器相等不一致 ⇒ 统一回落。
+    for instruction in &plan.instructions {
+        if pyawa_core::opcode::opname(u16::from(instruction.opcode)) == Some("COMPARE_OP") {
+            let index = (instruction.oparg >> 5) as usize;
+            if matches!(
+                pyawa_core::opcode::get_cmp_op().get(index),
+                Some(&"==" | &"!=")
+            ) {
+                return Err(BlockReason::UnsupportedInstruction);
+            }
+        }
+    }
     // A 案没有隐藏槽/全局守卫；改写后的帧必须回落。
     if plan.extra_locals > 0
         || !plan.range_guards.is_empty()

@@ -71,6 +71,140 @@ impl Instance {
         self.int_value(value)
     }
 
+    /// **精确内建值的相等**（JIT）：int/bool/str/list/tuple 递归，绝不跑用户 `__eq__`。
+    ///
+    /// 返回 `None` ⇒ 含不支持的类型/过深；调用方回落。不同精确类型按 Python 口径 false
+    /// （`[1] != (1,)`、`"a" != 1`）。
+    pub fn exact_value_equal(&self, left: NonNull<Header>, right: NonNull<Header>) -> Option<bool> {
+        self.exact_value_equal_at(left, right, 0)
+    }
+
+    fn exact_value_equal_at(
+        &self,
+        left: NonNull<Header>,
+        right: NonNull<Header>,
+        depth: u32,
+    ) -> Option<bool> {
+        if depth > 32 {
+            return None;
+        }
+        let lt = self.type_of(left);
+        let rt = self.type_of(right);
+        let int_type = self.singletons().int_type();
+        let bool_type = self.type_named("bool");
+        let str_type = self.type_named("str");
+        let list_type = self.hot_type(HotId::List);
+        let tuple_type = self.hot_type(HotId::Tuple);
+        let is_int = |ty| ty == int_type || Some(ty) == bool_type;
+        if is_int(lt) && is_int(rt) {
+            let l = self.int_value(left)?;
+            let r = self.int_value(right)?;
+            return Some(l == r);
+        }
+        if Some(lt) == str_type && Some(rt) == str_type {
+            let l = self.text_of(left)?;
+            let r = self.text_of(right)?;
+            return Some(l == r);
+        }
+        if (Some(lt) == list_type || Some(lt) == tuple_type)
+            && (Some(rt) == list_type || Some(rt) == tuple_type)
+        {
+            if lt != rt {
+                return Some(false);
+            }
+            let left_items: Vec<NonNull<Header>> = if Some(lt) == list_type {
+                // SAFETY: 类型身份已确认。
+                unsafe { &*left.as_ptr().cast::<ListObject>() }.items().to_vec()
+            } else {
+                // SAFETY: 同上。
+                let tuple = unsafe { &*left.as_ptr().cast::<TupleObject>() };
+                (0..tuple.len()).filter_map(|index| tuple.item(index)).collect()
+            };
+            let right_items: Vec<NonNull<Header>> = if Some(rt) == list_type {
+                // SAFETY: 同上。
+                unsafe { &*right.as_ptr().cast::<ListObject>() }.items().to_vec()
+            } else {
+                // SAFETY: 同上。
+                let tuple = unsafe { &*right.as_ptr().cast::<TupleObject>() };
+                (0..tuple.len()).filter_map(|index| tuple.item(index)).collect()
+            };
+            if left_items.len() != right_items.len() {
+                return Some(false);
+            }
+            for (l, r) in left_items.into_iter().zip(right_items) {
+                if !self.exact_value_equal_at(l, r, depth + 1)? {
+                    return Some(false);
+                }
+            }
+            return Some(true);
+        }
+        let dict_type = self.hot_type(HotId::Dict);
+        let set_type = self.hot_type(HotId::Set);
+        let frozen_type = self.hot_type(HotId::FrozenSet);
+        if Some(lt) == dict_type && Some(rt) == dict_type {
+            // SAFETY: 类型身份已确认。
+            let left_entries = unsafe { &*left.as_ptr().cast::<DictObject>() }.entries();
+            // SAFETY: 同上。
+            let right_entries = unsafe { &*right.as_ptr().cast::<DictObject>() }.entries();
+            if left_entries.len() != right_entries.len() {
+                return Some(false);
+            }
+            for (left_key, left_value) in left_entries {
+                let mut matched = false;
+                for (right_key, right_value) in &right_entries {
+                    if self.exact_value_equal_at(left_key, *right_key, depth + 1)? {
+                        if !self.exact_value_equal_at(left_value, *right_value, depth + 1)? {
+                            return Some(false);
+                        }
+                        matched = true;
+                        break;
+                    }
+                }
+                if !matched {
+                    return Some(false);
+                }
+            }
+            return Some(true);
+        }
+        let is_set = |ty| Some(ty) == set_type || Some(ty) == frozen_type;
+        if is_set(lt) && is_set(rt) {
+            // SAFETY: set/frozenset 布局同形。
+            let left_items = unsafe { &*left.as_ptr().cast::<SetObject>() }.items().to_vec();
+            // SAFETY: 同上。
+            let right_items = unsafe { &*right.as_ptr().cast::<SetObject>() }.items().to_vec();
+            if left_items.len() != right_items.len() {
+                return Some(false);
+            }
+            for left_item in left_items {
+                let mut matched = false;
+                for right_item in &right_items {
+                    if self.exact_value_equal_at(left_item, *right_item, depth + 1)? {
+                        matched = true;
+                        break;
+                    }
+                }
+                if !matched {
+                    return Some(false);
+                }
+            }
+            return Some(true);
+        }
+        let supported = |ty| {
+            ty == int_type
+                || Some(ty) == bool_type
+                || Some(ty) == str_type
+                || Some(ty) == list_type
+                || Some(ty) == tuple_type
+                || Some(ty) == dict_type
+                || Some(ty) == set_type
+                || Some(ty) == frozen_type
+        };
+        if supported(lt) && supported(rt) {
+            return Some(false);
+        }
+        None
+    }
+
     /// **for-each 的“第 index 个元素”**（JIT）：list/tuple/range 走 `sequence_int_at`；
     /// 精确 dict 取第 index 个**键**（只接精确 int 键）；精确 set/frozenset 取第 index 个元素
     /// （只接精确 int 元素）。顺序与解释器迭代的底层存储顺序一致。
