@@ -1,7 +1,7 @@
-# NEXT（2026-12-15 · Tier 2 loop-region）
+# NEXT（2026-12-15 · Tier 2 wasm loop-region）
 
-- **HEAD**：`3ee1a346`（本轮之前）
-- **本轮**：native loop-region JIT（纯整数 while）；core 回边钩子；合成 Plan/出口 PC。
-- **实测**：1M 循环 0.202s → 0.008s（约24×），输出一致。
-- **闸门**：check.py 20/20、native check 0 警告；E10/slowcheck 待复跑。
-- **下一步**：补 region 测试/台账，再扩 range/for 与 wasm B。
+- **HEAD**：`d76de203`（本轮之前）
+- **本轮**：wasm B region 入口/写回/缓存；E10 region_loop。
+- **实测**：B region_loop 正确；E10 全 PASS（29.5×）；native check 0 警告。
+- **闸门**：check.py 20/20；slowcheck 待跑。
+- **下一步**：region 测试/台账、range/for、对象/调用扩展。

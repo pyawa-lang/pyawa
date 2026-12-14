@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use pyawa_core::{CodeObject, Frame, Header, Instance, PyRef, Value};
 
@@ -18,6 +19,8 @@ use crate::wasm_codegen;
 const KIND_INT: u8 = 0;
 /// 种类字：**未绑定**。
 const KIND_UNBOUND: u8 = 2;
+/// 种类字：bool。
+const KIND_BOOL: u8 = 1;
 /// 种类字：对象句柄（只供 `LOAD_ATTR`）。
 const KIND_OBJECT: u8 = 3;
 
@@ -65,6 +68,122 @@ thread_local! {
         out: Vec::new(),
         globals: Vec::new(),
     }) };
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RegionPrepared {
+    pub(crate) token: u32,
+    pub(crate) nlocals: usize,
+}
+
+thread_local! {
+    static REGION_CACHE: RefCell<HashMap<(usize, usize), Result<RegionPrepared, BlockReason>>> =
+        RefCell::new(HashMap::new());
+}
+static REGION_TOKEN: AtomicU32 = AtomicU32::new(0x9000_0000);
+
+pub(crate) fn prepare_region(
+    instance: &Instance,
+    code: &CodeObject,
+    header: usize,
+) -> Result<RegionPrepared, BlockReason> {
+    REGION_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let key = (code as *const CodeObject as usize, header);
+        if let Some(entry) = cache.get(&key) {
+            return *entry;
+        }
+        let entry = compile_region(instance, code, header);
+        cache.insert(key, entry);
+        entry
+    })
+}
+
+fn compile_region(
+    instance: &Instance,
+    code: &CodeObject,
+    header: usize,
+) -> Result<RegionPrepared, BlockReason> {
+    let plan = crate::region::compile_plan(instance, code, header)?;
+    let token = REGION_TOKEN.fetch_add(1, Ordering::Relaxed);
+    let intrinsics = HashMap::new();
+    let module = wasm_codegen::emit(&plan, token, &intrinsics)?;
+    let accepted = unsafe {
+        pa_host_jit_compile(token as i32, module.as_ptr(), module.len(), plan.nlocals as i32)
+    };
+    if accepted == 0 {
+        Ok(RegionPrepared { token, nlocals: plan.nlocals })
+    } else {
+        Err(BlockReason::UnsupportedTarget)
+    }
+}
+
+pub(crate) fn run_region<'a>(
+    instance: &'a Instance,
+    frame: &Frame,
+    token: u32,
+    nlocals: usize,
+) -> Option<(usize, Vec<(usize, Value<'a>)>)> {
+    if instance.interrupted() || frame.local_count() != nlocals {
+        return None;
+    }
+    SCRATCH.with(|cell| {
+        let mut scratch = cell.borrow_mut();
+        let Scratch { locals, kinds, out, globals } = &mut *scratch;
+        locals.clear();
+        locals.resize(nlocals + 1 + CALL_SCRATCH, 0);
+        kinds.clear();
+        kinds.resize(nlocals + 1 + CALL_SCRATCH, KIND_UNBOUND);
+        out.clear();
+        out.push(0);
+        globals.clear();
+        for slot in 0..nlocals {
+            match frame.local(slot) {
+                Ok(Some(raw)) => {
+                    if instance.type_of(raw) == instance.singletons().int_type() {
+                        locals[slot] = instance.int_value(raw)?;
+                        kinds[slot] = KIND_INT;
+                    } else {
+                        locals[slot] = raw.as_ptr() as i64;
+                        kinds[slot] = KIND_OBJECT;
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => return None,
+            }
+        }
+        let initial_locals = locals[..nlocals].to_vec();
+        let initial_kinds = kinds[..nlocals].to_vec();
+        // SAFETY: 三个指针都指向本次调用存活的 `Vec`；宿主只在该调用期间使用。
+        let state = instance as *const Instance as i32;
+        let tag = unsafe {
+            pa_host_jit_run(
+                token as i32,
+                locals.as_ptr(),
+                kinds.as_ptr(),
+                out.as_mut_ptr(),
+                globals.as_ptr(),
+                state,
+                0,
+            )
+        };
+        if tag != TAG_INT as i32 {
+            let _ = crate::call::take_error();
+            return None;
+        }
+        let pc = usize::try_from(out[0]).ok()?;
+        let mut values = Vec::new();
+        for slot in 0..nlocals {
+            if kinds[slot] != initial_kinds[slot] || locals[slot] != initial_locals[slot] {
+                match kinds[slot] {
+                    KIND_INT => values.push((slot, small_or_object(instance, locals[slot]))),
+                    KIND_BOOL => values.push((slot, Value::Bool(locals[slot] != 0))),
+                    _ => {}
+                }
+            }
+        }
+        Some((pc, values))
+    })
 }
 
 pub(crate) fn prepare(

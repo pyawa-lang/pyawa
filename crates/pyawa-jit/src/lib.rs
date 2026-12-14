@@ -28,7 +28,6 @@ pub use call::{
 mod js_codegen;
 mod ledger;
 mod predicate;
-#[cfg(not(target_arch = "wasm32"))]
 mod region;
 mod tail_call;
 mod range;
@@ -62,6 +61,8 @@ pub fn install(instance: &Instance) -> bool {
     instance.set_jit_entry(Some(jit_entry()));
     #[cfg(not(target_arch = "wasm32"))]
     instance.set_jit_region_entry(Some(region_entry));
+    #[cfg(all(target_arch = "wasm32", not(feature = "js-source-jit")))]
+    instance.set_jit_region_entry(Some(region_entry));
     true
 }
 
@@ -76,6 +77,8 @@ pub fn jit_entry() -> JitEntryFn {
 pub fn install_forced(instance: &Instance) -> bool {
     instance.set_jit_entry(Some(jit_entry()));
     #[cfg(not(target_arch = "wasm32"))]
+    instance.set_jit_region_entry(Some(region_entry));
+    #[cfg(all(target_arch = "wasm32", not(feature = "js-source-jit")))]
     instance.set_jit_region_entry(Some(region_entry));
     true
 }
@@ -160,6 +163,23 @@ fn region_entry<'a>(
 ///
 /// 四步与 native 同构：`P1` → 谓词与热点计数 → 取（必要时生成源码并交宿主编译）→ 试跑整帧。
 /// 任何一步不成立都**不改帧**地交回解释器（`G4`）。
+#[cfg(all(target_arch = "wasm32", not(feature = "js-source-jit")))]
+fn region_entry<'a>(
+    instance: &'a Instance,
+    code: &CodeObject,
+    frame: &Frame,
+    header: usize,
+) -> JitRegionOutcome<'a> {
+    let prepared = match wasm_jit::prepare_region(instance, code, header) {
+        Ok(prepared) => prepared,
+        Err(_) => return JitRegionOutcome::Fallback,
+    };
+    match wasm_jit::run_region(instance, frame, prepared.token, prepared.nlocals) {
+        Some((pc, locals)) => JitRegionOutcome::Completed { pc, locals },
+        None => JitRegionOutcome::Fallback,
+    }
+}
+
 #[cfg(all(target_arch = "wasm32", not(feature = "js-source-jit")))]
 use wasm_backend as wasm_jit;
 #[cfg(all(target_arch = "wasm32", feature = "js-source-jit"))]

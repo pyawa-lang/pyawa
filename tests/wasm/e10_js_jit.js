@@ -811,6 +811,23 @@ const PROGRAMS = [
     expect: 'none',
     source: ['def add(a, b):', '    return a + b', 'print(add(20, 22))'].join('\n'),
   },
+  {
+    name: 'region_loop',
+    // 整帧因 tuple 常量被拒；循环区域应被第二层 JIT 接管。
+    expect: 'run',
+    source: [
+      'def f(n):',
+      '    x = len((1, 2, 3))',
+      '    s = 0',
+      '    i = 0',
+      '    while i < n:',
+      '        s = s + i',
+      '        i = i + 1',
+      '    return s + x',
+      'print(f(1000))',
+    ].join('\n'),
+  },
+
 ];
 
 /** 占位 import：这些脚本不碰 fs／net，只用到 clock 的空实现与常量槽位。 */

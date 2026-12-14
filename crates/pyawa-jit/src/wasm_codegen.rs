@@ -666,6 +666,22 @@ impl<'a> Emitter<'a> {
     }
 
     fn emit_return(&mut self, slot: usize) {
+        if self.plan.writeback_locals {
+            // loop-region：退出前把影子局部写回线性内存，解释器才能接手。
+            for slot in 0..(self.nlocals + self.plan.extra_locals) {
+                let offset = (slot * 8) as i32;
+                self.local_get(0);
+                self.i32_const(offset);
+                self.i32_add();
+                self.local_get(self.iloc(slot));
+                self.i64_store();
+                self.local_get(1);
+                self.i32_const(offset);
+                self.i32_add();
+                self.local_get(self.kloc(slot));
+                self.i32_store8();
+            }
+        }
         // bool 优先（与 codegen.rs / js_codegen.rs 同序）。
         self.local_get(self.tloc(slot));
         self.i32_const(KIND_BOOL);
