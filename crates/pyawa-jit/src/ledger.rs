@@ -140,6 +140,17 @@ fn render_line(
     )
 }
 
+/// 某一 token 通过谓词的执行次数（用于无回边函数的热度门）。
+pub fn executions(token: u32) -> u64 {
+    LEDGER.with(|ledger| {
+        ledger
+            .borrow()
+            .get(&token)
+            .map(|record| record.executions)
+            .unwrap_or(0)
+    })
+}
+
 /// 对外的一份只读快照（报告与测试都从它取数）。
 pub struct EntryView {
     /// `jit_token`（分配顺序，报告按它排序）。

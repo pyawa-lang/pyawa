@@ -866,6 +866,11 @@ fn has_tail_call(instructions: &[Instruction]) -> bool {
     })
 }
 
+/// 给入口做“无回边函数热度门”用：只读 code，解码一次。
+pub fn has_back_edge_code(code: &CodeObject) -> bool {
+    decode_all(code).is_some_and(|instructions| has_back_edge(&instructions))
+}
+
 /// 含后向跳转（`BC-55` 的口径：`JUMP_BACKWARD*` 且目标在自身之前）＝ 有循环。
 fn has_back_edge(instructions: &[Instruction]) -> bool {
     instructions.iter().any(|instruction| {

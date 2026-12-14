@@ -118,6 +118,10 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
     let Some(token) = ledger::observe(instance, code, frame) else {
         return JitOutcome::Fallback;
     };
+    // 无回边函数只在热到 8 帧后才编译；冷的一次性函数不要付编译成本。
+    if !predicate::has_back_edge_code(code) && ledger::executions(token) < 8 {
+        return JitOutcome::Fallback;
+    }
     let machine = match cache::machine_code(instance, code, token) {
         Ok(machine) => machine,
         Err(reason) => {
@@ -200,6 +204,9 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
     let Some(token) = ledger::observe(instance, code, frame) else {
         return JitOutcome::Fallback;
     };
+    if !predicate::has_back_edge_code(code) && ledger::executions(token) < 8 {
+        return JitOutcome::Fallback;
+    }
     let (
         nlocals,
         globals,
