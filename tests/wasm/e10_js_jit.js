@@ -843,6 +843,28 @@ const PROGRAMS = [
     ].join('\n'),
   },
 
+  {
+    name: 'region_range23',
+    // range(start, stop) / range(start, stop, step)；整帧因 tuple 常量被拒。
+    expect: 'run',
+    source: [
+      'def f(n):',
+      '    x = len((1, 2, 3))',
+      '    s = 0',
+      '    for i in range(10, n):',
+      '        s = s + i',
+      '    return s',
+      'def g(n):',
+      '    x = len((1, 2, 3))',
+      '    s = 0',
+      '    for i in range(10, n, 2):',
+      '        s = s + i',
+      '    return s',
+      'print(f(20))',
+      'print(g(20))',
+    ].join('\n'),
+  },
+
 ];
 
 /** 占位 import：这些脚本不碰 fs／net，只用到 clock 的空实现与常量槽位。 */

@@ -339,27 +339,61 @@ fn compile_range_plan(
         .iter()
         .position(|instruction| instruction.offset == header)
         .ok_or(BlockReason::Malformed)?;
-    if h < 4 {
-        return Err(BlockReason::UnsupportedInstruction);
+    // 识别 `range(...)`（1/2/3 参）；起始值在回边之后不再需要，stop 保留，
+    // 3 参 step 只接正的小整数常量（负 step 暂不接）。
+    let mut setup = None;
+    for nargs in 1..=3usize {
+        if h < 3 + nargs {
+            continue;
+        }
+        let load_index = h - 3 - nargs;
+        let load_range = instructions[load_index];
+        if opname(u16::from(load_range.opcode)) != Some("LOAD_GLOBAL")
+            || load_range.oparg & 1 == 0
+        {
+            continue;
+        }
+        let call = instructions[h - 2];
+        let get_iter = instructions[h - 1];
+        if opname(u16::from(call.opcode)) != Some("CALL")
+            || call.oparg as usize != nargs
+            || opname(u16::from(get_iter.opcode)) != Some("GET_ITER")
+            || opname(u16::from(instructions[h].opcode)) != Some("FOR_ITER")
+        {
+            continue;
+        }
+        let args = &instructions[load_index + 1..load_index + 1 + nargs];
+        if args.iter().any(|instruction| {
+            !matches!(
+                opname(u16::from(instruction.opcode)),
+                Some("LOAD_FAST" | "LOAD_FAST_BORROW" | "LOAD_SMALL_INT" | "LOAD_CONST")
+            )
+        }) {
+            continue;
+        }
+        setup = Some((nargs, load_index, load_range, args));
+        break;
     }
-    let load_range = instructions[h - 4];
-    let argument = instructions[h - 3];
-    let call = instructions[h - 2];
-    let get_iter = instructions[h - 1];
-    let for_iter = instructions[h];
-    if opname(u16::from(load_range.opcode)) != Some("LOAD_GLOBAL")
-        || load_range.oparg & 1 == 0
-        || opname(u16::from(call.opcode)) != Some("CALL")
-        || call.oparg != 1
-        || opname(u16::from(get_iter.opcode)) != Some("GET_ITER")
-        || opname(u16::from(for_iter.opcode)) != Some("FOR_ITER")
-    {
+    let Some((nargs, _load_index, load_range, args)) = setup else {
         return Err(BlockReason::UnsupportedInstruction);
-    }
+    };
     let range_name = (load_range.oparg >> 1) as usize;
     if code.name_at(range_name) != Some("range") {
         return Err(BlockReason::UnsupportedInstruction);
     }
+    let stop_arg = if nargs >= 2 { args[1] } else { args[0] };
+    // 3 参 step 只接正的小整数常量。
+    let step = if nargs == 3 {
+        let step_arg = args[2];
+        if opname(u16::from(step_arg.opcode)) != Some("LOAD_SMALL_INT")
+            || step_arg.oparg == 0
+        {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        step_arg.oparg as i64
+    } else {
+        1
+    };
     let Some(next) = instructions.get(h + 1) else {
         return Err(BlockReason::Malformed);
     };
@@ -367,7 +401,7 @@ fn compile_range_plan(
         return Err(BlockReason::UnsupportedInstruction);
     }
     let loop_slot = next.oparg as usize;
-    let mut exit_target = for_iter
+    let mut exit_target = instructions[h]
         .jump_target()
         .ok_or(BlockReason::Malformed)?;
     // `FOR_ITER` 耗尽时会为 `END_FOR` 压占位；region 从回边继续、没有 FOR_ITER，
@@ -406,17 +440,17 @@ fn compile_range_plan(
         Value(i64),
         Const(usize, i64),
     }
-    let stop = match opname(u16::from(argument.opcode)) {
-        Some("LOAD_FAST" | "LOAD_FAST_BORROW") => Stop::Local(argument.oparg as usize),
-        Some("LOAD_SMALL_INT") => Stop::Value(argument.oparg as i64),
+    let stop = match opname(u16::from(stop_arg.opcode)) {
+        Some("LOAD_FAST" | "LOAD_FAST_BORROW") => Stop::Local(stop_arg.oparg as usize),
+        Some("LOAD_SMALL_INT") => Stop::Value(stop_arg.oparg as i64),
         Some("LOAD_CONST") => {
-            let Some(constant) = code.constant(argument.oparg as usize) else {
+            let Some(constant) = code.constant(stop_arg.oparg as usize) else {
                 return Err(BlockReason::NonIntegerConst);
             };
             let Some(value) = instance.int_value(constant) else {
                 return Err(BlockReason::NonIntegerConst);
             };
-            Stop::Const(argument.oparg as usize, value)
+            Stop::Const(stop_arg.oparg as usize, value)
         }
         _ => return Err(BlockReason::UnsupportedInstruction),
     };
@@ -478,7 +512,10 @@ fn compile_range_plan(
     let mut cursor = 0usize;
     synthetic.push(make("LOAD_FAST", loop_slot as u32, cursor)?);
     cursor += 1;
-    synthetic.push(make("LOAD_SMALL_INT", 1, cursor)?);
+    if !(0..=255).contains(&step) {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
+    synthetic.push(make("LOAD_SMALL_INT", step as u32, cursor)?);
     cursor += 1;
     synthetic.push(make("BINARY_OP", add, cursor)?);
     cursor += 1;
