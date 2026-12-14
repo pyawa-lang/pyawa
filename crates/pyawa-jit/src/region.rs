@@ -88,7 +88,6 @@ fn nb_index(name: &str) -> Option<u32> {
 
 fn make(opcode_name: &str, oparg: u32, offset: usize) -> Result<Instruction, BlockReason> {
     let Some(opcode) = opcode(opcode_name) else {
-        eprintln!("region debug: make missing {opcode_name}");
         return Err(BlockReason::UnsupportedInstruction);
     };
     Ok(Instruction { offset, opcode: opcode as u8, oparg, size: 1 })
@@ -101,6 +100,14 @@ pub fn compile_plan(
     header: usize,
 ) -> Result<Plan, BlockReason> {
     let instructions = decode_all(code).ok_or(BlockReason::Malformed)?;
+    if instructions
+        .iter()
+        .find(|instruction| instruction.offset == header)
+        .and_then(|instruction| opname(u16::from(instruction.opcode)))
+        == Some("FOR_ITER")
+    {
+        return compile_range_plan(instance, code, header, &instructions);
+    }
     // 找 header 的最远回边。
     let backedge = instructions
         .iter()
@@ -255,6 +262,273 @@ pub fn compile_plan(
         nlocals: code.nlocals(),
         stacksize: code.stacksize() + 8,
         range_guards: Vec::new(),
+        extra_locals: 0,
+        initialized_locals: Vec::new(),
+        builtin_callables: Vec::new(),
+        object_globals: Vec::new(),
+        iter_subscripts: Vec::new(),
+        method_calls: Vec::new(),
+        general_method_calls: Vec::new(),
+        object_add_tails: Vec::new(),
+        object_mul_tails: Vec::new(),
+        add_len_tails: Vec::new(),
+        mul_len_tails: Vec::new(),
+        method_len_tails: Vec::new(),
+        writeback_locals: true,
+    })
+}
+
+
+fn loads_local(instruction: &Instruction, slot: usize) -> bool {
+    match opname(u16::from(instruction.opcode)) {
+        Some("LOAD_FAST" | "LOAD_FAST_BORROW") => instruction.oparg as usize == slot,
+        Some("LOAD_FAST_LOAD_FAST" | "LOAD_FAST_BORROW_LOAD_FAST_BORROW") => {
+            (instruction.oparg >> 4) as usize == slot || (instruction.oparg & 0x0F) as usize == slot
+        }
+        Some("STORE_FAST_LOAD_FAST") => (instruction.oparg & 0x0F) as usize == slot,
+        _ => false,
+    }
+}
+
+fn stores_local(instruction: &Instruction, slot: usize) -> bool {
+    match opname(u16::from(instruction.opcode)) {
+        Some("STORE_FAST") => instruction.oparg as usize == slot,
+        Some("STORE_FAST_LOAD_FAST") => (instruction.oparg >> 4) as usize == slot,
+        Some("STORE_FAST_STORE_FAST") => {
+            (instruction.oparg >> 4) as usize == slot
+                || (instruction.oparg & 0x0F) as usize == slot
+        }
+        _ => false,
+    }
+}
+
+fn push_exit_return(
+    synthetic: &mut Vec<Instruction>,
+    cursor: &mut usize,
+    target: usize,
+) -> Result<(), BlockReason> {
+    if target > 255 {
+        let shift = nb_index("NB_LSHIFT").ok_or(BlockReason::UnsupportedInstruction)?;
+        let or = nb_index("NB_OR").ok_or(BlockReason::UnsupportedInstruction)?;
+        synthetic.push(make("LOAD_SMALL_INT", (target >> 8) as u32, *cursor)?);
+        *cursor += 1;
+        synthetic.push(make("LOAD_SMALL_INT", 8, *cursor)?);
+        *cursor += 1;
+        synthetic.push(make("BINARY_OP", shift, *cursor)?);
+        *cursor += 1;
+        synthetic.push(make("LOAD_SMALL_INT", (target & 0xff) as u32, *cursor)?);
+        *cursor += 1;
+        synthetic.push(make("BINARY_OP", or, *cursor)?);
+        *cursor += 1;
+    } else {
+        synthetic.push(make("LOAD_SMALL_INT", target as u32, *cursor)?);
+        *cursor += 1;
+    }
+    synthetic.push(make("RETURN_VALUE", 0, *cursor)?);
+    *cursor += 1;
+    Ok(())
+}
+
+fn compile_range_plan(
+    instance: &Instance,
+    code: &CodeObject,
+    header: usize,
+    instructions: &[Instruction],
+) -> Result<Plan, BlockReason> {
+    let h = instructions
+        .iter()
+        .position(|instruction| instruction.offset == header)
+        .ok_or(BlockReason::Malformed)?;
+    if h < 4 {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
+    let load_range = instructions[h - 4];
+    let argument = instructions[h - 3];
+    let call = instructions[h - 2];
+    let get_iter = instructions[h - 1];
+    let for_iter = instructions[h];
+    if opname(u16::from(load_range.opcode)) != Some("LOAD_GLOBAL")
+        || load_range.oparg & 1 == 0
+        || opname(u16::from(call.opcode)) != Some("CALL")
+        || call.oparg != 1
+        || opname(u16::from(get_iter.opcode)) != Some("GET_ITER")
+        || opname(u16::from(for_iter.opcode)) != Some("FOR_ITER")
+    {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
+    let range_name = (load_range.oparg >> 1) as usize;
+    if code.name_at(range_name) != Some("range") {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
+    let Some(next) = instructions.get(h + 1) else {
+        return Err(BlockReason::Malformed);
+    };
+    if opname(u16::from(next.opcode)) != Some("STORE_FAST") {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
+    let loop_slot = next.oparg as usize;
+    let mut exit_target = for_iter
+        .jump_target()
+        .ok_or(BlockReason::Malformed)?;
+    // `FOR_ITER` 耗尽时会为 `END_FOR` 压占位；region 从回边继续、没有 FOR_ITER，
+    // 所以跳过 END_FOR，直接从 POP_ITER 返回（栈上保留迭代器）。
+    if let Some(end_for) = instructions
+        .iter()
+        .find(|instruction| instruction.offset == exit_target)
+    {
+        if opname(u16::from(end_for.opcode)) == Some("END_FOR") {
+            exit_target += end_for.size;
+        } else {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+    } else {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
+    let Some(backedge_index) = instructions[h + 2..].iter().position(|instruction| {
+        is_backward(opname(u16::from(instruction.opcode)).unwrap_or(""))
+            && instruction.jump_target() == Some(header)
+    }) else {
+        return Err(BlockReason::UnsupportedInstruction);
+    };
+    let backedge_index = h + 2 + backedge_index;
+    let backedge = instructions[backedge_index];
+    if opname(u16::from(backedge.opcode)) != Some("JUMP_BACKWARD") {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
+    let body = &instructions[h + 2..backedge_index];
+    if body.is_empty() {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
+
+    // range(stop) 的 stop：局部或精确 int 常量；不允许循环体写 loop/stop。
+    enum Stop {
+        Local(usize),
+        Value(i64),
+        Const(usize, i64),
+    }
+    let stop = match opname(u16::from(argument.opcode)) {
+        Some("LOAD_FAST" | "LOAD_FAST_BORROW") => Stop::Local(argument.oparg as usize),
+        Some("LOAD_SMALL_INT") => Stop::Value(argument.oparg as i64),
+        Some("LOAD_CONST") => {
+            let Some(constant) = code.constant(argument.oparg as usize) else {
+                return Err(BlockReason::NonIntegerConst);
+            };
+            let Some(value) = instance.int_value(constant) else {
+                return Err(BlockReason::NonIntegerConst);
+            };
+            Stop::Const(argument.oparg as usize, value)
+        }
+        _ => return Err(BlockReason::UnsupportedInstruction),
+    };
+    if let Stop::Local(slot) = stop {
+        if slot == loop_slot {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+    }
+    // 循环之后不读循环变量（for 循环语义的最后值不能由本 region 的递增形态表示）。
+    if instructions[backedge_index + 1..]
+        .iter()
+        .any(|instruction| loads_local(instruction, loop_slot))
+    {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
+
+    let mut constants = HashMap::new();
+    if let Stop::Const(index, value) = stop {
+        constants.insert(index, value);
+    }
+    for instruction in body {
+        let name = opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
+        if instruction.jump_target().is_some()
+            || !is_allowed(name)
+            || name == "RETURN_VALUE"
+            || matches!(name, "FOR_ITER" | "GET_ITER" | "END_FOR" | "POP_ITER")
+        {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        if name == "BINARY_OP" {
+            let Some((binary, _)) = get_nb_ops().get(instruction.oparg as usize) else {
+                return Err(BlockReason::Malformed);
+            };
+            if !is_int_binary(binary) {
+                return Err(BlockReason::UnsupportedInstruction);
+            }
+        }
+        if name == "LOAD_CONST" {
+            let Some(constant) = code.constant(instruction.oparg as usize) else {
+                return Err(BlockReason::NonIntegerConst);
+            };
+            let Some(value) = instance.int_value(constant) else {
+                return Err(BlockReason::NonIntegerConst);
+            };
+            constants.insert(instruction.oparg as usize, value);
+        }
+        if stores_local(instruction, loop_slot) {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        if let Stop::Local(slot) = stop {
+            if stores_local(instruction, slot) {
+                return Err(BlockReason::UnsupportedInstruction);
+            }
+        }
+    }
+
+    let add = nb_index("NB_ADD").ok_or(BlockReason::UnsupportedInstruction)?;
+    let mut synthetic = Vec::new();
+    let mut cursor = 0usize;
+    synthetic.push(make("LOAD_FAST", loop_slot as u32, cursor)?);
+    cursor += 1;
+    synthetic.push(make("LOAD_SMALL_INT", 1, cursor)?);
+    cursor += 1;
+    synthetic.push(make("BINARY_OP", add, cursor)?);
+    cursor += 1;
+    synthetic.push(make("STORE_FAST", loop_slot as u32, cursor)?);
+    cursor += 1;
+    synthetic.push(make("LOAD_FAST", loop_slot as u32, cursor)?);
+    cursor += 1;
+    match stop {
+        Stop::Local(slot) => {
+            synthetic.push(make("LOAD_FAST", slot as u32, cursor)?);
+        }
+        Stop::Value(value) | Stop::Const(_, value) => {
+            if !(0..=255).contains(&value) {
+                return Err(BlockReason::UnsupportedInstruction);
+            }
+            synthetic.push(make("LOAD_SMALL_INT", value as u32, cursor)?);
+        }
+    }
+    cursor += 1;
+    // `<`（与 range 改写同口径：cmp 下标 0）。
+    synthetic.push(make("COMPARE_OP", 18, cursor)?);
+    cursor += 1;
+    let jump_index = cursor;
+    synthetic.push(make("POP_JUMP_IF_FALSE", 0, cursor)?);
+    cursor += 1;
+
+    // 循环体（无跳转），接回边。
+    for instruction in body {
+        let name = opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
+        synthetic.push(make(&name, instruction.oparg, cursor)?);
+        cursor += 1;
+    }
+    let backedge_offset = cursor;
+    synthetic.push(make(
+        "JUMP_BACKWARD",
+        (backedge_offset + 1) as u32,
+        backedge_offset,
+    )?);
+    cursor += 1;
+    let exit_offset = cursor;
+    // 修正 prelude 的条件跳转到出口块。
+    synthetic[jump_index].oparg = (exit_offset - (jump_index + 1)) as u32;
+    push_exit_return(&mut synthetic, &mut cursor, exit_target)?;
+
+    Ok(Plan {
+        instructions: synthetic,
+        constants,
+        nlocals: code.nlocals(),
+        stacksize: code.stacksize() + 8,
+        range_guards: vec![range_name],
         extra_locals: 0,
         initialized_locals: Vec::new(),
         builtin_callables: Vec::new(),

@@ -70,10 +70,11 @@ thread_local! {
     }) };
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct RegionPrepared {
     pub(crate) token: u32,
     pub(crate) nlocals: usize,
+    pub(crate) guards: Vec<(usize, usize)>,
 }
 
 thread_local! {
@@ -91,10 +92,10 @@ pub(crate) fn prepare_region(
         let mut cache = cell.borrow_mut();
         let key = (code as *const CodeObject as usize, header);
         if let Some(entry) = cache.get(&key) {
-            return *entry;
+            return entry.clone();
         }
         let entry = compile_region(instance, code, header);
-        cache.insert(key, entry);
+        cache.insert(key, entry.clone());
         entry
     })
 }
@@ -107,12 +108,25 @@ fn compile_region(
     let plan = crate::region::compile_plan(instance, code, header)?;
     let token = REGION_TOKEN.fetch_add(1, Ordering::Relaxed);
     let intrinsics = HashMap::new();
+    let mut guards = Vec::new();
+    for &name_index in &plan.range_guards {
+        let Some(name) = code.name_at(name_index) else {
+            return Err(BlockReason::Malformed);
+        };
+        let Some(expected) = instance
+            .builtins()
+            .and_then(|builtins| instance.dict_get(builtins, name))
+        else {
+            return Err(BlockReason::UnsupportedInstruction);
+        };
+        guards.push((name_index, expected.as_ptr() as usize));
+    }
     let module = wasm_codegen::emit(&plan, token, &intrinsics)?;
     let accepted = unsafe {
         pa_host_jit_compile(token as i32, module.as_ptr(), module.len(), plan.nlocals as i32)
     };
     if accepted == 0 {
-        Ok(RegionPrepared { token, nlocals: plan.nlocals })
+        Ok(RegionPrepared { token, nlocals: plan.nlocals, guards })
     } else {
         Err(BlockReason::UnsupportedTarget)
     }
@@ -120,12 +134,33 @@ fn compile_region(
 
 pub(crate) fn run_region<'a>(
     instance: &'a Instance,
+    code: &CodeObject,
     frame: &Frame,
     token: u32,
     nlocals: usize,
+    guards: &[(usize, usize)],
 ) -> Option<(usize, Vec<(usize, Value<'a>)>)> {
     if instance.interrupted() || frame.local_count() != nlocals {
         return None;
+    }
+    for &(name_index, expected) in guards {
+        let Some(name) = code.name_at(name_index) else {
+            return None;
+        };
+        let current = frame
+            .effective_globals()
+            .and_then(|globals| instance.dict_get(globals, name))
+            .or_else(|| {
+                instance
+                    .builtins()
+                    .and_then(|builtins| instance.dict_get(builtins, name))
+            });
+        let Some(current) = current else {
+            return None;
+        };
+        if current.as_ptr() as usize != expected {
+            return None;
+        }
     }
     SCRATCH.with(|cell| {
         let mut scratch = cell.borrow_mut();

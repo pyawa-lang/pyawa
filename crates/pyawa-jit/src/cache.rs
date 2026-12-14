@@ -153,6 +153,19 @@ fn compile_region(
     };
     let token = REGION_TOKEN.fetch_add(1, Ordering::Relaxed);
     let intrinsics = HashMap::new();
+    let mut intrinsic_guards = Vec::new();
+    for &name_index in &plan.range_guards {
+        let Some(name) = code.name_at(name_index) else {
+            return Entry::Rejected(BlockReason::Malformed);
+        };
+        let Some(expected) = instance
+            .builtins()
+            .and_then(|builtins| instance.dict_get(builtins, name))
+        else {
+            return Entry::Rejected(BlockReason::UnsupportedInstruction);
+        };
+        intrinsic_guards.push((name_index, expected.as_ptr() as usize));
+    }
     match codegen::compile(&mut cache.module, &plan, token, &intrinsics) {
         Ok((function, size)) => {
             cache.code_bytes += size;
@@ -164,7 +177,7 @@ fn compile_region(
                 entry,
                 nlocals: plan.nlocals,
                 globals: Vec::new(),
-                intrinsics: Vec::new(),
+                intrinsics: intrinsic_guards,
                 extra_locals: plan.extra_locals,
                 initialized_locals: Vec::new(),
                 builtin_callables: Vec::new(),

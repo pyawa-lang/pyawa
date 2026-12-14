@@ -221,6 +221,25 @@ pub fn run_region<'a>(
     if nlocals != machine.nlocals {
         return None;
     }
+    for &(name_index, expected) in &machine.intrinsics {
+        let Some(name) = code.name_at(name_index) else {
+            return None;
+        };
+        let current = frame
+            .effective_globals()
+            .and_then(|globals| instance.dict_get(globals, name))
+            .or_else(|| {
+                instance
+                    .builtins()
+                    .and_then(|builtins| instance.dict_get(builtins, name))
+            });
+        let Some(current) = current else {
+            return None;
+        };
+        if current.as_ptr() as usize != expected {
+            return None;
+        }
+    }
     let total = nlocals + machine.extra_locals;
     let mut locals = vec![0i64; total + 1 + CALL_SCRATCH];
     let mut kinds = vec![KIND_UNBOUND; total + 1 + CALL_SCRATCH];

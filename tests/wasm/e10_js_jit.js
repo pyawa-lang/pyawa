@@ -828,6 +828,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
 
+  {
+    name: 'region_range',
+    // 整帧因 tuple 常量被拒；range 循环区域（无 FOR_ITER）接管。
+    expect: 'run',
+    source: [
+      'def f(n):',
+      '    x = len((1, 2, 3))',
+      '    s = 0',
+      '    for i in range(n):',
+      '        s = s + i',
+      '    return s',
+      'print(f(1000))',
+    ].join('\n'),
+  },
+
 ];
 
 /** 占位 import：这些脚本不碰 fs／net，只用到 clock 的空实现与常量槽位。 */

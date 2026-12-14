@@ -174,7 +174,14 @@ fn region_entry<'a>(
         Ok(prepared) => prepared,
         Err(_) => return JitRegionOutcome::Fallback,
     };
-    match wasm_jit::run_region(instance, frame, prepared.token, prepared.nlocals) {
+    match wasm_jit::run_region(
+        instance,
+        code,
+        frame,
+        prepared.token,
+        prepared.nlocals,
+        &prepared.guards,
+    ) {
         Some((pc, locals)) => JitRegionOutcome::Completed { pc, locals },
         None => JitRegionOutcome::Fallback,
     }

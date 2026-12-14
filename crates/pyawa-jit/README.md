@@ -28,7 +28,7 @@ wasm32 读不到环境变量 ⇒ 默认**不装**；JS 宿主显式调 `pyawa_wa
 | 目标 | 生成物 | 编译 | 执行 |
 |---|---|---|---|
 | 非 wasm | Cranelift 机器码 | 进程内 `JITModule`（8 MB 预算） | 直接调函数指针 |
-| wasm32（**默认 B**） | **wasm 模块字节**（`wasm_codegen.rs`，`wasm-encoder` 编码；`wasmparser` 校验；WAT 调试工具；可选优化 hook；wasmi/wasm-smith 测试基础设施；native/wasm loop-region 第二层） | 宿主 `WebAssembly.Module`（`\0asm` 识别） | 宿主 `pa_host_jit_run` → `instance.exports.run(locals,kinds,out)` |
+| wasm32（**默认 B**） | **wasm 模块字节**（`wasm_codegen.rs`，`wasm-encoder` 编码；`wasmparser` 校验；WAT 调试工具；可选优化 hook；wasmi/wasm-smith 测试基础设施；native/wasm loop-region 第二层（while/range）） | 宿主 `WebAssembly.Module`（`\0asm` 识别） | 宿主 `pa_host_jit_run` → `instance.exports.run(locals,kinds,out)` |
 | wasm32（`js-source-jit` feature） | 纯 ASCII JS 源码（`js_codegen.rs`） | 宿主 `new Function` | 宿主派发（同上 import） |
 
 三条后端共用同一份谓词（`predicate.rs`）、同一份控制流分析（`analysis.rs`）与同一套影子数组
