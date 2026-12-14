@@ -370,4 +370,13 @@ impl Instance {
     pub fn set_jit_entry(&self, entry: Option<crate::JitEntryFn>) {
         self.jit_entry.set(entry);
     }
+
+    /// 第二层 loop-region 入口。
+    pub fn jit_region_entry(&self) -> Option<crate::JitRegionFn> {
+        self.jit_region_entry.get()
+    }
+
+    pub fn set_jit_region_entry(&self, entry: Option<crate::JitRegionFn>) {
+        self.jit_region_entry.set(entry);
+    }
 }

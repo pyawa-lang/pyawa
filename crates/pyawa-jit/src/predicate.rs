@@ -302,6 +302,8 @@ pub struct Plan {
     pub mul_len_tails: Vec<usize>,
     /// `len(obj.m()); return` 的 `(LOAD_ATTR 偏移, 名字下标)`。
     pub method_len_tails: Vec<(usize, usize, usize, usize)>,
+    /// region JIT：返回前把 SSA 局部写回影子数组（整帧不需要，值时直接带回）。
+    pub writeback_locals: bool,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -819,11 +821,12 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         add_len_tails,
         mul_len_tails,
         method_len_tails,
+        writeback_locals: false,
     })
 }
 
 /// 解出全部指令；任何解码错误都当形状不合法（不猜）。
-fn decode_all(code: &CodeObject) -> Option<Vec<Instruction>> {
+pub(crate) fn decode_all(code: &CodeObject) -> Option<Vec<Instruction>> {
     let mut decoder = Decoder::new(code.code());
     let mut instructions = Vec::new();
     loop {

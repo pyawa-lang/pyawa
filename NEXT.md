@@ -1,12 +1,7 @@
-# NEXT（2026-12-14 · P0–P3 完成）
+# NEXT（2026-12-15 · Tier 2 loop-region）
 
-- **HEAD**：`26ea9f13`（P3 后；本轮仅文档）
-- **完成**：
-  - P0 wasmparser 运行时校验；
-  - P1 WAT 工具与测试；
-  - P2 可选 Binaryen hook + identity/真实优化实测；
-  - P3 wasmi 宿主 + wasm-smith/wasmparser 校验测试。
-- **闸门**：check.py 20/20；slowcheck 12/12；E10 全 PASS；native/wasm 0 警告。
-- **未推送**：本地领先 origin 5 个提交，push 需另行授权。
-- **后续可做**：Binaryen 只对热模块/大模块按阈值启用；wasmi 直接消费 Pyawa Plan；
-  clif-to-wasm spike 仍不成熟。
+- **HEAD**：`3ee1a346`（本轮之前）
+- **本轮**：native loop-region JIT（纯整数 while）；core 回边钩子；合成 Plan/出口 PC。
+- **实测**：1M 循环 0.202s → 0.008s（约24×），输出一致。
+- **闸门**：check.py 20/20、native check 0 警告；E10/slowcheck 待复跑。
+- **下一步**：补 region 测试/台账，再扩 range/for 与 wasm B。

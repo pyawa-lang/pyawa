@@ -165,6 +165,27 @@ pub type JitEntryFn =
 /// `DESIGN-JIT` §4.3：`Compiled` 意味着**整个** `CodeObject` 已经跑完、返回值在这里；
 /// `Fallback` 意味着 JIT 没接这一帧，解释器从当前状态继续；`Raised` 意味着帧里的尾调用
 /// 抛了异常，异常已保活，**不得**再回落重跑（否则副作用会重复）。
+/// **第二层 JIT**：整帧失败后，解释器在循环回边处尝试加速一个热循环区域。
+///
+/// 与 [`JitEntryFn`] 不同，区域执行**允许**写回局部值并改变 PC；但只允许在
+/// `Completed` 时提交，`Fallback` 必须保持帧原样。JIT 负责保证区域无外部副作用。
+pub type JitRegionFn =
+    for<'a> fn(&'a crate::Instance, &crate::CodeObject, &crate::Frame, usize) -> JitRegionOutcome<'a>;
+
+/// 区域 JIT 的一次进出结果。
+pub enum JitRegionOutcome<'a> {
+    /// 区域执行成功：`pc` 是循环退出后的下一条指令；`locals` 是更新后的局部值
+    /// （`Value` 为本次结果持有，由调用方写回 Frame 并释放旧值）。
+    Completed {
+        pc: usize,
+        locals: Vec<(usize, crate::Value<'a>)>,
+    },
+    /// 这一区域的守卫未通过（或没有候选）；帧必须保持原样，解释器从循环头继续。
+    Fallback,
+    /// 区域里抛出了异常（未回落）。
+    Raised(crate::ExecError),
+}
+
 pub enum JitOutcome<'a> {
     /// JIT 接管了整帧并给出了返回值（新引用，由调用方接手）。
     Compiled(crate::Value<'a>),

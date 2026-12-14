@@ -548,7 +548,7 @@ A 案（生成 JS 源码 ＋ `new Function`）保留在 `js-source-jit` feature 
 |---|---|---|
 | 形状判定 | `predicate::compile_plan` | **同一个**（白名单／码元上限／cell 检查都复用） |
 | 控制流分析 | `analysis.rs` | **同一个**（`starts`／`sp_before`／`index_of`） |
-| 生成物 | Cranelift IR → 机器码 | **wasm 模块字节**（`wasm_codegen.rs`，`wasm-encoder` 编码，`wasmparser` 校验；WAT 调试工具；可选优化 hook；wasmi/wasm-smith 测试基础设施） |
+| 生成物 | Cranelift IR → 机器码 | **wasm 模块字节**（`wasm_codegen.rs`，`wasm-encoder` 编码，`wasmparser` 校验；WAT 调试工具；可选优化 hook；wasmi/wasm-smith 测试基础设施；native loop-region 第二层） |
 | 编译 | `JITModule::define_function` | 宿主 `WebAssembly.Module`（`pa_host_jit_compile` 按 `\0asm` 识别） |
 | 执行 | 直接调函数指针 | 宿主 `pa_host_jit_run` → `instance.exports.run(locals,kinds,out)` |
 | 缓存 | `thread_local` `JITModule` ＋ 8 MB 预算 | `thread_local` `token → 结论`（**无预算**） |

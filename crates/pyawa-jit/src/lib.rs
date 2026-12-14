@@ -14,7 +14,7 @@
 
 use std::io::Write;
 
-use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome};
+use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome, JitRegionOutcome};
 
 mod analysis;
 mod for_each;
@@ -28,6 +28,8 @@ pub use call::{
 mod js_codegen;
 mod ledger;
 mod predicate;
+#[cfg(not(target_arch = "wasm32"))]
+mod region;
 mod tail_call;
 mod range;
 mod result;
@@ -58,6 +60,8 @@ pub fn install(instance: &Instance) -> bool {
         return false;
     }
     instance.set_jit_entry(Some(jit_entry()));
+    #[cfg(not(target_arch = "wasm32"))]
+    instance.set_jit_region_entry(Some(region_entry));
     true
 }
 
@@ -71,6 +75,8 @@ pub fn jit_entry() -> JitEntryFn {
 /// 返回值恒为 `true`（装上了）；语义与 [`install`] 相同，只是不做 `PYAWA_*` 判定。
 pub fn install_forced(instance: &Instance) -> bool {
     instance.set_jit_entry(Some(jit_entry()));
+    #[cfg(not(target_arch = "wasm32"))]
+    instance.set_jit_region_entry(Some(region_entry));
     true
 }
 
@@ -129,6 +135,24 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
                 None => JitOutcome::Fallback,
             }
         }
+    }
+}
+
+/// **第二层 JIT 入口**（native）：在解释器回边处尝试纯整数 loop-region。
+#[cfg(not(target_arch = "wasm32"))]
+fn region_entry<'a>(
+    instance: &'a Instance,
+    code: &CodeObject,
+    frame: &Frame,
+    header: usize,
+) -> JitRegionOutcome<'a> {
+    let machine = match cache::region_machine_code(instance, code, header) {
+        Ok(machine) => machine,
+        Err(_) => return JitRegionOutcome::Fallback,
+    };
+    match execute::run_region(instance, code, frame, machine) {
+        Some((pc, locals)) => JitRegionOutcome::Completed { pc, locals },
+        None => JitRegionOutcome::Fallback,
     }
 }
 

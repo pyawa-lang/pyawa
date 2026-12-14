@@ -148,6 +148,8 @@ pub struct Instance {
     /// core **不解释**这个函数指针：装／卸由宿主（`pyawa-runtime`）决定，
     /// 调用点在阶段 2 才接（那时它只在帧起始、且没有挂起时被问一次）。
     jit_entry: core::cell::Cell<Option<crate::JitEntryFn>>,
+    /// 第二层（loop-region）入口；None 时解释器在回边处零额外分支。
+    jit_region_entry: core::cell::Cell<Option<crate::JitRegionFn>>,
     /// **`NotImplemented` 单例**（第 215 轮）。
     not_implemented_singleton: core::cell::Cell<Option<NonNull<Header>>>,
     /// **`AB-75`**：宿主对象协议钩子（键＝对象地址；类型/实例/模块同一张表，每对象一份）。

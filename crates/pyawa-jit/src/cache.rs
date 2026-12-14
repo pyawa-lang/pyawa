@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use cranelift::prelude::{settings, Configurable};
 use cranelift_jit::{JITBuilder, JITModule};
@@ -52,6 +53,8 @@ enum Entry {
 struct Cache {
     module: JITModule,
     entries: HashMap<u32, Entry>,
+    /// loop-region 机器码：键 = `(CodeObject 地址, 循环头 offset)`。
+    regions: HashMap<(usize, usize), Entry>,
     /// 已编译机器码的累计字节数。
     code_bytes: usize,
     /// 预算用尽 ⇒ 之后不再编译（已编译的照用）。
@@ -96,6 +99,80 @@ pub fn machine_code(
             Entry::Rejected(reason) => Err(reason),
         }
     })
+}
+
+/// 取（必要时编译）一个 loop-region 的机器码。
+///
+/// 键是 `(CodeObject 地址, 循环头 offset)`；区域形状与整帧完全独立。
+pub fn region_machine_code(
+    instance: &Instance,
+    code: &CodeObject,
+    header: usize,
+) -> Result<MachineCode, BlockReason> {
+    CACHE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = build_cache();
+        }
+        let Some(cache) = slot.as_mut() else {
+            return Err(BlockReason::UnsupportedTarget);
+        };
+        let key = (code as *const CodeObject as usize, header);
+        if let Some(entry) = cache.regions.get(&key) {
+            return match entry {
+                Entry::Compiled(machine) => Ok(machine.clone()),
+                Entry::Rejected(reason) => Err(*reason),
+            };
+        }
+        if cache.exhausted {
+            cache
+                .regions
+                .insert(key, Entry::Rejected(BlockReason::BudgetExhausted));
+            return Err(BlockReason::BudgetExhausted);
+        }
+        let entry = compile_region(instance, code, header, cache);
+        cache.regions.insert(key, entry.clone());
+        match entry {
+            Entry::Compiled(machine) => Ok(machine),
+            Entry::Rejected(reason) => Err(reason),
+        }
+    })
+}
+
+static REGION_TOKEN: AtomicU32 = AtomicU32::new(0x8000_0000);
+
+fn compile_region(
+    instance: &Instance,
+    code: &CodeObject,
+    header: usize,
+    cache: &mut Cache,
+) -> Entry {
+    let plan = match crate::region::compile_plan(instance, code, header) {
+        Ok(plan) => plan,
+        Err(reason) => return Entry::Rejected(reason),
+    };
+    let token = REGION_TOKEN.fetch_add(1, Ordering::Relaxed);
+    let intrinsics = HashMap::new();
+    match codegen::compile(&mut cache.module, &plan, token, &intrinsics) {
+        Ok((function, size)) => {
+            cache.code_bytes += size;
+            if cache.code_bytes >= CODE_BUDGET {
+                cache.exhausted = true;
+            }
+            let entry = cache.module.get_finalized_function(function);
+            Entry::Compiled(MachineCode {
+                entry,
+                nlocals: plan.nlocals,
+                globals: Vec::new(),
+                intrinsics: Vec::new(),
+                extra_locals: plan.extra_locals,
+                initialized_locals: Vec::new(),
+                builtin_callables: Vec::new(),
+                object_globals: Vec::new(),
+            })
+        }
+        Err(reason) => Entry::Rejected(reason),
+    }
 }
 
 /// 真正走一次「形状判定 → 生成代码 → 记账」。
@@ -148,7 +225,9 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32, cache: &mut Cache
                 object_globals: plan.object_globals.clone(),
             })
         }
-        Err(reason) => Entry::Rejected(reason),
+        Err(reason) => {
+            Entry::Rejected(reason)
+        }
     }
 }
 
@@ -189,5 +268,5 @@ fn build_cache() -> Option<Cache> {
         crate::execute::intrinsic as *const u8,
     );
     let module = JITModule::new(builder);
-    Some(Cache { module, entries: HashMap::new(), code_bytes: 0, exhausted: false })
+    Some(Cache { module, entries: HashMap::new(), regions: HashMap::new(), code_bytes: 0, exhausted: false })
 }

@@ -1468,6 +1468,16 @@ impl Emitter<'_, '_> {
     /// `RETURN_VALUE`：按运行时的种类字把结果分成 `int`／`bool` 两种标签送出。
     fn emit_return(&mut self, sp: usize) {
         let (payload, kind) = self.pop(sp);
+        if self.plan.writeback_locals {
+            // loop-region：机器码在 SSA 里算局部，退出前必须写回影子数组，解释器才能接手。
+            for slot in 0..self.total_locals() {
+                let payload = self.builder.use_var(self.vars.local_payload[slot]);
+                let kind = self.builder.use_var(self.vars.local_kind[slot]);
+                let offset = (slot * 8) as i32;
+                self.builder.ins().store(self.trusted, payload, self.locals_ptr, offset);
+                self.builder.ins().store(self.trusted, kind, self.kinds_ptr, offset);
+            }
+        }
         let out = self.builder.use_var(self.vars.out);
         let is_bool = {
             let one = self.kind(KIND_BOOL);

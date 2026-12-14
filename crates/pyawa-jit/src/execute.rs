@@ -23,6 +23,8 @@ type CompiledFn = unsafe extern "C" fn(
 
 /// 种类字：精确 `int`（与 `codegen` 同口径）。
 const KIND_INT: i64 = 0;
+/// 种类字：bool。
+const KIND_BOOL: i64 = 1;
 /// 种类字：**未绑定**（进场时所有非参数槽都从这里开始）。
 const KIND_UNBOUND: i64 = 2;
 /// 种类字：对象句柄（载荷是 `NonNull<Header>` 的地�址；只供 `LOAD_ATTR`）。
@@ -202,6 +204,75 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
             None
         }
     }
+}
+
+/// 跑一个 loop-region：从循环头进入，成功时返回 `(退出 PC, 更新后的 int/bool 局部值)`。
+///
+/// 区域编译单元只含纯整数子集；对象局部不会在区域内被改写，因此只回写 int/bool 槽。
+/// 任何守卫失败都**不改 Frame**，由解释器从循环头继续。
+#[allow(unsafe_code)]
+pub fn run_region<'a>(
+    instance: &'a Instance,
+    code: &CodeObject,
+    frame: &Frame,
+    machine: MachineCode,
+) -> Option<(usize, Vec<(usize, Value<'a>)>)> {
+    let nlocals = frame.local_count();
+    if nlocals != machine.nlocals {
+        return None;
+    }
+    let total = nlocals + machine.extra_locals;
+    let mut locals = vec![0i64; total + 1 + CALL_SCRATCH];
+    let mut kinds = vec![KIND_UNBOUND; total + 1 + CALL_SCRATCH];
+    for slot in 0..nlocals {
+        match frame.local(slot) {
+            Ok(Some(raw)) => {
+                if instance.type_of(raw) == instance.singletons().int_type() {
+                    locals[slot] = instance.int_value(raw)?;
+                    kinds[slot] = KIND_INT;
+                } else {
+                    locals[slot] = raw.as_ptr() as i64;
+                    kinds[slot] = KIND_OBJECT;
+                }
+            }
+            Ok(None) => {}
+            Err(_) => return None,
+        }
+    }
+    let initial_locals = locals.clone();
+    let initial_kinds = kinds.clone();
+    let mut out = 0i64;
+    let context = (instance as *const Instance).cast::<()>();
+    let interrupt = interrupt_probe as *const ();
+    let function: CompiledFn = unsafe { core::mem::transmute(machine.entry) };
+    let tag = unsafe {
+        function(
+            locals.as_mut_ptr(),
+            kinds.as_mut_ptr(),
+            &mut out,
+            [].as_ptr(),
+            code as *const CodeObject,
+            context,
+            interrupt,
+        )
+    };
+    if tag != TAG_INT {
+        let _ = crate::call::take_error();
+        return None;
+    }
+    // 合成出口块直接把原 PC 作为 int 返回。
+    let pc = usize::try_from(out).ok()?;
+    let mut values = Vec::new();
+    for slot in 0..nlocals {
+        if kinds[slot] != initial_kinds[slot] || locals[slot] != initial_locals[slot] {
+            match kinds[slot] {
+                KIND_INT => values.push((slot, small_or_object(instance, locals[slot]))),
+                KIND_BOOL => values.push((slot, Value::Bool(locals[slot] != 0))),
+                _ => {}
+            }
+        }
+    }
+    Some((pc, values))
 }
 
 /// **尾调用 helper**（native ABI 包装）：把 i64 kinds 指针转成共享函数的参数。
