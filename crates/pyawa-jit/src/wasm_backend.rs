@@ -62,12 +62,6 @@ thread_local! {
         Vec<usize>,
     ), BlockReason>>> =
         RefCell::new(HashMap::new());
-    static SCRATCH: RefCell<Scratch> = const { RefCell::new(Scratch {
-        locals: Vec::new(),
-        kinds: Vec::new(),
-        out: Vec::new(),
-        globals: Vec::new(),
-    }) };
 }
 
 #[derive(Clone)]
@@ -162,9 +156,9 @@ pub(crate) fn run_region<'a>(
             return None;
         }
     }
-    SCRATCH.with(|cell| {
-        let mut scratch = cell.borrow_mut();
-        let Scratch { locals, kinds, out, globals } = &mut *scratch;
+    let mut scratch = Scratch::default();
+    {
+        let Scratch { locals, kinds, out, globals } = &mut scratch;
         locals.clear();
         locals.resize(nlocals + 1 + CALL_SCRATCH, 0);
         kinds.clear();
@@ -218,7 +212,7 @@ pub(crate) fn run_region<'a>(
             }
         }
         Some((pc, values))
-    })
+    }
 }
 
 pub(crate) fn prepare(
@@ -366,9 +360,9 @@ pub(crate) fn run<'a>(
             global_values.push(instance.int_value(object)?);
         }
     }
-    SCRATCH.with(|cell| {
-        let mut scratch = cell.borrow_mut();
-        let Scratch { locals, kinds, out, globals } = &mut *scratch;
+    let mut scratch = Scratch::default();
+    {
+        let Scratch { locals, kinds, out, globals } = &mut scratch;
         locals.clear();
         locals.resize(nlocals + 1 + CALL_SCRATCH, 0);
         kinds.clear();
@@ -465,5 +459,5 @@ pub(crate) fn run<'a>(
                 None
             }
         }
-    })
+    }
 }

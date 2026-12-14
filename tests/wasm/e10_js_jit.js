@@ -865,6 +865,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
 
+  {
+    name: 'tail_recursion',
+    // 无回边的自尾递归：整帧 JIT 编译，调用桥保留 Python 帧（不做 TCO）。
+    expect: 'run',
+    source: [
+      'def fib_tail(n, a, b):',
+      '    if n == 0:',
+      '        return a',
+      '    return fib_tail(n - 1, b, a + b)',
+      'print(fib_tail(10, 0, 1))',
+    ].join('\n'),
+  },
+
 ];
 
 /** 占位 import：这些脚本不碰 fs／net，只用到 clock 的空实现与常量槽位。 */

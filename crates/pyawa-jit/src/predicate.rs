@@ -340,7 +340,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         None => instructions,
     };
     let mut range_guards = range_guards;
-    if !has_back_edge(&instructions) {
+    if !has_back_edge(&instructions) && !has_tail_call(&instructions) {
         return Err(BlockReason::NoBackEdge);
     }
     let local_limit = nlocals + extra_locals;
@@ -840,6 +840,30 @@ pub(crate) fn decode_all(code: &CodeObject) -> Option<Vec<Instruction>> {
         return None;
     }
     Some(instructions)
+}
+
+/// 无回边帧也可以编译的唯一形态：至少有一条尾调用/丢弃调用。
+///
+/// 这不承诺 TCO；递归深度、traceback、RecursionError 都由现有调用桥保持原样。
+fn has_tail_call(instructions: &[Instruction]) -> bool {
+    instructions.iter().enumerate().any(|(index, instruction)| {
+        let Some(name) = opname(u16::from(instruction.opcode)) else {
+            return false;
+        };
+        if name != "CALL" && name != "CALL_KW" {
+            return false;
+        }
+        match instructions.get(index + 1).and_then(|next| {
+            opname(u16::from(next.opcode))
+        }) {
+            Some("RETURN_VALUE") => true,
+            Some("POP_TOP") => matches!(
+                instructions.get(index + 2).and_then(|next| opname(u16::from(next.opcode))),
+                Some("RETURN_VALUE")
+            ),
+            _ => false,
+        }
+    })
 }
 
 /// 含后向跳转（`BC-55` 的口径：`JUMP_BACKWARD*` 且目标在自身之前）＝ 有循环。
