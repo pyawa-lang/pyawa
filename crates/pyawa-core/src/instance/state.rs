@@ -379,4 +379,14 @@ impl Instance {
     pub fn set_jit_region_entry(&self, entry: Option<crate::JitRegionFn>) {
         self.jit_region_entry.set(entry);
     }
+
+    /// 当前正在执行的 Python 函数对象（JIT 自调用/直接帧接口用）。
+    pub fn current_function(&self) -> Option<NonNull<Header>> {
+        self.current_function.get()
+    }
+
+    /// 只由函数调用路径设置；调用方负责该对象在调用期间存活。
+    pub(crate) fn set_current_function(&self, function: Option<NonNull<Header>>) {
+        self.current_function.set(function);
+    }
 }

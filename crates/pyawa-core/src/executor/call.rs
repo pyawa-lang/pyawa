@@ -1617,7 +1617,14 @@ pub(crate) fn call_callable(
             frame.get().header.refcount()
         );
     }
+    // JIT 自调用 ABI：当前函数对象在函数体执行期间可见；保留一份引用防被调用者提前释放。
+    let previous_function = instance.current_function();
+    let held_function = instance.retain(callable);
+    instance.set_current_function(Some(held_function));
     let outcome = execute(instance, &frame);
+    instance.set_current_function(previous_function);
+    // SAFETY: held_function 是本次 retain 的引用；当前帧已返回。
+    unsafe { instance.release_object(held_function.as_ptr()) };
     instance.leave_call();
     if frame_debug {
         // SAFETY: frame 仍由本函数持有。

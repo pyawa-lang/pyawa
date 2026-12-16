@@ -150,6 +150,8 @@ pub struct Instance {
     jit_entry: core::cell::Cell<Option<crate::JitEntryFn>>,
     /// 第二层（loop-region）入口；None 时解释器在回边处零额外分支。
     jit_region_entry: core::cell::Cell<Option<crate::JitRegionFn>>,
+    /// **JIT 自调用 ABI**：当前正在执行的 Python 函数对象（只在本帧有效，调用方持有引用）。
+    current_function: core::cell::Cell<Option<NonNull<Header>>>,
     /// **`NotImplemented` 单例**（第 215 轮）。
     not_implemented_singleton: core::cell::Cell<Option<NonNull<Header>>>,
     /// **`AB-75`**：宿主对象协议钩子（键＝对象地址；类型/实例/模块同一张表，每对象一份）。
