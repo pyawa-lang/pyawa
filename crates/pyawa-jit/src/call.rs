@@ -192,8 +192,15 @@ pub fn call_value_values(
     if tag == TAG_OBJECT as i64 {
         let pointer = NonNull::new(unsafe { *out } as *mut Header);
         if let Some(pointer) = pointer {
-            // SAFETY: call_tail_values 交出的对象结果是一份新引用；纯帧回落前释放。
+            // 大整数结果可以展开成 i64 继续走 JIT 值栈；必须释放原对象引用。
+            let is_int = instance.type_of(pointer) == instance.singletons().int_type();
+            let value = if is_int { instance.int_value(pointer) } else { None };
+            // SAFETY: call_tail_values 交出的对象结果是一份新引用；纯帧路径在此消费/释放。
             unsafe { instance.release_object(pointer.as_ptr()) };
+            if let Some(value) = value {
+                unsafe { *out = value };
+                return TAG_INT as i64;
+            }
         }
         return 0;
     }
