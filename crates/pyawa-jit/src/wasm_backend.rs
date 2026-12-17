@@ -60,6 +60,7 @@ thread_local! {
         Vec<(usize, usize)>,
         Vec<(usize, usize)>,
         Vec<usize>,
+        bool,
     ), BlockReason>>> =
         RefCell::new(HashMap::new());
 }
@@ -220,6 +221,25 @@ pub(crate) fn run_region<'a>(
     }
 }
 
+pub(crate) fn cached_prepare(token: u32) -> Option<(
+    usize,
+    Vec<usize>,
+    Vec<(usize, usize)>,
+    usize,
+    Vec<(usize, usize)>,
+    Vec<(usize, usize)>,
+    Vec<usize>,
+    bool,
+)> {
+    CACHE.with(|cell| {
+        let cache = cell.borrow();
+        match cache.get(&token)? {
+            Ok(prepared) => Some(prepared.clone()),
+            Err(_) => None,
+        }
+    })
+}
+
 pub(crate) fn prepare(
     instance: &Instance,
     code: &CodeObject,
@@ -232,6 +252,7 @@ pub(crate) fn prepare(
         Vec<(usize, usize)>,
         Vec<(usize, usize)>,
         Vec<usize>,
+        bool,
     ), BlockReason> {
     CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
@@ -256,6 +277,7 @@ fn compile(
         Vec<(usize, usize)>,
         Vec<(usize, usize)>,
         Vec<usize>,
+        bool,
     ), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
     let intrinsics = predicate::intrinsic_calls(code, &plan.instructions);
@@ -297,6 +319,7 @@ fn compile(
             plan.initialized_locals.clone(),
             plan.builtin_callables.clone(),
             plan.object_globals.clone(),
+            plan.tail_only,
         ))
     } else {
         Err(BlockReason::UnsupportedTarget)
@@ -342,7 +365,11 @@ pub(crate) fn run<'a>(
         }
     }
 
-    let mut global_values = Vec::with_capacity(global_indices.len());
+    if global_indices.len() > 32 || nlocals + 1 + CALL_SCRATCH > 64 {
+        return None;
+    }
+    let mut global_values = [0i64; 32];
+    let mut global_count = 0usize;
     if !global_indices.is_empty() {
         let mapping = frame.effective_globals()?;
         for &name_index in global_indices {
@@ -355,27 +382,28 @@ pub(crate) fn run<'a>(
                             .builtins()
                             .and_then(|builtins| instance.dict_get(builtins, name))
                     })?;
-                global_values.push(object.as_ptr() as i64);
+                global_values[global_count] = object.as_ptr() as i64;
+                global_count += 1;
                 continue;
             }
             let object = instance.dict_get(mapping, name)?;
             if instance.type_of(object) != instance.singletons().int_type() {
                 return None;
             }
-            global_values.push(instance.int_value(object)?);
+            global_values[global_count] = instance.int_value(object)?;
+            global_count += 1;
         }
     }
-    let mut scratch = Scratch::default();
+    let mut locals = [0i64; 64];
+    let mut kinds = [KIND_UNBOUND; 64];
+    let mut out = [0i64; 1];
+    let mut globals = [0i64; 32];
+    globals[..global_count].copy_from_slice(&global_values[..global_count]);
     {
-        let Scratch { locals, kinds, out, globals } = &mut scratch;
-        locals.clear();
-        locals.resize(nlocals + 1 + CALL_SCRATCH, 0);
-        kinds.clear();
-        kinds.resize(nlocals + 1 + CALL_SCRATCH, KIND_UNBOUND);
-        out.clear();
-        out.push(0);
-        globals.clear();
-        globals.extend_from_slice(&global_values);
+        let _ = &mut locals;
+        let _ = &mut kinds;
+        let _ = &mut out;
+        let _ = &mut globals;
         for slot in 0..nlocals {
             match frame.local(slot) {
                 Ok(Some(raw)) => {

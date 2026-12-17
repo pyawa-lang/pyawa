@@ -72,7 +72,11 @@ pub fn jit_entry_fast() -> JitEntryFn {
     {
         entry_fast
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(target_arch = "wasm32", not(feature = "js-source-jit")))]
+    {
+        entry_fast
+    }
+    #[cfg(all(target_arch = "wasm32", feature = "js-source-jit"))]
     {
         jit_entry()
     }
@@ -247,14 +251,72 @@ use wasm_backend as wasm_jit;
 #[cfg(all(target_arch = "wasm32", feature = "js-source-jit"))]
 use js_backend as wasm_jit;
 
+#[cfg(all(target_arch = "wasm32", not(feature = "js-source-jit")))]
+fn entry_fast<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOutcome<'a> {
+    if !predicate::at_frame_start(frame) {
+        return JitOutcome::Fallback;
+    }
+    let Some(token) = ledger::token_for_code(code) else {
+        return JitOutcome::Fallback;
+    };
+    if ledger::is_unprofitable(token) {
+        return JitOutcome::Fallback;
+    }
+    let Some((
+        nlocals,
+        globals,
+        intrinsic_guards,
+        extra_locals,
+        initialized_locals,
+        builtin_callables,
+        object_globals,
+        tail_only,
+    )) = wasm_jit::cached_prepare(token)
+    else {
+        return JitOutcome::Fallback;
+    };
+    match wasm_jit::run(
+        instance,
+        code,
+        frame,
+        token,
+        nlocals,
+        &globals,
+        &intrinsic_guards,
+        extra_locals,
+        &initialized_locals,
+        &builtin_callables,
+        &object_globals,
+    ) {
+        Some(value) => {
+            if tail_only && matches!(value, Value::Object(_)) {
+                ledger::note_unprofitable(token);
+            }
+            JitOutcome::Compiled(value)
+        }
+        None => match crate::call::take_error() {
+            Some(error) => JitOutcome::Raised(error),
+            None => JitOutcome::Fallback,
+        },
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOutcome<'a> {
     if !predicate::at_frame_start(frame) {
         return JitOutcome::Fallback;
     }
+    if let Some(token) = ledger::token_for_code(code) {
+        if ledger::is_unprofitable(token) {
+            return JitOutcome::Fallback;
+        }
+    }
     let Some(token) = ledger::observe(instance, code, frame) else {
         return JitOutcome::Fallback;
     };
+    if ledger::is_unprofitable(token) {
+        return JitOutcome::Fallback;
+    }
     if !predicate::has_back_edge_code(code) && ledger::executions(token) < 8 {
         return JitOutcome::Fallback;
     }
@@ -266,6 +328,7 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         initialized_locals,
         builtin_callables,
         object_globals,
+        tail_only,
     ) = match wasm_jit::prepare(instance, code, token) {
         Ok(compiled) => compiled,
         Err(reason) => {
@@ -288,6 +351,9 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         &object_globals,
     ) {
         Some(value) => {
+            if tail_only && matches!(value, Value::Object(_)) {
+                ledger::note_unprofitable(token);
+            }
             ledger::note_run(token, true);
             JitOutcome::Compiled(value)
         }
