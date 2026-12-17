@@ -395,7 +395,16 @@ pub fn intrinsic_value(
             } else {
                 None
             };
-            if (a_kind == 3 && left_object.is_some()) || (b_kind == 3 && right_object.is_some()) {
+            let left_numeric = a_kind == 0 || a_kind == 1 || left_object.is_some();
+            let right_numeric = b_kind == 0 || b_kind == 1 || right_object.is_some();
+            // 两边都是 i64 且乘积不溢出 ⇒ 交回整数路径；可能溢出时才走对象算术。
+            let overflows_i64 = if a_kind <= 1 && b_kind <= 1 {
+                let product = i128::from(a_payload) * i128::from(b_payload);
+                product < i128::from(i64::MIN) || product > i128::from(i64::MAX)
+            } else {
+                false
+            };
+            if left_numeric && right_numeric && (overflows_i64 || a_kind == 3 || b_kind == 3) {
                 let left_owned = a_kind != 3;
                 let right_owned = b_kind != 3;
                 let left = if left_owned {

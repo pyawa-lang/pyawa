@@ -1,7 +1,7 @@
-# NEXT（2026-12-15 · 大整数对象算术）
+# NEXT（2026-12-15 · i64 溢出乘法对象算术）
 
-- **HEAD**：`48a7fff6`（本轮之前）
-- **本轮**：id23 大整数乘法；大整数局部 object kind；value helper 所有权顺序修复；E10 更新。
-- **实测**：native/B object mul 全 JIT；E10 全 PASS（20.1×）。
+- **HEAD**：`692b44f2`（本轮之前）
+- **本轮**：id23 i128 溢出判断；溢出 int 乘法转对象算术。
+- **实测**：native object mul int 全 JIT；fact(21) 仍有回落。
 - **闸门**：check.py 20/20；slowcheck 待跑。
-- **下一步**：fact 大整数递归对象路径；通用对象算术。
+- **下一步**：fact 递归 value 路径回落原因；通用对象算术。
