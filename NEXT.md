@@ -1,7 +1,7 @@
-# NEXT（2026-12-15 · wasm 对象返回）
+# NEXT（2026-12-15 · 大整数对象算术）
 
-- **HEAD**：`21651ae9`（本轮之前）
-- **本轮**：wasm return_object import/codegen；E10 object_pick。
-- **实测**：B pick/keep 输出一致；E10 object_pick PASS；28.9×。
+- **HEAD**：`48a7fff6`（本轮之前）
+- **本轮**：id23 大整数乘法；大整数局部 object kind；value helper 所有权顺序修复；E10 更新。
+- **实测**：native/B object mul 全 JIT；E10 全 PASS（20.1×）。
 - **闸门**：check.py 20/20；slowcheck 待跑。
-- **下一步**：对象参与后续计算（可选）；递归对象结果完整化。
+- **下一步**：fact 大整数递归对象路径；通用对象算术。

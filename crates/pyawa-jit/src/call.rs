@@ -193,21 +193,22 @@ pub fn call_value_values(
     if tag == TAG_OBJECT as i64 {
         let pointer = NonNull::new(unsafe { *out } as *mut Header);
         if let Some(pointer) = pointer {
-            // 大整数结果可以展开成 i64 继续走 JIT 值栈；必须释放原对象引用。
+            // 大整数结果可展开成 i64 继续走 JIT 值栈。
             let is_int = instance.type_of(pointer) == instance.singletons().int_type();
             let value = if is_int { instance.int_value(pointer) } else { None };
-            // SAFETY: call_tail_values 交出的对象结果是一份新引用；纯帧路径在此消费/释放。
-            unsafe { instance.release_object(pointer.as_ptr()) };
             if let Some(value) = value {
+                // SAFETY: 展开后原对象引用由这里释放。
+                unsafe { instance.release_object(pointer.as_ptr()) };
                 unsafe { *out = value };
                 return TAG_INT as i64;
             }
-        }
-        if allow_object {
-            if let Some(pointer) = pointer {
+            if allow_object {
+                // 对象结果由 JIT 值栈持有；不能先释放。
                 instance.jit_own_object(pointer);
                 return TAG_OBJECT as i64;
             }
+            // SAFETY: 不支持对象 kind 的路径在这里释放。
+            unsafe { instance.release_object(pointer.as_ptr()) };
         }
         return 0;
     }
@@ -379,6 +380,53 @@ pub fn intrinsic_value(
             1
         }
         23 => {
+            // 大整数乘法：至少一侧是精确 int 对象时走核心算术，结果仍是新引用对象。
+            let left_object = if a_kind == 3 {
+                NonNull::new(a_payload as *mut Header).filter(|pointer| {
+                    instance.type_of(*pointer) == instance.singletons().int_type()
+                })
+            } else {
+                None
+            };
+            let right_object = if b_kind == 3 {
+                NonNull::new(b_payload as *mut Header).filter(|pointer| {
+                    instance.type_of(*pointer) == instance.singletons().int_type()
+                })
+            } else {
+                None
+            };
+            if (a_kind == 3 && left_object.is_some()) || (b_kind == 3 && right_object.is_some()) {
+                let left_owned = a_kind != 3;
+                let right_owned = b_kind != 3;
+                let left = if left_owned {
+                    instance.new_int(a_payload)
+                } else {
+                    left_object.expect("a_kind==3 且已校验 int")
+                };
+                let right = if right_owned {
+                    instance.new_int(b_payload)
+                } else {
+                    right_object.expect("b_kind==3 且已校验 int")
+                };
+                let result = pyawa_core::executor::arithmetic::arithmetic_public(
+                    instance, left, right, "*", 0,
+                );
+                if left_owned {
+                    // SAFETY: 临时 int 对象由本次 helper 持有。
+                    unsafe { instance.release_object(left.as_ptr()) };
+                }
+                if right_owned {
+                    // SAFETY: 同上。
+                    unsafe { instance.release_object(right.as_ptr()) };
+                }
+                return match result {
+                    Ok(value) => {
+                        unsafe { *out = value.as_ptr() as i64 };
+                        1
+                    }
+                    Err(_) => 0,
+                };
+            }
             let (object, count) = if a_kind == 3 && (b_kind == 0 || b_kind == 1) {
                 (a_payload, b_payload)
             } else if b_kind == 3 && (a_kind == 0 || a_kind == 1) {

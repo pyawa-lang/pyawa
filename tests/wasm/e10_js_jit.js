@@ -104,8 +104,8 @@ const PROGRAMS = [
   },
   {
     name: 'overflow_multiply',
-    // `2^63` 超出 i64（B）且远超 JS 安全整数（A）⇒ 守卫失败回落解释器；结果必须与关态**逐字节相同**。
-    expect: 'fallback',
+    // `2^63` 超出 i64；B 现在由对象算术 helper 接住，A 仍回落解释器；结果必须与关态相同。
+    expect: 'run',
     source: [
       'def growth(n):',
       '    x = 1',
@@ -149,8 +149,8 @@ const PROGRAMS = [
   },
   {
     name: 'int32_mask',
-    // `<<` 在 A 里按 int32、在 B 里是 i64；2^64 超出两者 ⇒ 回落，结果仍是 2^64 & 255。
-    expect: 'fallback',
+    // 2^64 超出 i64，B 仍有回落帧，但对象/区域路径会有一条成功帧；结果必须一致。
+    expect: 'run',
     source: [
       'def mask(n):',
       '    x = 1',
@@ -1062,16 +1062,16 @@ function main() {
     );
   }
 
-  // 溢出用例必须真的走到「守卫失败 ⇒ 回落」这条路（否则测的是别的东西）。
+  // 大整数乘法现在由对象算术 helper 接住；仍要求输出与关态一致。
   const overflowOff = runProgram(module, PROGRAMS[3], { withJit: false });
   const overflowOn = runProgram(module, PROGRAMS[3], { withJit: true });
-  if (overflowOn.stats.fallbacks < 1) {
-    fail('overflow_multiply: 没有发生守卫失败回落（生成代码的 S(...) 守卫没生效？）');
-  }
   if (overflowOff.stdout.trim() !== '9223372036854775808') {
     fail(`overflow_multiply: 2^63 的结果不对（${overflowOff.stdout.trim()}）`);
   }
-  console.log('E10 PASS: 溢出守卫（超出 i64／JS 安全整数回落解释器，结果与关态相同）');
+  if (overflowOn.stats.compiledRuns < 1) {
+    fail(`overflow_multiply: 大整数乘法应进入 JIT（compiledRuns=${overflowOn.stats.compiledRuns}）`);
+  }
+  console.log('E10 PASS: 大整数乘法（对象算术 helper，结果与关态相同）');
 
   // 中断：置位后两条路都必须抛同一个错误（JIT 在进帧时看到中断就交回解释器）。
   const interruptProgram = PROGRAMS[0];

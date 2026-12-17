@@ -60,8 +60,14 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
         match frame.local(slot) {
             Ok(Some(raw)) => {
                 if instance.type_of(raw) == instance.singletons().int_type() {
-                    locals[slot] = instance.int_value(raw)?;
-                    kinds[slot] = KIND_INT;
+                    if let Some(value) = instance.int_value(raw) {
+                        locals[slot] = value;
+                        kinds[slot] = KIND_INT;
+                    } else {
+                        // 大整数不进 i64：保留对象 kind，由对象算术 helper 接。
+                        locals[slot] = raw.as_ptr() as i64;
+                        kinds[slot] = KIND_OBJECT;
+                    }
                 } else {
                     locals[slot] = raw.as_ptr() as i64;
                     kinds[slot] = KIND_OBJECT;
@@ -263,8 +269,14 @@ pub fn run_region<'a>(
         match frame.local(slot) {
             Ok(Some(raw)) => {
                 if instance.type_of(raw) == instance.singletons().int_type() {
-                    locals[slot] = instance.int_value(raw)?;
-                    kinds[slot] = KIND_INT;
+                    if let Some(value) = instance.int_value(raw) {
+                        locals[slot] = value;
+                        kinds[slot] = KIND_INT;
+                    } else {
+                        // 大整数不进 i64：保留对象 kind，由对象算术 helper 接。
+                        locals[slot] = raw.as_ptr() as i64;
+                        kinds[slot] = KIND_OBJECT;
+                    }
                 } else {
                     locals[slot] = raw.as_ptr() as i64;
                     kinds[slot] = KIND_OBJECT;

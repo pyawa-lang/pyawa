@@ -170,8 +170,13 @@ pub(crate) fn run_region<'a>(
             match frame.local(slot) {
                 Ok(Some(raw)) => {
                     if instance.type_of(raw) == instance.singletons().int_type() {
-                        locals[slot] = instance.int_value(raw)?;
-                        kinds[slot] = KIND_INT;
+                        if let Some(value) = instance.int_value(raw) {
+                            locals[slot] = value;
+                            kinds[slot] = KIND_INT;
+                        } else {
+                            locals[slot] = raw.as_ptr() as i64;
+                            kinds[slot] = KIND_OBJECT;
+                        }
                     } else {
                         locals[slot] = raw.as_ptr() as i64;
                         kinds[slot] = KIND_OBJECT;
@@ -375,8 +380,13 @@ pub(crate) fn run<'a>(
             match frame.local(slot) {
                 Ok(Some(raw)) => {
                     if instance.type_of(raw) == instance.singletons().int_type() {
-                        locals[slot] = instance.int_value(raw)?;
-                        kinds[slot] = KIND_INT;
+                        if let Some(value) = instance.int_value(raw) {
+                            locals[slot] = value;
+                            kinds[slot] = KIND_INT;
+                        } else {
+                            locals[slot] = raw.as_ptr() as i64;
+                            kinds[slot] = KIND_OBJECT;
+                        }
                     } else {
                         locals[slot] = raw.as_ptr() as i64;
                         kinds[slot] = KIND_OBJECT;
