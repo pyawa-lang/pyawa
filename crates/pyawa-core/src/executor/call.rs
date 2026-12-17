@@ -5,7 +5,7 @@
 //! * `use` 块照抄原文件 ✓（`cargo fix` 随后删多余的 ✓），缺失项由自愈循环补 ✓。
 
 use crate::HotId;
-use crate::executor::{attribute::attribute_lookup_swallowing, attribute_lookup, bind_arguments, builtin_type, execute, own_code, raise_builtin, release, value_into_raw};
+use crate::executor::{attribute::attribute_lookup_swallowing, attribute_lookup, bind_arguments, builtin_type, execute, execute_with_jit_runner, own_code, raise_builtin, release, value_into_raw};
 use crate::executor::Attribute;
 use crate::builtin_objects::BuiltinFunctionObject;
 use core::cell::Cell;
@@ -1621,7 +1621,16 @@ pub(crate) fn call_callable(
     let previous_function = instance.current_function();
     let held_function = instance.retain(callable);
     instance.set_current_function(Some(held_function));
-    let outcome = execute(instance, &frame);
+    let self_runner = instance.take_jit_self_runner();
+    let outcome = if let Some(runner) = self_runner {
+        match execute_with_jit_runner(instance, &frame, runner) {
+            Ok(Some(value)) => Ok(ExecOutcome::Returned(value)),
+            Ok(None) => execute(instance, &frame),
+            Err(error) => Err(error),
+        }
+    } else {
+        execute(instance, &frame)
+    };
     instance.set_current_function(previous_function);
     // SAFETY: held_function 是本次 retain 的引用；当前帧已返回。
     unsafe { instance.release_object(held_function.as_ptr()) };

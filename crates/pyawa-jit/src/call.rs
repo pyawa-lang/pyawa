@@ -94,7 +94,13 @@ pub fn call_tail_values(
         }
     }
     crate::attr::commit_frame(instance, code);
-    match instance.call_for_jit(callable, values) {
+    let is_self = instance.current_function() == Some(callable);
+    let result = if is_self {
+        instance.call_function_with_runner(callable, values, crate::jit_entry())
+    } else {
+        instance.call_for_jit(callable, values)
+    };
+    match result {
         Ok(value) => {
             if discard {
                 drop(value);

@@ -17,6 +17,7 @@ impl Instance {
             jit_entry: core::cell::Cell::new(None),
             jit_region_entry: core::cell::Cell::new(None),
             current_function: core::cell::Cell::new(None),
+            jit_self_runner: core::cell::Cell::new(None),
             object_ops: RefCell::new(crate::fast_hash::FastMap::default()),
             host_awaiting: RefCell::new(crate::fast_hash::FastMap::default()),
             not_implemented_singleton: core::cell::Cell::new(None),

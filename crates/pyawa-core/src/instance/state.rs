@@ -389,4 +389,21 @@ impl Instance {
     pub(crate) fn set_current_function(&self, function: Option<NonNull<Header>>) {
         self.current_function.set(function);
     }
+
+    /// 自递归直接调用：在本次函数调用上挂一个 runner，函数路径消费一次。
+    pub fn call_function_with_runner<'a>(
+        &'a self,
+        function: NonNull<Header>,
+        args: Vec<crate::Value<'a>>,
+        runner: crate::JitEntryFn,
+    ) -> Result<crate::Value<'a>, crate::ExecError> {
+        let previous = self.jit_self_runner.replace(Some(runner));
+        let result = self.call_for_jit(function, args);
+        self.jit_self_runner.set(previous);
+        result
+    }
+
+    pub(crate) fn take_jit_self_runner(&self) -> Option<crate::JitEntryFn> {
+        self.jit_self_runner.take()
+    }
 }
