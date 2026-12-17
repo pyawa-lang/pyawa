@@ -1,7 +1,7 @@
-# NEXT（2026-12-15 · i64 溢出乘法对象算术）
+# NEXT（2026-12-15 · 逐帧 current_function）
 
-- **HEAD**：`692b44f2`（本轮之前）
-- **本轮**：id23 i128 溢出判断；溢出 int 乘法转对象算术。
-- **实测**：native object mul int 全 JIT；fact(21) 仍有回落。
+- **HEAD**：`2a33841f`（本轮之前）
+- **本轮**：pending_function + FrameSlot CurrentFunctionGuard；deferred frame 当前函数正确。
+- **实测**：native fact(21) 整帧14次/回落0。
 - **闸门**：check.py 20/20；slowcheck 待跑。
-- **下一步**：fact 递归 value 路径回落原因；通用对象算术。
+- **下一步**：验证 B fact_big；通用对象算术收尾。

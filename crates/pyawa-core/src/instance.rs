@@ -154,6 +154,8 @@ pub struct Instance {
     current_function: core::cell::Cell<Option<NonNull<Header>>>,
     /// 自递归直接调用：仅本轮 call_callable 函数路径消费一次。
     jit_self_runner: core::cell::Cell<Option<crate::JitEntryFn>>,
+    /// 即将由显式帧栈执行的函数对象（deferred frame 的当前函数）。
+    pending_function: core::cell::Cell<Option<NonNull<Header>>>,
     /// JIT 值栈对象结果：由 JIT 持有，fallback/异常/未使用结果时统一释放。
     jit_owned_objects: core::cell::RefCell<Vec<NonNull<Header>>>,
     /// **`NotImplemented` 单例**（第 215 轮）。

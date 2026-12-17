@@ -2666,6 +2666,18 @@ struct DelegateSlot {
     mode: DelegateMode,
 }
 
+/// 显式帧栈：进入子帧时接管当前函数对象，出帧时恢复。
+struct CurrentFunctionGuard<'a> {
+    instance: &'a Instance,
+    previous: Option<NonNull<Header>>,
+}
+
+impl Drop for CurrentFunctionGuard<'_> {
+    fn drop(&mut self) {
+        self.instance.set_current_function(self.previous);
+    }
+}
+
 struct FrameSlot<'a> {
     /// 本帧的全局映射守卫（`globals()`；`Drop` 恢复调用者那份）。同 globals 时省略（B Phase2）。
     _globals_guard: Option<CurrentGlobalsGuard<'a>>,
@@ -2699,6 +2711,8 @@ struct FrameSlot<'a> {
     text_label: Option<crate::frame::TextProtocol>,
     /// **A-4 P4b-2**：本槽是 A-1 worklist 的元素 `__repr__` 子帧（返回后续跑 worklist）。
     native_child: bool,
+    /// 本槽执行期间的当前函数（deferred frame）。
+    function_guard: Option<CurrentFunctionGuard<'a>>,
 }
 
 impl<'a> FrameSlot<'a> {
@@ -2756,6 +2770,7 @@ impl<'a> FrameSlot<'a> {
             next_default: None,
             text_label: None,
             native_child: false,
+            function_guard: None,
         })
     }
 
@@ -3886,6 +3901,11 @@ fn execute_stack<'a>(
                 slot.next_default = next_default;
                 slot.text_label = text_label;
                 slot.native_child = native_child;
+                if let Some(function) = instance.take_pending_function() {
+                    let previous = instance.current_function();
+                    instance.set_current_function(Some(function));
+                    slot.function_guard = Some(CurrentFunctionGuard { instance, previous });
+                }
                 stack.push(slot);
                 continue;
             }

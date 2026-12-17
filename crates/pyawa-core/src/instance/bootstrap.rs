@@ -18,6 +18,7 @@ impl Instance {
             jit_region_entry: core::cell::Cell::new(None),
             current_function: core::cell::Cell::new(None),
             jit_self_runner: core::cell::Cell::new(None),
+            pending_function: core::cell::Cell::new(None),
             jit_owned_objects: core::cell::RefCell::new(Vec::new()),
             object_ops: RefCell::new(crate::fast_hash::FastMap::default()),
             host_awaiting: RefCell::new(crate::fast_hash::FastMap::default()),

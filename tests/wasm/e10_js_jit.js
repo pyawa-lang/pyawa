@@ -906,6 +906,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
 
+  {
+    name: 'fact_big',
+    // 递归对象结果：大整数乘法走对象算术；逐帧 current_function 让自调用不回落。
+    expect: 'run',
+    source: [
+      'def fact(n):',
+      '    if n <= 1:',
+      '        return 1',
+      '    return n * fact(n - 1)',
+      'print(fact(21))',
+    ].join('\n'),
+  },
+
 ];
 
 /** 占位 import：这些脚本不碰 fs／net，只用到 clock 的空实现与常量槽位。 */

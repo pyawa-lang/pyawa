@@ -407,6 +407,15 @@ impl Instance {
         self.jit_self_runner.take()
     }
 
+    /// deferred frame 即将执行时携带的函数对象。
+    pub(crate) fn set_pending_function(&self, function: Option<NonNull<Header>>) {
+        self.pending_function.set(function);
+    }
+
+    pub(crate) fn take_pending_function(&self) -> Option<NonNull<Header>> {
+        self.pending_function.take()
+    }
+
     /// JIT 值调用把对象结果交给本帧持有。
     pub fn jit_own_object(&self, object: NonNull<Header>) {
         self.jit_owned_objects.borrow_mut().push(object);

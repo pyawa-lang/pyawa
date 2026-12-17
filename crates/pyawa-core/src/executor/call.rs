@@ -593,7 +593,7 @@ pub(crate) fn call_from_bytecode(
 fn try_plain_function_deferred(
     instance: &Instance,
     _caller: &Frame,
-    _callable: NonNull<Header>,
+    callable: NonNull<Header>,
     function_object: &FunctionObject,
     code: &CodeObject,
     bound_self: Option<NonNull<Header>>,
@@ -664,6 +664,7 @@ fn try_plain_function_deferred(
                 FrameCallCompletion::Text(label) => text_label = Some(label),
                 FrameCallCompletion::NativeChild => native_child = true,
             }
+            instance.set_pending_function(Some(callable));
             let raw = frame.as_ptr().cast::<Header>();
             core::mem::forget(frame);
             return Some(Err(ExecError::DeferredScriptCall {
@@ -676,6 +677,7 @@ fn try_plain_function_deferred(
         }
     }
 
+    instance.set_pending_function(Some(callable));
     let raw = frame.as_ptr().cast::<Header>();
     core::mem::forget(frame);
     Some(Err(ExecError::DeferredScriptCall {
@@ -1579,6 +1581,7 @@ pub(crate) fn call_callable(
                 FrameCallCompletion::Text(label) => text_label = Some(label),
                 FrameCallCompletion::NativeChild => native_child = true,
             }
+            instance.set_pending_function(Some(callable));
             let raw = frame.as_ptr().cast::<Header>();
             // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
             core::mem::forget(frame);
@@ -1592,6 +1595,7 @@ pub(crate) fn call_callable(
         }
         if caller.deferred_target() == Some(callable) {
             caller.set_deferred_target(None);
+            instance.set_pending_function(Some(callable));
             let raw = frame.as_ptr().cast::<Header>();
             // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
             core::mem::forget(frame);
