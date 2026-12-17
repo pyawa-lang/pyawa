@@ -96,7 +96,17 @@ pub fn call_tail_values(
     crate::attr::commit_frame(instance, code);
     let is_self = instance.current_function() == Some(callable);
     let result = if is_self {
-        instance.call_function_with_runner(callable, values, crate::jit_entry())
+        match pyawa_core::executor::call_function_direct(
+            instance,
+            callable,
+            &values,
+            crate::jit_entry_fast(),
+        ) {
+            Ok(Some(value)) => Ok(value),
+            // 形状不是快速帧（默认值/闭包/变参等）：退回原通用路径。
+            Ok(None) => instance.call_function_with_runner(callable, values, crate::jit_entry()),
+            Err(error) => Err(error),
+        }
     } else {
         instance.call_for_jit(callable, values)
     };

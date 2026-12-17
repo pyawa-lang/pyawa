@@ -5,6 +5,7 @@
 //! [`CODE_BUDGET`] 就**停止编译**（不淘汰；`U5` 的 LRU 仍开放）。
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -39,13 +40,15 @@ pub struct MachineCode {
     pub builtin_callables: Vec<(usize, usize)>,
     /// 普通对象全局：名字下标；globals 数组里存对象指针。
     pub object_globals: Vec<usize>,
+    /// 只有尾调用、没有值调用；对象结果时关闭该 code 的 JIT（收益门）。
+    pub tail_only: bool,
 }
 
 /// 一个 token 的编译结论（只判一次，结论固定）。
 #[derive(Clone)]
 enum Entry {
     /// 已经编译好。
-    Compiled(MachineCode),
+    Compiled(Rc<MachineCode>),
     /// 编译期拒绝（原因固定）。
     Rejected(BlockReason),
 }
@@ -73,7 +76,7 @@ pub fn machine_code(
     instance: &Instance,
     code: &CodeObject,
     token: u32,
-) -> Result<MachineCode, BlockReason> {
+) -> Result<Rc<MachineCode>, BlockReason> {
     CACHE.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
@@ -101,6 +104,18 @@ pub fn machine_code(
     })
 }
 
+/// 只读已编译缓存；不触发编译，不分配 token。
+pub fn cached_machine_code(token: u32) -> Option<Rc<MachineCode>> {
+    CACHE.with(|cell| {
+        let slot = cell.borrow();
+        let cache = slot.as_ref()?;
+        match cache.entries.get(&token)? {
+            Entry::Compiled(machine) => Some(machine.clone()),
+            Entry::Rejected(_) => None,
+        }
+    })
+}
+
 /// 取（必要时编译）一个 loop-region 的机器码。
 ///
 /// 键是 `(CodeObject 地址, 循环头 offset)`；区域形状与整帧完全独立。
@@ -108,7 +123,7 @@ pub fn region_machine_code(
     instance: &Instance,
     code: &CodeObject,
     header: usize,
-) -> Result<MachineCode, BlockReason> {
+) -> Result<Rc<MachineCode>, BlockReason> {
     CACHE.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
@@ -173,7 +188,7 @@ fn compile_region(
                 cache.exhausted = true;
             }
             let entry = cache.module.get_finalized_function(function);
-            Entry::Compiled(MachineCode {
+            Entry::Compiled(Rc::new(MachineCode {
                 entry,
                 nlocals: plan.nlocals,
                 globals: Vec::new(),
@@ -182,7 +197,8 @@ fn compile_region(
                 initialized_locals: Vec::new(),
                 builtin_callables: Vec::new(),
                 object_globals: Vec::new(),
-            })
+                tail_only: plan.tail_only,
+            }))
         }
         Err(reason) => Entry::Rejected(reason),
     }
@@ -227,7 +243,7 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32, cache: &mut Cache
                 cache.exhausted = true;
             }
             let entry = cache.module.get_finalized_function(function);
-            Entry::Compiled(MachineCode {
+            Entry::Compiled(Rc::new(MachineCode {
                 entry,
                 nlocals: plan.nlocals,
                 globals: crate::analysis::global_slots(&plan),
@@ -236,7 +252,8 @@ fn compile(instance: &Instance, code: &CodeObject, token: u32, cache: &mut Cache
                 initialized_locals: plan.initialized_locals.clone(),
                 builtin_callables: plan.builtin_callables.clone(),
                 object_globals: plan.object_globals.clone(),
-            })
+                tail_only: plan.tail_only,
+            }))
         }
         Err(reason) => {
             Entry::Rejected(reason)

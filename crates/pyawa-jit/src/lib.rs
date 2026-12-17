@@ -14,7 +14,7 @@
 
 use std::io::Write;
 
-use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome, JitRegionOutcome};
+use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome, JitRegionOutcome, Value};
 
 mod analysis;
 mod for_each;
@@ -67,6 +67,17 @@ pub fn install(instance: &Instance) -> bool {
 }
 
 /// 给宿主／测试直接装入口用的函数指针（跳过环境变量）。语义同 [`install`] 装上的那一个。
+pub fn jit_entry_fast() -> JitEntryFn {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        entry_fast
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        jit_entry()
+    }
+}
+
 pub fn jit_entry() -> JitEntryFn {
     entry
 }
@@ -115,9 +126,17 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         // `P1` 不满足 ⇒ 连台账都不碰（§4.4 的"不计数"：别把不可编译的帧反复记）。
         return JitOutcome::Fallback;
     }
+    if let Some(token) = ledger::token_for_code(code) {
+        if ledger::is_unprofitable(token) {
+            return JitOutcome::Fallback;
+        }
+    }
     let Some(token) = ledger::observe(instance, code, frame) else {
         return JitOutcome::Fallback;
     };
+    if ledger::is_unprofitable(token) {
+        return JitOutcome::Fallback;
+    }
     // 无回边函数只在热到 8 帧后才编译；冷的一次性函数不要付编译成本。
     if !predicate::has_back_edge_code(code) && ledger::executions(token) < 8 {
         return JitOutcome::Fallback;
@@ -130,8 +149,11 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         }
     };
     ledger::note_compiled(token);
-    match execute::run(instance, code, frame, machine) {
+    match execute::run(instance, code, frame, &machine) {
         Some(value) => {
+            if machine.tail_only && matches!(value, Value::Object(_)) {
+                ledger::note_unprofitable(token);
+            }
             ledger::note_run(token, true);
             JitOutcome::Compiled(value)
         }
@@ -142,6 +164,35 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
                 None => JitOutcome::Fallback,
             }
         }
+    }
+}
+
+/// 快速自调用入口：只读缓存，不走台账/热度/编译；未编译则回落。
+#[cfg(not(target_arch = "wasm32"))]
+fn entry_fast<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOutcome<'a> {
+    if !predicate::at_frame_start(frame) {
+        return JitOutcome::Fallback;
+    }
+    let Some(token) = ledger::token_for_code(code) else {
+        return JitOutcome::Fallback;
+    };
+    if ledger::is_unprofitable(token) {
+        return JitOutcome::Fallback;
+    }
+    let Some(machine) = cache::cached_machine_code(token) else {
+        return JitOutcome::Fallback;
+    };
+    match execute::run(instance, code, frame, &machine) {
+        Some(value) => {
+            if machine.tail_only && matches!(value, Value::Object(_)) {
+                ledger::note_unprofitable(token);
+            }
+            JitOutcome::Compiled(value)
+        }
+        None => match crate::call::take_error() {
+            Some(error) => JitOutcome::Raised(error),
+            None => JitOutcome::Fallback,
+        },
     }
 }
 
@@ -157,7 +208,7 @@ fn region_entry<'a>(
         Ok(machine) => machine,
         Err(_) => return JitRegionOutcome::Fallback,
     };
-    match execute::run_region(instance, code, frame, machine) {
+    match execute::run_region(instance, code, frame, &machine) {
         Some((pc, locals)) => JitRegionOutcome::Completed { pc, locals },
         None => JitRegionOutcome::Fallback,
     }

@@ -3096,7 +3096,8 @@ pub fn execute_with_jit_runner<'a>(
     };
     // SAFETY: 帧持有 code object 的引用，存活到本次调用返回。
     let code = unsafe { &*code_header.as_ptr().cast::<crate::CodeObject>() };
-    let guard = CurrentFrameGuard::install(instance, Some(frame.as_ptr().cast::<crate::Header>()));
+    // 直接自调用走轻量帧链（与 execute_stack 的普通脚本帧一致），仍接 f_back/current_frame。
+    let guard = FrameChainGuard::light(instance, Some(frame.as_ptr().cast::<crate::Header>()));
     let outcome = runner(instance, code, frame.get());
     drop(guard);
     match outcome {

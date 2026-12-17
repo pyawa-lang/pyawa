@@ -306,6 +306,8 @@ pub struct Plan {
     pub writeback_locals: bool,
     /// 纯帧的非尾 CALL（结果回 JIT 值栈；先 native）。
     pub value_calls: Vec<usize>,
+    /// 该帧只有尾调用、没有值调用（用于自适应收益门）。
+    pub tail_only: bool,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -874,6 +876,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
     if !saw_return {
         return Err(BlockReason::Malformed);
     }
+    let tail_only = has_tail_call(&instructions) && value_calls.is_empty();
     Ok(Plan {
         instructions,
         constants,
@@ -894,6 +897,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         method_len_tails,
         writeback_locals: false,
         value_calls,
+        tail_only,
     })
 }
 

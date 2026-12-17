@@ -77,6 +77,8 @@ struct Record {
     fallbacks: u64,
     /// 是否已经打过 trace 行（首见即打，之后只在退出台账里汇总）。
     seen: bool,
+    /// 运行期发现该形状不划算 ⇒ 永久回落（不再编译/不再跑机器码）。
+    unprofitable: bool,
 }
 
 impl Record {
@@ -93,6 +95,7 @@ impl Record {
             compiled_runs: 0,
             fallbacks: 0,
             seen: false,
+            unprofitable: false,
         }
     }
 
@@ -239,6 +242,21 @@ pub fn observe(instance: &Instance, code: &CodeObject, frame: &Frame) -> Option<
 }
 
 /// 记一次「编译成功」：token 的编译状态置成 [`CompileState::Compiled`]。
+/// 记一次“机器码不划算”：以后该 code 直接回落解释器。
+pub fn note_unprofitable(token: u32) {
+    update(token, |record| record.unprofitable = true);
+}
+
+/// 该 code 是否已经被运行期收益门关闭。
+pub fn is_unprofitable(token: u32) -> bool {
+    LEDGER.with(|ledger| {
+        ledger
+            .borrow()
+            .get(&token)
+            .is_some_and(|record| record.unprofitable)
+    })
+}
+
 pub fn note_compiled(token: u32) {
     update(token, |record| record.compile = CompileState::Compiled);
 }
@@ -354,6 +372,12 @@ pub fn write_report(out: &mut dyn Write) -> std::io::Result<()> {
 /// 取这个 code 的令牌；没有就按「进程内单调递增」分配一个（0 永不用作有效令牌）。
 ///
 /// 返回 `None` 只表示令牌空间耗尽（见 [`observe`] 的注释）。
+/// 只读已有 token（不分配）；快速自调用入口用。
+pub(crate) fn token_for_code(code: &CodeObject) -> Option<u32> {
+    let existing = code.jit_token();
+    (existing != 0).then_some(existing)
+}
+
 fn token_for(code: &CodeObject) -> Option<u32> {
     let existing = code.jit_token();
     if existing != 0 {

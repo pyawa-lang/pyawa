@@ -45,7 +45,7 @@ unsafe extern "C" fn interrupt_probe(context: *const ()) -> i64 {
 ///
 /// 返回 `None` ＝ 这一帧交给解释器从 `ip = 0` 重跑（**帧未被改动**）；`Some(value)` ＝ 结果是
 /// 一份**新引用**（与解释器 `RETURN_VALUE` 同口径，由调用方接手）。
-pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine: MachineCode) -> Option<Value<'a>> {
+pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine: &MachineCode) -> Option<Value<'a>> {
     let nlocals = frame.local_count();
     if nlocals != machine.nlocals {
         return None;
@@ -54,8 +54,13 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
     // （只给 `LOAD_ATTR` 当 base 用；任何算术/比较/返回见到它都会回落）。
     // 末尾多留一格给 `LOAD_ATTR` 的 helper 写 payload。
     let total = nlocals + machine.extra_locals;
-    let mut locals = vec![0i64; total + 1 + CALL_SCRATCH];
-    let mut kinds = vec![KIND_UNBOUND; total + 1 + CALL_SCRATCH];
+    // 小函数用栈数组，避免每层递归都做 Vec 分配（超过容量则回落解释器）。
+    const INLINE_SLOTS: usize = 64;
+    if total + 1 + CALL_SCRATCH > INLINE_SLOTS {
+        return None;
+    }
+    let mut locals = [0i64; INLINE_SLOTS];
+    let mut kinds = [KIND_UNBOUND; INLINE_SLOTS];
     for slot in 0..nlocals {
         match frame.local(slot) {
             Ok(Some(raw)) => {
@@ -103,7 +108,12 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
 
     // 全局值在**进帧前**解析成 i64 数组；帧内没有 CALL，所以执行期间不会变。
     // 任一全局缺失／不是精确 int（例如 `len` 这类内建）⇒ 整帧回落。
-    let mut globals = Vec::with_capacity(machine.globals.len());
+    const INLINE_GLOBALS: usize = 32;
+    if machine.globals.len() > INLINE_GLOBALS {
+        return None;
+    }
+    let mut globals = [0i64; INLINE_GLOBALS];
+    let mut global_count = 0usize;
     if !machine.globals.is_empty() {
         let mapping = frame.effective_globals()?;
         for &name_index in &machine.globals {
@@ -116,14 +126,16 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
                             .builtins()
                             .and_then(|builtins| instance.dict_get(builtins, name))
                     })?;
-                globals.push(object.as_ptr() as i64);
+                globals[global_count] = object.as_ptr() as i64;
+                global_count += 1;
                 continue;
             }
             let object = instance.dict_get(mapping, name)?;
             if instance.type_of(object) != instance.singletons().int_type() {
                 return None;
             }
-            globals.push(instance.int_value(object)?);
+            globals[global_count] = instance.int_value(object)?;
+            global_count += 1;
         }
     }
 
@@ -237,7 +249,7 @@ pub fn run_region<'a>(
     instance: &'a Instance,
     code: &CodeObject,
     frame: &Frame,
-    machine: MachineCode,
+    machine: &MachineCode,
 ) -> Option<(usize, Vec<(usize, Value<'a>)>)> {
     let nlocals = frame.local_count();
     if nlocals != machine.nlocals {

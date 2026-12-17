@@ -276,6 +276,7 @@ pub fn compile_plan(
         method_len_tails: Vec::new(),
         writeback_locals: true,
         value_calls: Vec::new(),
+        tail_only: false,
     })
 }
 
@@ -581,5 +582,6 @@ fn compile_range_plan(
         method_len_tails: Vec::new(),
         writeback_locals: true,
         value_calls: Vec::new(),
+        tail_only: false,
     })
 }
