@@ -304,6 +304,8 @@ pub struct Plan {
     pub method_len_tails: Vec<(usize, usize, usize, usize)>,
     /// region JIT：返回前把 SSA 局部写回影子数组（整帧不需要，值时直接带回）。
     pub writeback_locals: bool,
+    /// 纯帧的非尾 CALL（结果回 JIT 值栈；先 native）。
+    pub value_calls: Vec<usize>,
 }
 
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
@@ -340,7 +342,12 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         None => instructions,
     };
     let mut range_guards = range_guards;
-    if !has_back_edge(&instructions) && !has_tail_call(&instructions) {
+    if !has_back_edge(&instructions)
+        && !has_tail_call(&instructions)
+        && !instructions.iter().any(|instruction| {
+            matches!(opname(u16::from(instruction.opcode)), Some("CALL" | "CALL_KW"))
+        })
+    {
         return Err(BlockReason::NoBackEdge);
     }
     let local_limit = nlocals + extra_locals;
@@ -643,6 +650,68 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         }
     }
 
+    // **纯帧非尾 CALL**：只在无副作用帧里放行（先 native）。
+    // 纯帧 = 没有对象写/读属性/下标/方法/内建调用/循环迭代；只允许普通 CALL，
+    // 且 CALL 的 callee 在运行时必须仍是当前函数（helper 检查），结果只能是 int/bool。
+    let mut pure_frame = !instructions.iter().any(|instruction| {
+        let Some(name) = opname(u16::from(instruction.opcode)) else {
+            return true;
+        };
+        matches!(
+            name,
+            "STORE_ATTR"
+                | "LOAD_ATTR"
+                | "STORE_SUBSCR"
+                | "BINARY_SUBSCR"
+                | "PUSH_NULL"
+                | "BUILD_LIST"
+                | "BUILD_TUPLE"
+                | "BUILD_MAP"
+                | "BUILD_SET"
+                | "FOR_ITER"
+                | "GET_ITER"
+                | "END_FOR"
+                | "POP_ITER"
+                | "RAISE_VARARGS"
+                | "SEND"
+                | "YIELD_VALUE"
+                | "YIELD_FROM"
+        )
+    });
+    let mut value_calls = Vec::new();
+    if pure_frame {
+        for instruction in &instructions {
+            if opname(u16::from(instruction.opcode)) != Some("CALL")
+                || instruction.oparg as usize > crate::call::CALL_SCRATCH
+            {
+                continue;
+            }
+            if method_at(instruction.offset).is_some()
+                || general_at(instruction.offset).is_some()
+                || intrinsics.contains_key(&instruction.offset)
+                || method_len_tails.iter().any(|(_, call_method, call_len, _)| {
+                    *call_method == instruction.offset || *call_len == instruction.offset
+                })
+                || tail_or_discard(
+                    instructions
+                        .iter()
+                        .position(|candidate| candidate.offset == instruction.offset)
+                        .unwrap_or(usize::MAX),
+                )
+                .is_some()
+            {
+                // 纯帧只允许“结果回 JIT 值栈”的 CALL；任何其它调用都可能有副作用。
+                pure_frame = false;
+                break;
+            }
+            // 其余 CALL（非尾/非丢弃、非纯内建）就是值调用候选。
+            value_calls.push(instruction.offset);
+        }
+    }
+    if !pure_frame {
+        value_calls.clear();
+    }
+
     let mut constants: HashMap<usize, i64> = HashMap::new();
     let mut saw_return = false;
     for (index, instruction) in instructions.iter().enumerate() {
@@ -768,6 +837,8 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
                         {
                             return Err(BlockReason::UnsupportedInstruction);
                         }
+                    } else if value_calls.contains(&instruction.offset) {
+                        // 纯帧非尾 CALL：结果由值调用 helper 压回 JIT 值栈。
                     } else {
                         return Err(BlockReason::UnsupportedInstruction);
                     }
@@ -822,6 +893,7 @@ pub fn compile_plan(instance: &Instance, code: &CodeObject) -> Result<Plan, Bloc
         mul_len_tails,
         method_len_tails,
         writeback_locals: false,
+        value_calls,
     })
 }
 

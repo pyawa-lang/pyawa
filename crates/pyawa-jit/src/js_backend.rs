@@ -120,6 +120,9 @@ fn compile(
         Vec<usize>,
     ), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
+    if !plan.value_calls.is_empty() {
+        return Err(BlockReason::UnsupportedInstruction);
+    }
     // A 案 JS 的 `==` 对对象是引用语义，和 Python 容器相等不一致 ⇒ 统一回落。
     for instruction in &plan.instructions {
         if pyawa_core::opcode::opname(u16::from(instruction.opcode)) == Some("COMPARE_OP") {

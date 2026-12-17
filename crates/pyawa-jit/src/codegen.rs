@@ -110,6 +110,9 @@ pub fn compile(
     let call_func_id = module
         .declare_function("pyawa_jit_call_tail", Linkage::Import, &call_signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
+    let call_value_func_id = module
+        .declare_function("pyawa_jit_call_value", Linkage::Import, &call_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
 
     let mut method_signature = module.make_signature();
     method_signature.params.push(AbiParam::new(pointer)); // Instance
@@ -194,6 +197,7 @@ pub fn compile(
     let attr_func = module.declare_func_in_func(attr_func_id, &mut context.func);
     let store_func = module.declare_func_in_func(store_func_id, &mut context.func);
     let call_func = module.declare_func_in_func(call_func_id, &mut context.func);
+    let call_value_func = module.declare_func_in_func(call_value_func_id, &mut context.func);
     let method_func = module.declare_func_in_func(method_func_id, &mut context.func);
     let method_len_func = module.declare_func_in_func(method_len_func_id, &mut context.func);
     let subscr_func = module.declare_func_in_func(subscr_func_id, &mut context.func);
@@ -209,6 +213,7 @@ pub fn compile(
         attr_func,
         store_func,
         call_func,
+        call_value_func,
         method_func,
         method_len_func,
         subscr_func,
@@ -269,6 +274,7 @@ fn build_function(
     attr_func: FuncRef,
     store_func: FuncRef,
     call_func: FuncRef,
+    call_value_func: FuncRef,
     method_func: FuncRef,
     method_len_func: FuncRef,
     subscr_func: FuncRef,
@@ -340,6 +346,7 @@ fn build_function(
         attr_func,
         store_func,
         call_func,
+        call_value_func,
         method_func,
         method_len_func,
         subscr_func,
@@ -425,6 +432,11 @@ fn build_function(
                     }
                     if let Some(intrinsic) = emitter.intrinsics.get(&instruction.offset) {
                         emitter.emit_intrinsic(*intrinsic, sp)?;
+                        index += 1;
+                        continue;
+                    }
+                    if emitter.plan.value_calls.contains(&instruction.offset) {
+                        emitter.emit_value_call(&instruction, sp)?;
                         index += 1;
                         continue;
                     }
@@ -515,6 +527,7 @@ struct Emitter<'a, 'b> {
     attr_func: FuncRef,
     store_func: FuncRef,
     call_func: FuncRef,
+    call_value_func: FuncRef,
     method_func: FuncRef,
     method_len_func: FuncRef,
     subscr_func: FuncRef,
@@ -1350,6 +1363,59 @@ impl Emitter<'_, '_> {
         self.builder.switch_to_block(ret);
         self.builder.ins().return_(&[tag]);
         self.builder.switch_to_block(cont);
+        Ok(())
+    }
+
+    /// 纯帧非尾调用的结果回 JIT 值栈（仅 int/bool；对象结果已由 helper 释放并回落）。
+    fn emit_value_call(&mut self, instruction: &Instruction, sp: usize) -> Result<(), BlockReason> {
+        let nargs = instruction.oparg as usize;
+        if nargs > CALL_SCRATCH {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        let callable = sp.checked_sub(nargs + 2).ok_or(BlockReason::Malformed)?;
+        let base = self.total_locals() + 1;
+        for argument in 0..nargs {
+            let slot = sp - nargs + argument;
+            let payload = self.builder.use_var(self.vars.stack_payload[slot]);
+            let kind = self.builder.use_var(self.vars.stack_kind[slot]);
+            let offset = i32::try_from((base + argument) * 8).map_err(|_| BlockReason::Malformed)?;
+            let address = self.builder.ins().iadd_imm_s(self.locals_ptr, i64::from(offset));
+            self.builder.ins().store(self.trusted, payload, address, 0);
+            let kind_address = self.builder.ins().iadd_imm_s(self.kinds_ptr, i64::from(offset));
+            self.builder.ins().store(self.trusted, kind, kind_address, 0);
+        }
+        let callable_payload = self.builder.use_var(self.vars.stack_payload[callable]);
+        let callable_kind = self.builder.use_var(self.vars.stack_kind[callable]);
+        let base_offset = i32::try_from(base * 8).map_err(|_| BlockReason::Malformed)?;
+        let args_payload = self.builder.ins().iadd_imm_s(self.locals_ptr, i64::from(base_offset));
+        let args_kinds = self.builder.ins().iadd_imm_s(self.kinds_ptr, i64::from(base_offset));
+        let nargs_value = self.builder.ins().iconst(types::I64, nargs as i64);
+        let out = self.builder.use_var(self.vars.out);
+        let ctx = self.builder.use_var(self.vars.ctx);
+        let code = self.builder.use_var(self.vars.code);
+        let call = self.builder.ins().call(
+            self.call_value_func,
+            &[ctx, code, callable_payload, callable_kind, args_payload, args_kinds, nargs_value, out],
+        );
+        let tag = self.builder.inst_results(call)[0];
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let bad = self.builder.ins().icmp(IntCC::Equal, tag, zero);
+        self.bail_if(bad);
+        let four = self.builder.ins().iconst(types::I64, 4);
+        let raised = self.builder.ins().icmp(IntCC::Equal, tag, four);
+        let ret = self.builder.create_block();
+        let cont = self.builder.create_block();
+        self.builder.ins().brif(raised, ret, &[], cont, &[]);
+        self.builder.switch_to_block(ret);
+        self.builder.ins().return_(&[tag]);
+        self.builder.switch_to_block(cont);
+        let one = self.builder.ins().iconst(types::I64, 1);
+        let is_int = self.builder.ins().icmp(IntCC::Equal, tag, one);
+        let int_kind = self.builder.ins().iconst(types::I64, 0);
+        let bool_kind = self.builder.ins().iconst(types::I64, 1);
+        let kind = self.builder.ins().select(is_int, int_kind, bool_kind);
+        let payload = self.builder.ins().load(types::I64, self.trusted, out, 0);
+        self.push(callable, payload, kind);
         Ok(())
     }
 

@@ -294,6 +294,46 @@ pub fn run_region<'a>(
     Some((pc, values))
 }
 
+/// **纯帧非尾值调用 helper**（native ABI 包装）。
+#[allow(improper_ctypes_definitions)]
+pub(crate) unsafe extern "C" fn call_value(
+    instance: *const (),
+    code: *const CodeObject,
+    callable_payload: i64,
+    callable_kind: i64,
+    args_payload: *const i64,
+    args_kind: *const i64,
+    nargs: i64,
+    out: *mut i64,
+) -> i64 {
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    let Some(code) = (unsafe { code.as_ref() }) else {
+        return 0;
+    };
+    let Ok(nargs) = usize::try_from(nargs) else {
+        return 0;
+    };
+    if nargs > CALL_SCRATCH || args_payload.is_null() || args_kind.is_null() || out.is_null() {
+        return 0;
+    }
+    let mut args = Vec::with_capacity(nargs);
+    for index in 0..nargs {
+        let payload = unsafe { *args_payload.add(index) };
+        let kind = unsafe { *args_kind.add(index) };
+        args.push((payload, kind as u8));
+    }
+    crate::call::call_value_values(
+        instance,
+        code,
+        callable_payload,
+        callable_kind,
+        &args,
+        out,
+    )
+}
+
 /// **尾调用 helper**（native ABI 包装）：把 i64 kinds 指针转成共享函数的参数。
 #[allow(improper_ctypes_definitions)]
 pub(crate) unsafe extern "C" fn call_tail(

@@ -168,6 +168,38 @@ fn sum_iterable(instance: &Instance, object: NonNull<Header>, start: i64) -> Opt
 }
 
 /// **共享方法调用实现**（tail/discard）：`object.name(args)` 经 core 绑定后调用。
+/// **纯帧非尾值调用**：只接当前函数自调用；结果仅 int/bool 回给 JIT，
+/// 对象结果/非自调用返回 0（纯帧可安全回落重跑）。
+pub fn call_value_values(
+    instance: &Instance,
+    code: &CodeObject,
+    callable_payload: i64,
+    callable_kind: i64,
+    args: &[(i64, u8)],
+    out: *mut i64,
+) -> i64 {
+    if instance.current_function() != NonNull::new(callable_payload as *mut Header) {
+        return 0;
+    }
+    let tag = call_tail_values(
+        instance,
+        code,
+        callable_payload,
+        callable_kind,
+        args,
+        out,
+    );
+    if tag == TAG_OBJECT as i64 {
+        let pointer = NonNull::new(unsafe { *out } as *mut Header);
+        if let Some(pointer) = pointer {
+            // SAFETY: call_tail_values 交出的对象结果是一份新引用；纯帧回落前释放。
+            unsafe { instance.release_object(pointer.as_ptr()) };
+        }
+        return 0;
+    }
+    tag
+}
+
 pub fn call_method_tail_values(
     instance: &Instance,
     code: &CodeObject,
