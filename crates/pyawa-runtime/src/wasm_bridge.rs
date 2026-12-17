@@ -296,6 +296,23 @@ pub extern "C" fn pyawa_wasm_jit_call_value(
     ) as i32
 }
 
+/// **对象返回值接管**（wasm-to-wasm）：owned 直接交出，借用对象 retain。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_return_object(instance: *const Instance, payload: i64) -> i64 {
+    if instance.is_null() {
+        return 0;
+    }
+    let Some(pointer) = core::ptr::NonNull::new(payload as *mut Header) else {
+        return 0;
+    };
+    let instance = unsafe { &*instance };
+    if instance.jit_take_owned(pointer) {
+        return payload;
+    }
+    instance.retain(pointer).as_ptr() as i64
+}
+
 /// **方法调用 helper**（wasm-to-wasm tail/discard）。
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

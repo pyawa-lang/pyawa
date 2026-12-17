@@ -1,7 +1,7 @@
-# NEXT（2026-12-15 · native 对象返回）
+# NEXT（2026-12-15 · wasm 对象返回）
 
-- **HEAD**：`05108bc0`（本轮之前）
-- **本轮**：native emit_return 对象 + return_object helper；pick 非尾对象结果续用。
-- **实测**：native pick(10,"abc")=abc；keep 对象局部返回。
+- **HEAD**：`21651ae9`（本轮之前）
+- **本轮**：wasm return_object import/codegen；E10 object_pick。
+- **实测**：B pick/keep 输出一致；E10 object_pick PASS；28.9×。
 - **闸门**：check.py 20/20；slowcheck 待跑。
-- **下一步**：wasm B 对象返回同步；对象运算（可选）。
+- **下一步**：对象参与后续计算（可选）；递归对象结果完整化。

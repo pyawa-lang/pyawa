@@ -151,6 +151,9 @@ function createJit(wasm) {
             if (typeof exports.pyawa_wasm_jit_call_value === 'function') {
               imports.env.pyawa_wasm_jit_call_value = exports.pyawa_wasm_jit_call_value;
             }
+            if (typeof exports.pyawa_wasm_jit_return_object === 'function') {
+              imports.env.pyawa_wasm_jit_return_object = exports.pyawa_wasm_jit_return_object;
+            }
             if (typeof exports.pyawa_wasm_jit_call_method_len === 'function') {
               imports.env.pyawa_wasm_jit_call_method_len = exports.pyawa_wasm_jit_call_method_len;
             }

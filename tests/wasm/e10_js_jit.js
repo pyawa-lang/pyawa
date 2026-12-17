@@ -891,6 +891,21 @@ const PROGRAMS = [
     ].join('\n'),
   },
 
+  {
+    name: 'object_pick',
+    // 非尾自递归对象结果经局部分配再返回；JIT 值栈与返回值接管对象所有权。
+    expect: 'run',
+    source: [
+      'def pick(n, x):',
+      '    if n == 0:',
+      '        return x',
+      '    y = pick(n - 1, x)',
+      '    z = 0',
+      '    return y',
+      'print(pick(10, "abc"))',
+    ].join('\n'),
+  },
+
 ];
 
 /** 占位 import：这些脚本不碰 fs／net，只用到 clock 的空实现与常量槽位。 */

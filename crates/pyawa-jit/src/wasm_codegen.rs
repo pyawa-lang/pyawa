@@ -448,6 +448,12 @@ impl<'a> Emitter<'a> {
             [ValType::I32],
         );
 
+        // type 9: return_object(instance, payload) -> payload
+        types.ty().function(
+            [ValType::I32, ValType::I64],
+            [ValType::I64],
+        );
+
         let mut imports = ImportSection::new();
         imports.import(
             "env",
@@ -478,13 +484,18 @@ impl<'a> Emitter<'a> {
             "pyawa_wasm_jit_call_value",
             wasm_encoder::EntityType::Function(3),
         );
+        imports.import(
+            "env",
+            "pyawa_wasm_jit_return_object",
+            wasm_encoder::EntityType::Function(9),
+        );
 
         let mut functions = FunctionSection::new();
         functions.function(0);
 
         let mut export = ExportSection::new();
-        // 0..=9 是导入函数，run 是第 10 个函数索引。
-        export.export("run", ExportKind::Func, 10);
+        // 0..=10 是导入函数，run 是第 11 个函数索引。
+        export.export("run", ExportKind::Func, 11);
 
         let mut function = Function::new([
             (
@@ -711,6 +722,18 @@ impl<'a> Emitter<'a> {
         self.local_get(self.sloc(slot));
         self.i64_store();
         self.i32_const(1);
+        self.push(WasmInstruction::Return);
+        self.end();
+        self.local_get(self.tloc(slot));
+        self.i32_const(3);
+        self.i32_eq();
+        self.if_empty();
+        self.local_get(2);
+        self.local_get(4);
+        self.local_get(self.sloc(slot));
+        self.call(10);
+        self.i64_store();
+        self.i32_const(3);
         self.push(WasmInstruction::Return);
         self.end();
         self.return_zero();
