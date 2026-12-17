@@ -200,6 +200,11 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
             if !transferred {
                 // helper 已交出独立新引用（如尾部对象加法/构造）。
             }
+            if let Some(flag) = instance.bool_value(pointer) {
+                // SAFETY: 这份新引用由这里释放；返回值规范成 Value::Bool。
+                unsafe { instance.release_object(pointer.as_ptr()) };
+                return Some(Value::Bool(flag));
+            }
             // SAFETY: 返回值是一份新引用（owned 列表里取出，或 helper 直接交出）。
             Some(Value::Object(unsafe { PyRef::from_raw(pointer, instance) }))
         }
@@ -303,6 +308,21 @@ pub fn run_region<'a>(
         }
     }
     Some((pc, values))
+}
+
+/// **对象返回值接管**：owned 对象直接交出；借用对象 retain 后交出。
+#[allow(improper_ctypes_definitions)]
+pub(crate) unsafe extern "C" fn return_object(instance: *const (), payload: i64) -> i64 {
+    let Some(instance) = (unsafe { instance.cast::<Instance>().as_ref() }) else {
+        return 0;
+    };
+    let Some(pointer) = NonNull::new(payload as *mut Header) else {
+        return 0;
+    };
+    if instance.jit_take_owned(pointer) {
+        return payload;
+    }
+    instance.retain(pointer).as_ptr() as i64
 }
 
 /// **纯帧非尾值调用 helper**（native ABI 包装）。

@@ -448,9 +448,9 @@ fn unbound_local_error_is_preserved() {
     assert_eq!(row.compiled_runs, 0);
 }
 
-/// 局部槽里是 `bool` 而不是**精确 `int`** ⇒ 进帧期就回落，结果照旧是 `True`。
+/// 局部槽里是 `bool`（对象 kind）也能整帧返回；结果仍是 `True`。
 #[test]
-fn non_exact_int_local_falls_back() {
+fn object_local_return_compiles() {
     pyawa_jit::clear();
     let vm = Vm::new();
     let items = vec![
@@ -491,12 +491,12 @@ fn non_exact_int_local_falls_back() {
         .expect("槽 0 存在");
     vm.instance.set_jit_entry(Some(pyawa_jit::jit_entry()));
     let on = vm.run_frame(&frame).expect("开态可跑");
-    assert!(matches!(on, Value::Bool(true)), "回落不改变结果");
+    assert!(matches!(on, Value::Bool(true)), "对象局部返回结果不变");
 
     let row = entry("stage3_bool_local");
-    assert_eq!(row.compile, pyawa_jit::CompileState::Compiled, "形状可编译，值不精确则回落");
-    assert!(row.fallbacks >= 1, "参数不是精确 int ⇒ 每次进帧都回落");
-    assert_eq!(row.compiled_runs, 0);
+    assert_eq!(row.compile, pyawa_jit::CompileState::Compiled, "对象局部返回已接");
+    assert_eq!(row.fallbacks, 0, "对象局部返回不再回落");
+    assert_eq!(row.compiled_runs, 1);
 }
 
 /// 中断：长循环必须在有限时间内以 `Interrupted` 结束（回边轮询 → 回落 → 解释器先查中断）。

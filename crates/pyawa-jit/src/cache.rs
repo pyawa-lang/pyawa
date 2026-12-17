@@ -269,6 +269,10 @@ fn build_cache() -> Option<Cache> {
         "pyawa_jit_call_value",
         crate::execute::call_value as *const u8,
     );
+    builder.symbol(
+        "pyawa_jit_return_object",
+        crate::execute::return_object as *const u8,
+    );
     builder.symbol("pyawa_jit_iter", crate::execute::iter as *const u8);
     builder.symbol("pyawa_jit_call_method", crate::execute::call_method as *const u8);
     builder.symbol("pyawa_jit_call_method_len", crate::execute::call_method_len as *const u8);

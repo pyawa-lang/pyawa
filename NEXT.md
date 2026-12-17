@@ -1,7 +1,7 @@
-# NEXT（2026-12-15 · wasm 对象结果 ownership）
+# NEXT（2026-12-15 · native 对象返回）
 
-- **HEAD**：`33cf459c`（本轮之前）
-- **本轮**：wasm helper allow_object=true；codegen object kind；run 释放/接管。
-- **实测**：B fact(21) 输出一致；E10 fact_value/tail_recursion PASS；27.4×。
+- **HEAD**：`05108bc0`（本轮之前）
+- **本轮**：native emit_return 对象 + return_object helper；pick 非尾对象结果续用。
+- **实测**：native pick(10,"abc")=abc；keep 对象局部返回。
 - **闸门**：check.py 20/20；slowcheck 待跑。
-- **下一步**：对象参与后续计算/返回；对象所有权续执。
+- **下一步**：wasm B 对象返回同步；对象运算（可选）。

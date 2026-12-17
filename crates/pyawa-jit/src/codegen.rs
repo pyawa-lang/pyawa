@@ -113,6 +113,13 @@ pub fn compile(
     let call_value_func_id = module
         .declare_function("pyawa_jit_call_value", Linkage::Import, &call_signature)
         .map_err(|_| BlockReason::UnsupportedTarget)?;
+    let mut return_signature = module.make_signature();
+    return_signature.params.push(AbiParam::new(pointer)); // Instance
+    return_signature.params.push(AbiParam::new(types::I64)); // object payload
+    return_signature.returns.push(AbiParam::new(types::I64));
+    let return_object_func_id = module
+        .declare_function("pyawa_jit_return_object", Linkage::Import, &return_signature)
+        .map_err(|_| BlockReason::UnsupportedTarget)?;
 
     let mut method_signature = module.make_signature();
     method_signature.params.push(AbiParam::new(pointer)); // Instance
@@ -198,6 +205,7 @@ pub fn compile(
     let store_func = module.declare_func_in_func(store_func_id, &mut context.func);
     let call_func = module.declare_func_in_func(call_func_id, &mut context.func);
     let call_value_func = module.declare_func_in_func(call_value_func_id, &mut context.func);
+    let return_object_func = module.declare_func_in_func(return_object_func_id, &mut context.func);
     let method_func = module.declare_func_in_func(method_func_id, &mut context.func);
     let method_len_func = module.declare_func_in_func(method_len_func_id, &mut context.func);
     let subscr_func = module.declare_func_in_func(subscr_func_id, &mut context.func);
@@ -214,6 +222,7 @@ pub fn compile(
         store_func,
         call_func,
         call_value_func,
+        return_object_func,
         method_func,
         method_len_func,
         subscr_func,
@@ -275,6 +284,7 @@ fn build_function(
     store_func: FuncRef,
     call_func: FuncRef,
     call_value_func: FuncRef,
+    return_object_func: FuncRef,
     method_func: FuncRef,
     method_len_func: FuncRef,
     subscr_func: FuncRef,
@@ -347,6 +357,7 @@ fn build_function(
         store_func,
         call_func,
         call_value_func,
+        return_object_func,
         method_func,
         method_len_func,
         subscr_func,
@@ -528,6 +539,7 @@ struct Emitter<'a, 'b> {
     store_func: FuncRef,
     call_func: FuncRef,
     call_value_func: FuncRef,
+    return_object_func: FuncRef,
     method_func: FuncRef,
     method_len_func: FuncRef,
     subscr_func: FuncRef,
@@ -1557,21 +1569,30 @@ impl Emitter<'_, '_> {
         let bool_block = self.builder.create_block();
         self.builder.ins().brif(is_bool, bool_block, &[], int_block, &[]);
 
+        self.builder.switch_to_block(bool_block);
+        self.builder.ins().store(self.trusted, payload, out, 0);
+        let tag = self.builder.ins().iconst(types::I64, TAG_BOOL as i64);
+        self.builder.ins().return_(&[tag]);
+
         self.builder.switch_to_block(int_block);
         let is_int = {
             let zero = self.kind(KIND_INT);
             self.builder.ins().icmp(IntCC::Equal, kind, zero)
         };
         let int_store = self.builder.create_block();
-        self.builder.ins().brif(is_int, int_store, &[], self.bail, &[]);
+        let object_block = self.builder.create_block();
+        self.builder.ins().brif(is_int, int_store, &[], object_block, &[]);
         self.builder.switch_to_block(int_store);
         self.builder.ins().store(self.trusted, payload, out, 0);
         let tag = self.builder.ins().iconst(types::I64, TAG_INT as i64);
         self.builder.ins().return_(&[tag]);
 
-        self.builder.switch_to_block(bool_block);
-        self.builder.ins().store(self.trusted, payload, out, 0);
-        let tag = self.builder.ins().iconst(types::I64, TAG_BOOL as i64);
+        self.builder.switch_to_block(object_block);
+        let ctx = self.builder.use_var(self.vars.ctx);
+        let call = self.builder.ins().call(self.return_object_func, &[ctx, payload]);
+        let transferred = self.builder.inst_results(call)[0];
+        self.builder.ins().store(self.trusted, transferred, out, 0);
+        let tag = self.builder.ins().iconst(types::I64, TAG_OBJECT as i64);
         self.builder.ins().return_(&[tag]);
     }
 }

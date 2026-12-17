@@ -455,6 +455,11 @@ pub(crate) fn run<'a>(
                 let pointer = core::ptr::NonNull::new(out[0] as *mut Header)?;
                 let _transferred = instance.jit_take_owned(pointer);
                 instance.jit_release_owned();
+                if let Some(flag) = instance.bool_value(pointer) {
+                    // SAFETY: 这份新引用由这里释放；返回值规范成 Value::Bool。
+                    unsafe { instance.release_object(pointer.as_ptr()) };
+                    return Some(Value::Bool(flag));
+                }
                 Some(Value::Object(unsafe { PyRef::from_raw(pointer, instance) }))
             }
             value if value == TAG_RAISED as i32 => {
