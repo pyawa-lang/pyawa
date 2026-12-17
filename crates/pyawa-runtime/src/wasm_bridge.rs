@@ -292,7 +292,7 @@ pub extern "C" fn pyawa_wasm_jit_call_value(
         i64::from(callable_kind),
         &args,
         out,
-        false,
+        true,
     ) as i32
 }
 

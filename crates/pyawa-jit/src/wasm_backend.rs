@@ -443,18 +443,26 @@ pub(crate) fn run<'a>(
         match tag {
             value if value == TAG_INT as i32 => {
                 crate::attr::commit_frame(instance, code);
+                instance.jit_release_owned();
                 Some(small_or_object(instance, out[0]))
             }
             value if value == TAG_BOOL as i32 => {
                 crate::attr::commit_frame(instance, code);
+                instance.jit_release_owned();
                 Some(Value::Bool(out[0] != 0))
             }
             value if value == TAG_OBJECT as i32 => {
                 let pointer = core::ptr::NonNull::new(out[0] as *mut Header)?;
+                let _transferred = instance.jit_take_owned(pointer);
+                instance.jit_release_owned();
                 Some(Value::Object(unsafe { PyRef::from_raw(pointer, instance) }))
             }
-            value if value == TAG_RAISED as i32 => None,
+            value if value == TAG_RAISED as i32 => {
+                instance.jit_release_owned();
+                None
+            }
             _ => {
+                instance.jit_release_owned();
                 crate::attr::discard_frame();
                 None
             }

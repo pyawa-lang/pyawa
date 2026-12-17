@@ -1401,9 +1401,17 @@ impl<'a> Emitter<'a> {
         self.push(WasmInstruction::Return);
         self.end();
         self.local_get(self.tloc(sp - 1));
+        self.i32_const(3);
+        self.i32_eq();
+        self.if_empty();
+        self.i32_const(3);
+        self.local_set(self.tloc(callable));
+        self.else_empty();
+        self.local_get(self.tloc(sp - 1));
         self.i32_const(1);
         self.push(WasmInstruction::I32Sub);
         self.local_set(self.tloc(callable));
+        self.end();
         self.local_get(2);
         self.i64_load();
         self.local_set(self.sloc(callable));
