@@ -125,6 +125,21 @@ fn env_set(name: &str) -> bool {
 /// JIT 入口：**帧起点**才判一次（`DESIGN-JIT` §4.3）。
 ///
 /// wasm 默认关闭无回边递归；native 默认开启。循环/区域不受此门影响。
+/// 循环回边热度：区域 JIT 至少看到 256 次回边后才编译，小循环不付编译成本。
+fn region_hot(code: &CodeObject, header: usize) -> bool {
+    thread_local! {
+        static REGION_EXECUTIONS: RefCell<HashMap<(usize, usize), u64>> =
+            RefCell::new(HashMap::new());
+    }
+    let key = (code as *const CodeObject as usize, header);
+    REGION_EXECUTIONS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let count = cache.entry(key).or_insert(0);
+        *count = count.saturating_add(1);
+        *count >= 256
+    })
+}
+
 fn recursion_blocked(instance: &Instance, code: &CodeObject) -> bool {
     if instance.jit_recursion_enabled() {
         return false;
@@ -240,6 +255,9 @@ fn region_entry<'a>(
     frame: &Frame,
     header: usize,
 ) -> JitRegionOutcome<'a> {
+    if !region_hot(code, header) {
+        return JitRegionOutcome::Fallback;
+    }
     let machine = match cache::region_machine_code(instance, code, header) {
         Ok(machine) => machine,
         Err(_) => return JitRegionOutcome::Fallback,
@@ -261,6 +279,9 @@ fn region_entry<'a>(
     frame: &Frame,
     header: usize,
 ) -> JitRegionOutcome<'a> {
+    if !region_hot(code, header) {
+        return JitRegionOutcome::Fallback;
+    }
     let prepared = match wasm_jit::prepare_region(instance, code, header) {
         Ok(prepared) => prepared,
         Err(_) => return JitRegionOutcome::Fallback,

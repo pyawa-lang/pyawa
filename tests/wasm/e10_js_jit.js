@@ -104,8 +104,8 @@ const PROGRAMS = [
   },
   {
     name: 'overflow_multiply',
-    // `2^63` 超出 i64；B 现在由对象算术 helper 接住，A 仍回落解释器；结果必须与关态相同。
-    expect: 'run',
+    // 小循环不编译区域；溢出乘法对象路径回落，结果必须与关态相同。
+    expect: 'fallback',
     source: [
       'def growth(n):',
       '    x = 1',
@@ -149,8 +149,8 @@ const PROGRAMS = [
   },
   {
     name: 'int32_mask',
-    // 2^64 超出 i64，B 仍有回落帧，但对象/区域路径会有一条成功帧；结果必须一致。
-    expect: 'run',
+    // 小循环不编译区域；溢出路径回落，结果必须一致。
+    expect: 'fallback',
     source: [
       'def mask(n):',
       '    x = 1',
@@ -860,8 +860,8 @@ const PROGRAMS = [
       '    for i in range(10, n, 2):',
       '        s = s + i',
       '    return s',
-      'print(f(20))',
-      'print(g(20))',
+      'print(f(1000))',
+      'print(g(1000))',
     ].join('\n'),
   },
 
@@ -1086,16 +1086,16 @@ function main() {
     );
   }
 
-  // 大整数乘法现在由对象算术 helper 接住；仍要求输出与关态一致。
+  // 小循环/溢出对象路径按收益门回落；仍要求输出与关态一致。
   const overflowOff = runProgram(module, PROGRAMS[3], { withJit: false });
   const overflowOn = runProgram(module, PROGRAMS[3], { withJit: true });
   if (overflowOff.stdout.trim() !== '9223372036854775808') {
     fail(`overflow_multiply: 2^63 的结果不对（${overflowOff.stdout.trim()}）`);
   }
-  if (overflowOn.stats.compiledRuns < 1) {
-    fail(`overflow_multiply: 大整数乘法应进入 JIT（compiledRuns=${overflowOn.stats.compiledRuns}）`);
+  if (overflowOn.stats.compiledRuns !== 0) {
+    fail(`overflow_multiply: 小循环/溢出不应整帧执行（compiledRuns=${overflowOn.stats.compiledRuns}）`);
   }
-  console.log('E10 PASS: 大整数乘法（对象算术 helper，结果与关态相同）');
+  console.log('E10 PASS: 小循环/溢出按收益门回落，结果与关态相同');
 
   // 中断：置位后两条路都必须抛同一个错误（JIT 在进帧时看到中断就交回解释器）。
   const interruptProgram = PROGRAMS[0];
