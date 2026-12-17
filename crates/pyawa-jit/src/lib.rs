@@ -201,6 +201,7 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         Some(value) => {
             if machine.tail_only && matches!(value, Value::Object(_)) {
                 ledger::note_unprofitable(token);
+                code.set_jit_skip(true);
             }
             ledger::note_run(token, true);
             JitOutcome::Compiled(value)
@@ -237,6 +238,7 @@ fn entry_fast<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> J
         Some(value) => {
             if machine.tail_only && matches!(value, Value::Object(_)) {
                 ledger::note_unprofitable(token);
+                code.set_jit_skip(true);
             }
             JitOutcome::Compiled(value)
         }
@@ -347,6 +349,7 @@ fn entry_fast<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> J
         Some(value) => {
             if tail_only && matches!(value, Value::Object(_)) {
                 ledger::note_unprofitable(token);
+                code.set_jit_skip(true);
             }
             JitOutcome::Compiled(value)
         }
@@ -412,6 +415,7 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
         Some(value) => {
             if tail_only && matches!(value, Value::Object(_)) {
                 ledger::note_unprofitable(token);
+                code.set_jit_skip(true);
             }
             ledger::note_run(token, true);
             JitOutcome::Compiled(value)
