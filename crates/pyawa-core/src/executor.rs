@@ -3066,6 +3066,31 @@ pub fn execute<'a>(
     result
 }
 
+/// **JIT 帧 runner 接缝**（第二层/自调用）：调用方已完成参数绑定与帧创建，
+/// 这里安装当前帧并交给 JIT 入口；`Fallback` 返回 `Ok(None)`，由调用方再走解释器。
+///
+/// 不负责 native 深度记账（那是 `execute` 的职责）；调用方必须已经做完递归深度守卫。
+/// 这是把 `call_callable` 的函数执行尾段抽成 runner 的核心接口，后续 native self-call 使用。
+pub fn execute_with_jit_runner<'a>(
+    instance: &'a Instance,
+    frame: &Owned<'a, Frame>,
+    runner: crate::JitEntryFn,
+) -> Result<Option<crate::Value<'a>>, ExecError> {
+    let Some(code_header) = frame.get().code() else {
+        return Ok(None);
+    };
+    // SAFETY: 帧持有 code object 的引用，存活到本次调用返回。
+    let code = unsafe { &*code_header.as_ptr().cast::<crate::CodeObject>() };
+    let guard = CurrentFrameGuard::install(instance, Some(frame.as_ptr().cast::<crate::Header>()));
+    let outcome = runner(instance, code, frame.get());
+    drop(guard);
+    match outcome {
+        crate::JitOutcome::Compiled(value) => Ok(Some(value)),
+        crate::JitOutcome::Raised(error) => Err(error),
+        crate::JitOutcome::Fallback => Ok(None),
+    }
+}
+
 /// **显式帧栈驱动**（`PLAN §12.22` S2）：单次 `execute` 里脚本→脚本调用不再递归——
 /// `call_callable` 把**准备完毕的帧**以 [`ExecError::DeferredScriptCall`] 交回，这里压栈继续
 /// 跑；`RETURN` 时弹帧、把返回值压回父帧值栈；异常时逐帧弹、在**调用者的 `CALL` 偏移**上走
