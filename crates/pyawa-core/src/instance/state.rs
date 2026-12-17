@@ -406,4 +406,29 @@ impl Instance {
     pub(crate) fn take_jit_self_runner(&self) -> Option<crate::JitEntryFn> {
         self.jit_self_runner.take()
     }
+
+    /// JIT 值调用把对象结果交给本帧持有。
+    pub fn jit_own_object(&self, object: NonNull<Header>) {
+        self.jit_owned_objects.borrow_mut().push(object);
+    }
+
+    /// 返回值接管一个 owned 对象；返回是否确实在列表中。
+    pub fn jit_take_owned(&self, object: NonNull<Header>) -> bool {
+        let mut owned = self.jit_owned_objects.borrow_mut();
+        if let Some(index) = owned.iter().position(|candidate| *candidate == object) {
+            owned.swap_remove(index);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// 释放本帧所有未被返回值接管的对象结果。
+    pub fn jit_release_owned(&self) {
+        let owned: Vec<NonNull<Header>> = self.jit_owned_objects.borrow_mut().drain(..).collect();
+        for object in owned {
+            // SAFETY: 这些是 JIT 值调用交出的新引用，尚未被接管。
+            unsafe { self.release_object(object.as_ptr()) };
+        }
+    }
 }

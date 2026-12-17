@@ -185,21 +185,32 @@ pub fn run<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame, machine
     match tag {
         TAG_INT => {
             crate::attr::commit_frame(instance, code);
+            instance.jit_release_owned();
             Some(small_or_object(instance, out))
         }
         TAG_BOOL => {
             crate::attr::commit_frame(instance, code);
+            instance.jit_release_owned();
             Some(Value::Bool(out != 0))
         }
         TAG_OBJECT => {
             let pointer = NonNull::new(out as *mut Header)?;
-            // SAFETY: 调用 helper 把结果的新引用 `into_raw` 写进 out。
+            let transferred = instance.jit_take_owned(pointer);
+            instance.jit_release_owned();
+            if !transferred {
+                // helper 已交出独立新引用（如尾部对象加法/构造）。
+            }
+            // SAFETY: 返回值是一份新引用（owned 列表里取出，或 helper 直接交出）。
             Some(Value::Object(unsafe { PyRef::from_raw(pointer, instance) }))
         }
         // 调用 helper 已把异常放进 `LAST_ERROR`；**不能**回落重跑。
-        TAG_RAISED => None,
+        TAG_RAISED => {
+            instance.jit_release_owned();
+            None
+        }
         // `TAG_FALLBACK`：写缓冲丢弃，对象从未被改过。
         _ => {
+            instance.jit_release_owned();
             crate::attr::discard_frame();
             None
         }
@@ -331,6 +342,7 @@ pub(crate) unsafe extern "C" fn call_value(
         callable_kind,
         &args,
         out,
+        true,
     )
 }
 

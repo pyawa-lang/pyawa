@@ -1410,10 +1410,14 @@ impl Emitter<'_, '_> {
         self.builder.ins().return_(&[tag]);
         self.builder.switch_to_block(cont);
         let one = self.builder.ins().iconst(types::I64, 1);
+        let two = self.builder.ins().iconst(types::I64, 2);
         let is_int = self.builder.ins().icmp(IntCC::Equal, tag, one);
+        let is_bool = self.builder.ins().icmp(IntCC::Equal, tag, two);
         let int_kind = self.builder.ins().iconst(types::I64, 0);
         let bool_kind = self.builder.ins().iconst(types::I64, 1);
-        let kind = self.builder.ins().select(is_int, int_kind, bool_kind);
+        let object_kind = self.builder.ins().iconst(types::I64, 3);
+        let bool_or_object = self.builder.ins().select(is_bool, bool_kind, object_kind);
+        let kind = self.builder.ins().select(is_int, int_kind, bool_or_object);
         let payload = self.builder.ins().load(types::I64, self.trusted, out, 0);
         self.push(callable, payload, kind);
         Ok(())

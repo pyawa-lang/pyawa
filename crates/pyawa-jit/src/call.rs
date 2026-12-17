@@ -177,6 +177,7 @@ pub fn call_value_values(
     callable_kind: i64,
     args: &[(i64, u8)],
     out: *mut i64,
+    allow_object: bool,
 ) -> i64 {
     if instance.current_function() != NonNull::new(callable_payload as *mut Header) {
         return 0;
@@ -200,6 +201,12 @@ pub fn call_value_values(
             if let Some(value) = value {
                 unsafe { *out = value };
                 return TAG_INT as i64;
+            }
+        }
+        if allow_object {
+            if let Some(pointer) = pointer {
+                instance.jit_own_object(pointer);
+                return TAG_OBJECT as i64;
             }
         }
         return 0;
