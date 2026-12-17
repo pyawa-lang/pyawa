@@ -259,6 +259,42 @@ pub extern "C" fn pyawa_wasm_jit_call_tail(
     ) as i32
 }
 
+/// **纯帧非尾值调用 helper**（wasm-to-wasm）。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_call_value(
+    instance: *const Instance,
+    code: *const c_void,
+    callable_payload: i64,
+    callable_kind: i32,
+    args_payload: *const i64,
+    args_kinds: *const u8,
+    nargs: i32,
+    out: *mut i64,
+) -> i32 {
+    if instance.is_null() || code.is_null() || args_payload.is_null() || args_kinds.is_null() || out.is_null() {
+        return 0;
+    }
+    if nargs < 0 || nargs as usize > pyawa_jit::CALL_SCRATCH {
+        return 0;
+    }
+    let instance = unsafe { &*instance };
+    let code = unsafe { &*code.cast::<CodeObject>() };
+    let nargs = nargs as usize;
+    let mut args = Vec::with_capacity(nargs);
+    for index in 0..nargs {
+        args.push((unsafe { *args_payload.add(index) }, unsafe { *args_kinds.add(index) }));
+    }
+    pyawa_jit::call_value_values(
+        instance,
+        code,
+        callable_payload,
+        i64::from(callable_kind),
+        &args,
+        out,
+    ) as i32
+}
+
 /// **方法调用 helper**（wasm-to-wasm tail/discard）。
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

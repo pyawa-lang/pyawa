@@ -878,6 +878,19 @@ const PROGRAMS = [
     ].join('\n'),
   },
 
+  {
+    name: 'fact_value',
+    // 纯帧非尾递归：fact(n-1) 结果参与乘法；int 结果压回 JIT 值栈。
+    expect: 'run',
+    source: [
+      'def fact(n):',
+      '    if n <= 1:',
+      '        return 1',
+      '    return n * fact(n - 1)',
+      'print(fact(10))',
+    ].join('\n'),
+  },
+
 ];
 
 /** 占位 import：这些脚本不碰 fs／net，只用到 clock 的空实现与常量槽位。 */

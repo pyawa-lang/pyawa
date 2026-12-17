@@ -253,9 +253,6 @@ fn compile(
         Vec<usize>,
     ), BlockReason> {
     let plan = predicate::compile_plan(instance, code)?;
-    if !plan.value_calls.is_empty() {
-        return Err(BlockReason::UnsupportedInstruction);
-    }
     let intrinsics = predicate::intrinsic_calls(code, &plan.instructions);
     let mut intrinsic_guards = Vec::new();
     for name_index in predicate::intrinsic_names(code, &plan.instructions) {

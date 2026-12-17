@@ -21,8 +21,8 @@ mod for_each;
 pub mod attr;
 mod call;
 pub use call::{
-    call_method_tail_values, call_tail_values, intrinsic_value, set_error_for_host, take_error,
-    CALL_SCRATCH,
+    call_method_tail_values, call_tail_values, call_value_values, intrinsic_value,
+    set_error_for_host, take_error, CALL_SCRATCH,
 };
 #[cfg(all(any(target_arch = "wasm32", test), feature = "js-source-jit"))]
 mod js_codegen;

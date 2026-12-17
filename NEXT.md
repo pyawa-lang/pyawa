@@ -1,7 +1,7 @@
-# NEXT（2026-12-15 · 纯帧非尾值调用 native）
+# NEXT（2026-12-15 · 非尾值调用 wasm 同步）
 
-- **HEAD**：`a69fa5c7`（本轮之前）
-- **本轮**：纯帧非尾 CALL value_calls + native value helper/codegen；wasm/A 拒绝。
-- **实测**：native fact(10)=3628800；整帧编译1次、回落2次。
+- **HEAD**：`6990322e`（本轮之前）
+- **本轮**：wasm B value call import/helper/codegen；E10 fact_value。
+- **实测**：native/B fact(10)=3628800；B compiledRuns=1、fallbacks=2；E10 26.9×。
 - **闸门**：check.py 20/20；slowcheck 待跑。
-- **下一步**：wasm B 值调用同步；对象结果续用。
+- **下一步**：对象结果续用/值栈所有权；非尾调用通用化。

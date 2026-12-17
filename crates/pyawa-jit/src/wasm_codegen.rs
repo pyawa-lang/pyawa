@@ -473,13 +473,18 @@ impl<'a> Emitter<'a> {
             "pyawa_wasm_jit_call_method_len",
             wasm_encoder::EntityType::Function(8),
         );
+        imports.import(
+            "env",
+            "pyawa_wasm_jit_call_value",
+            wasm_encoder::EntityType::Function(3),
+        );
 
         let mut functions = FunctionSection::new();
         functions.function(0);
 
         let mut export = ExportSection::new();
-        // 0..=8 是导入函数，run 是第 9 个函数索引。
-        export.export("run", ExportKind::Func, 9);
+        // 0..=9 是导入函数，run 是第 10 个函数索引。
+        export.export("run", ExportKind::Func, 10);
 
         let mut function = Function::new([
             (
@@ -553,6 +558,11 @@ impl<'a> Emitter<'a> {
                     }
                     if let Some(intrinsic) = self.intrinsics.get(&instruction.offset) {
                         self.emit_intrinsic(*intrinsic, sp);
+                        index += 1;
+                        continue;
+                    }
+                    if self.plan.value_calls.contains(&instruction.offset) {
+                        self.emit_value_call(&instruction, sp)?;
                         index += 1;
                         continue;
                     }
@@ -1340,6 +1350,63 @@ impl<'a> Emitter<'a> {
         self.local_get(self.tloc(sp - 1));
         self.push(WasmInstruction::Return);
         self.end();
+        Ok(())
+    }
+
+    fn emit_value_call(&mut self, instruction: &Instruction, sp: usize) -> Result<(), BlockReason> {
+        let nargs = instruction.oparg as usize;
+        if nargs > CALL_SCRATCH {
+            return Err(BlockReason::UnsupportedInstruction);
+        }
+        let callable = sp.checked_sub(nargs + 2).ok_or(BlockReason::Malformed)?;
+        let base = self.nlocals + 1;
+        for argument in 0..nargs {
+            let slot = sp - nargs + argument;
+            let offset = ((base + argument) * 8) as i32;
+            self.local_get(0);
+            self.i32_const(offset);
+            self.i32_add();
+            self.local_get(self.sloc(slot));
+            self.i64_store();
+            self.local_get(1);
+            self.i32_const((base + argument) as i32);
+            self.i32_add();
+            self.local_get(self.tloc(slot));
+            self.i32_store8();
+        }
+        self.local_get(4);
+        self.local_get(5);
+        self.local_get(self.sloc(callable));
+        self.local_get(self.tloc(callable));
+        self.local_get(0);
+        self.i32_const((base * 8) as i32);
+        self.i32_add();
+        self.local_get(1);
+        self.i32_const(base as i32);
+        self.i32_add();
+        self.i32_const(nargs as i32);
+        self.local_get(2);
+        self.call(9);
+        self.local_set(self.tloc(sp - 1));
+        self.local_get(self.tloc(sp - 1));
+        self.i32_eqz();
+        self.if_empty();
+        self.return_zero();
+        self.end();
+        self.local_get(self.tloc(sp - 1));
+        self.i32_const(4);
+        self.i32_eq();
+        self.if_empty();
+        self.local_get(self.tloc(sp - 1));
+        self.push(WasmInstruction::Return);
+        self.end();
+        self.local_get(self.tloc(sp - 1));
+        self.i32_const(1);
+        self.push(WasmInstruction::I32Sub);
+        self.local_set(self.tloc(callable));
+        self.local_get(2);
+        self.i64_load();
+        self.local_set(self.sloc(callable));
         Ok(())
     }
 
