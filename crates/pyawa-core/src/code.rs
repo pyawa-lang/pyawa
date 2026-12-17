@@ -261,6 +261,8 @@ py_object! {
             /// core 只存取，**不解释**：令牌 → 编译单元的映射完全归 `pyawa-jit`（它自己那张表），
             /// 这样 `pyawa-core` 既不必知道 Cranelift，也不必持有 JIT 的任何结构。
             jit_token: core::cell::Cell<u32>,
+            /// 该 code 的无回边递归已被 JIT 收益门永久退回（core 不再问入口）。
+            jit_skip: core::cell::Cell<bool>,
         }
     }
 }
@@ -549,6 +551,15 @@ impl CodeObject {
     /// 写 JIT 令牌。**只有 JIT 该调**；core 不校验语义，0 表示"没有对应的编译单元"。
     pub fn set_jit_token(&self, token: u32) {
         self.jit_token.set(token);
+    }
+
+    /// 该 code 是否已由 JIT 收益门永久跳过入口（wasm 递归默认退回）。
+    pub fn jit_skip(&self) -> bool {
+        self.jit_skip.get()
+    }
+
+    pub fn set_jit_skip(&self, skip: bool) {
+        self.jit_skip.set(skip);
     }
 
     /// `BC-4`：常量表条数（`co_consts` 的长度）。

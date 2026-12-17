@@ -156,6 +156,8 @@ pub struct Instance {
     jit_self_runner: core::cell::Cell<Option<crate::JitEntryFn>>,
     /// 即将由显式帧栈执行的函数对象（deferred frame 的当前函数）。
     pending_function: core::cell::Cell<Option<NonNull<Header>>>,
+    /// 无回边递归函数是否允许进入 JIT（wasm B 默认关闭，native 默认开启）。
+    jit_recursion_enabled: core::cell::Cell<bool>,
     /// JIT 值栈对象结果：由 JIT 持有，fallback/异常/未使用结果时统一释放。
     jit_owned_objects: core::cell::RefCell<Vec<NonNull<Header>>>,
     /// **`NotImplemented` 单例**（第 215 轮）。

@@ -156,7 +156,21 @@ pub extern "C" fn pyawa_wasm_jit_install(state: *mut pa_state) -> i32 {
     }
     // SAFETY: 上面已判空；`pa_state` 由 `pa_create`／`paL_newstate` 交出且存活。
     let instance = unsafe { &*state }.instance();
+    // B 的递归调用仍受宿主边界成本影响：默认不 JIT 无回边递归，显式 opt-in。
+    instance.set_jit_recursion(false);
     pyawa_jit::install_forced(instance);
+    0
+}
+
+/// 显式开启/关闭 wasm 侧无回边递归 JIT（在 install 前后都可调用）。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyawa_wasm_jit_set_recursion(state: *mut pa_state, enabled: i32) -> i32 {
+    if state.is_null() {
+        return -1;
+    }
+    let instance = unsafe { &*state }.instance();
+    instance.set_jit_recursion(enabled != 0);
     0
 }
 

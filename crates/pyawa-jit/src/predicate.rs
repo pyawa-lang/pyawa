@@ -942,6 +942,15 @@ fn has_tail_call(instructions: &[Instruction]) -> bool {
     })
 }
 
+/// 该 code 是否含 CALL/CALL_KW（递归/调用形状；无回边时用于递归 opt-in 判断）。
+pub fn has_call_code(code: &CodeObject) -> bool {
+    decode_all(code).is_some_and(|instructions| {
+        instructions.iter().any(|instruction| {
+            matches!(opname(u16::from(instruction.opcode)), Some("CALL" | "CALL_KW"))
+        })
+    })
+}
+
 /// 给入口做“无回边函数热度门”用：只读 code，解码一次。
 pub fn has_back_edge_code(code: &CodeObject) -> bool {
     decode_all(code).is_some_and(|instructions| has_back_edge(&instructions))

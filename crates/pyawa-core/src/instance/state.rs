@@ -416,6 +416,15 @@ impl Instance {
         self.pending_function.take()
     }
 
+    /// 无回边递归 JIT 的总开关；wasm 宿主可显式 opt-in。
+    pub fn set_jit_recursion(&self, enabled: bool) {
+        self.jit_recursion_enabled.set(enabled);
+    }
+
+    pub fn jit_recursion_enabled(&self) -> bool {
+        self.jit_recursion_enabled.get()
+    }
+
     /// JIT 值调用把对象结果交给本帧持有。
     pub fn jit_own_object(&self, object: NonNull<Header>) {
         self.jit_owned_objects.borrow_mut().push(object);

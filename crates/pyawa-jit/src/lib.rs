@@ -12,6 +12,8 @@
 //!
 //! 台账的落点与理由见 `docs/DESIGN-JIT.md` §4.6（方案 A：本 crate 内的 `thread_local!` 表）。
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::Write;
 
 use pyawa_core::{CodeObject, Frame, Instance, JitEntryFn, JitOutcome, JitRegionOutcome, Value};
@@ -122,12 +124,39 @@ fn env_set(name: &str) -> bool {
 
 /// JIT 入口：**帧起点**才判一次（`DESIGN-JIT` §4.3）。
 ///
+/// wasm 默认关闭无回边递归；native 默认开启。循环/区域不受此门影响。
+fn recursion_blocked(instance: &Instance, code: &CodeObject) -> bool {
+    if instance.jit_recursion_enabled() {
+        return false;
+    }
+    // 每帧查形状缓存，避免默认退回路径反复解码 code。
+    thread_local! {
+        static SHAPES: RefCell<HashMap<usize, (bool, bool)>> = RefCell::new(HashMap::new());
+    }
+    let key = code as *const CodeObject as usize;
+    let shape = SHAPES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        *cache
+            .entry(key)
+            .or_insert_with(|| (predicate::has_back_edge_code(code), predicate::has_call_code(code)))
+    });
+    let blocked = !shape.0 && shape.1;
+    if blocked {
+        // 让 core 后续帧不再进入 JIT 入口（否则每帧仍付一次入口调用）。
+        code.set_jit_skip(true);
+    }
+    blocked
+}
+
 /// 四步：`P1` → 谓词与热点计数 → 取（必要时编译）机器码 → 试跑整帧。任何一步不成立都
 /// **不改帧**地交回解释器（`G4`）。
 #[cfg(not(target_arch = "wasm32"))]
 fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOutcome<'a> {
     if !predicate::at_frame_start(frame) {
         // `P1` 不满足 ⇒ 连台账都不碰（§4.4 的"不计数"：别把不可编译的帧反复记）。
+        return JitOutcome::Fallback;
+    }
+    if recursion_blocked(instance, code) {
         return JitOutcome::Fallback;
     }
     if let Some(token) = ledger::token_for_code(code) {
@@ -175,6 +204,9 @@ fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOut
 #[cfg(not(target_arch = "wasm32"))]
 fn entry_fast<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOutcome<'a> {
     if !predicate::at_frame_start(frame) {
+        return JitOutcome::Fallback;
+    }
+    if recursion_blocked(instance, code) {
         return JitOutcome::Fallback;
     }
     let Some(token) = ledger::token_for_code(code) else {
@@ -256,6 +288,9 @@ fn entry_fast<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> J
     if !predicate::at_frame_start(frame) {
         return JitOutcome::Fallback;
     }
+    if recursion_blocked(instance, code) {
+        return JitOutcome::Fallback;
+    }
     let Some(token) = ledger::token_for_code(code) else {
         return JitOutcome::Fallback;
     };
@@ -304,6 +339,9 @@ fn entry_fast<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> J
 #[cfg(target_arch = "wasm32")]
 fn entry<'a>(instance: &'a Instance, code: &CodeObject, frame: &Frame) -> JitOutcome<'a> {
     if !predicate::at_frame_start(frame) {
+        return JitOutcome::Fallback;
+    }
+    if recursion_blocked(instance, code) {
         return JitOutcome::Fallback;
     }
     if let Some(token) = ledger::token_for_code(code) {

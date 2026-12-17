@@ -1,7 +1,7 @@
-# NEXT（2026-12-15 · wasm 快速入口）
+# NEXT（2026-12-15 · wasm 递归默认退回）
 
-- **HEAD**：`f7129741`（本轮之前）
-- **本轮**：wasm cached_prepare/entry_fast、栈数组、Unprofitable 预检。
-- **实测**：B fib 1.31× 慢、fact 仍慢；E10 29.2×。
+- **HEAD**：`86aac331`（本轮之前）
+- **本轮**：jit_recursion_enabled、CodeObject.jit_skip、wasm opt-in API、E10 配置。
+- **实测**：B 默认递归不编译，无慢回退；E10 全 PASS。
 - **闸门**：check.py 20/20；slowcheck 待跑。
-- **下一步**：B 递归默认退回/opt-in；wasm 内部直接调用。
+- **下一步**：native 通用计时收益门；B 内部直接调用后再评估默认。

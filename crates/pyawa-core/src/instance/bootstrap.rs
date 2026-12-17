@@ -19,6 +19,7 @@ impl Instance {
             current_function: core::cell::Cell::new(None),
             jit_self_runner: core::cell::Cell::new(None),
             pending_function: core::cell::Cell::new(None),
+            jit_recursion_enabled: core::cell::Cell::new(true),
             jit_owned_objects: core::cell::RefCell::new(Vec::new()),
             object_ops: RefCell::new(crate::fast_hash::FastMap::default()),
             host_awaiting: RefCell::new(crate::fast_hash::FastMap::default()),

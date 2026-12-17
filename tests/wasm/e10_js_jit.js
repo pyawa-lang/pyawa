@@ -867,6 +867,7 @@ const PROGRAMS = [
 
   {
     name: 'tail_recursion',
+    recursion: true,
     // 无回边的自尾递归：整帧 JIT 编译，调用桥保留 Python 帧（不做 TCO）。
     expect: 'run',
     source: [
@@ -880,6 +881,7 @@ const PROGRAMS = [
 
   {
     name: 'fact_value',
+    recursion: true,
     // 纯帧非尾递归：fact(n-1) 结果参与乘法；int 结果压回 JIT 值栈。
     expect: 'run',
     source: [
@@ -893,6 +895,7 @@ const PROGRAMS = [
 
   {
     name: 'object_pick',
+    recursion: true,
     // 非尾自递归对象结果经局部分配再返回；JIT 值栈与返回值接管对象所有权。
     expect: 'run',
     source: [
@@ -908,6 +911,7 @@ const PROGRAMS = [
 
   {
     name: 'fact_big',
+    recursion: true,
     // 递归对象结果：大整数乘法走对象算术；逐帧 current_function 让自调用不回落。
     expect: 'run',
     source: [
@@ -992,6 +996,13 @@ function runProgram(module, program, options) {
     const code = wasm.pyawa_wasm_jit_install(state) | 0;
     if (code !== PA_OK) fail(`${program.name}: pyawa_wasm_jit_install => ${code}`);
   }
+  if (settings.recursion) {
+    if (typeof wasm.pyawa_wasm_jit_set_recursion !== 'function') {
+      fail(`${program.name}: 宿主缺少 pyawa_wasm_jit_set_recursion`);
+    }
+    const code = wasm.pyawa_wasm_jit_set_recursion(state, 1) | 0;
+    if (code !== PA_OK) fail(`${program.name}: pyawa_wasm_jit_set_recursion => ${code}`);
+  }
 
   const sourceHandle = cstr(program.source);
   const chunkHandle = cstr('<e10>');
@@ -1049,7 +1060,7 @@ function main() {
 
   for (const program of PROGRAMS) {
     const off = runProgram(module, program, { withJit: false });
-    const on = runProgram(module, program, { withJit: true });
+    const on = runProgram(module, program, { withJit: true, recursion: !!program.recursion });
     if (!sameObservation(off, on)) {
       fail(
         `${program.name}: JIT 关／开结果不同\n  关：${describe(off)}\n  开：${describe(on)}`
