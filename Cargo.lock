@@ -427,6 +427,7 @@ dependencies = [
 name = "pyawa-abi"
 version = "0.0.0"
 dependencies = [
+ "pyawa-build-gate",
  "pyawa-capabilities",
  "pyawa-core",
  "pyawa-jit",
@@ -434,13 +435,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyawa-build-gate"
+version = "0.0.0"
+
+[[package]]
 name = "pyawa-capabilities"
 version = "0.0.0"
+dependencies = [
+ "pyawa-build-gate",
+]
 
 [[package]]
 name = "pyawa-core"
 version = "0.0.0"
 dependencies = [
+ "pyawa-build-gate",
  "pyawa-capabilities",
 ]
 
@@ -454,6 +463,7 @@ dependencies = [
  "cranelift-jit",
  "cranelift-module",
  "cranelift-native",
+ "pyawa-build-gate",
  "pyawa-core",
  "wasm-encoder",
  "wasm-smith",
@@ -466,6 +476,7 @@ dependencies = [
 name = "pyawa-lsp"
 version = "0.0.0"
 dependencies = [
+ "pyawa-build-gate",
  "pyawa-core",
  "serde_json",
 ]
@@ -475,6 +486,7 @@ name = "pyawa-runtime"
 version = "0.0.0"
 dependencies = [
  "pyawa-abi",
+ "pyawa-build-gate",
  "pyawa-capabilities",
  "pyawa-core",
  "pyawa-jit",
@@ -486,6 +498,7 @@ name = "pyawa-stdlib"
 version = "0.0.0"
 dependencies = [
  "fancy-regex",
+ "pyawa-build-gate",
  "pyawa-capabilities",
  "pyawa-core",
  "regex",
