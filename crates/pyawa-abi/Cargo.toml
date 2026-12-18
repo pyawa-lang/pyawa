@@ -23,3 +23,6 @@ pyawa-stdlib = { path = "../pyawa-stdlib" }
 # **`G1` 双模式**（`DESIGN-JIT` §6）：语料 harness 也是组合根 ⇒ 与 CLI 同款装配 JIT
 # （只在本测试进程里生效；`PYAWA_JIT` 默认关 ⇒ 关态行为与先前逐字相同）。
 pyawa-jit = { path = "../pyawa-jit" }
+
+[build-dependencies]
+pyawa-build-gate = { path = "../../tools/pyawa-build-gate" }

@@ -24,3 +24,6 @@ pyawa-jit = { path = "../pyawa-jit" }
 crate-type = ["rlib", "cdylib", "staticlib"]
 
 [dev-dependencies]
+
+[build-dependencies]
+pyawa-build-gate = { path = "../../tools/pyawa-build-gate" }

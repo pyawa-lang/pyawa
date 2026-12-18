@@ -172,7 +172,7 @@ RESULT_DISCARD_NONRESULT_RHS = (
 #: **不是**"允许写"，是"阶段 1 之前的历史欠账 ＋ 非 Result 的合法写法"。
 RESULT_DISCARD_ALLOWED: tuple[tuple[str, str, str], ...] = (
     (
-        'crates/pyawa-core/src/executor/attribute.rs',
+        'crates/pyawa-core/src/executor/attribute/part01.rs',
         'Err(_) => None,',
         '非 `Raised` 变体（`Raised` 已在上一条臂显式还清）',
     ),
@@ -197,12 +197,12 @@ RESULT_DISCARD_ALLOWED: tuple[tuple[str, str, str], ...] = (
         '`FrameError`（无引用载荷：只表槽越界）',
     ),
     (
-        'crates/pyawa-core/src/executor.rs',
+        'crates/pyawa-core/src/executor/part01.rs',
         'Err(_) => {',
         '`CapabilityCallError`／`Utf8Error`（无引用载荷）',
     ),
     (
-        'crates/pyawa-core/src/executor.rs',
+        'crates/pyawa-core/src/executor/part02.rs',
         'Err(_) => crate::wtf8::to_string_lossy(bytes),',
         '`CapabilityCallError`／`Utf8Error`（无引用载荷）',
     ),
@@ -242,12 +242,12 @@ RESULT_DISCARD_ALLOWED: tuple[tuple[str, str, str], ...] = (
         '`FromUtf8Error`（无引用载荷）',
     ),
     (
-        'crates/pyawa-core/src/builtin/str.rs',
+        'crates/pyawa-core/src/builtin/str/part03.rs',
         'Err(_) => {',
         '`ParseIntError`（无引用载荷）',
     ),
     (
-        'crates/pyawa-core/src/builtin_objects/callables.rs',
+        'crates/pyawa-core/src/builtin_objects/callables/part01.rs',
         'Err(_) => {}',
         '非 `Raised` 变体（`Raised` 已在上一条臂处理）',
     ),
@@ -1203,6 +1203,9 @@ def result_discard_targets() -> list[pathlib.Path]:
         module_root = ROOT / root_file
         if module_root.is_file():
             targets.append(module_root)
+            # 源码按行数拆到同目录 `*.partNN.rs` 后仍属于同一模块扫描面。
+            for part in sorted(module_root.parent.glob(module_root.name + ".part*.rs")):
+                targets.append(part)
     return targets
 
 
