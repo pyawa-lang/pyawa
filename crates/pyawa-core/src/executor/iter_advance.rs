@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **迭代器推进** —— 从 `format.rs` **原样搬来** ✓（纯移动 ✓、零逻辑改动 ✓）。
 //!
 //! 为什么单独成文件：`advance_iterator` 是**迭代器协议**的推进（内建迭代器 ＋ `__next__` 通道 ＋

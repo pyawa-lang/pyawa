@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # P1：wasm 库嵌入档可运行的**纯计算**可移植子集（`PLAN §12.26` P1）。
 #
 # wasm 宿主目前**没有文件系统读取** ⇒ `Lib/` 里的纯 Python 模块不可 import（`json`／`re`／

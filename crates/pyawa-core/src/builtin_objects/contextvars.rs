@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 本文件是 `builtin_objects` 的 `contextvars` 域：`_contextvars` 的载荷与方法面（`ContextVar`／`Token`／`Context`）。
 //!
 //! 从单文件 `builtin_objects.rs` **原样搬来**（纯移动，逐行一致）；父模块 `pub use` 再导出

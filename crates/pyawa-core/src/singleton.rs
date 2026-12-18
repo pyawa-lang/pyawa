@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 单例表（`docs/SPEC-object-model.md` §8：**OM-23**／**OM-24**）。
 //!
 //! **OM-23**：`None`／`True`／`False`／小整数／空串等单例**必须**按实例创建，

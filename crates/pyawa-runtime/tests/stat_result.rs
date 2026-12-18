@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `os.stat_result` 的端到端形状（task-19）：**时间戳族** ＋ **逐结果独立**（不是共享类型上的字段）。
 //!
 //! 为什么在 runtime tests：验收要的是端到端可观察行为 —— 编译 → 执行 → `Lib/` import → `os.stat`

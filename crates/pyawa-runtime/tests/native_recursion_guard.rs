@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-0 验收（CLI 子进程）**：内部原生递归超限 ⇒ **可捕获的 `RecursionError`**，而不是原生栈
 //! 溢出 abort。
 //!

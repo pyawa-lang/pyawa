@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 帧（`docs/SPEC-bytecode.md` §9，**BC-42**…**BC-48**）。
 //!
 //! **BC-48**：帧必须是对象，且将来能在 Python 层观察（`BC-7`）。载荷按 `OM-40` 存**裸引用**，

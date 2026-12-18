@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **wasm-to-wasm JIT（spike）**：与 [`crate::js_backend`] 同构，只把“生成物”换成
 //! [`crate::wasm_codegen`] 产出的 wasm 模块，并让宿主用 `WebAssembly.Module` 编译。
 //!

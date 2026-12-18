@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `net` 域的形状 —— `SPEC-capabilities.md` §9.2（`CP-`），含 `socketpair` 槽（`CP-38`）。
 //!
 //! 本文件**只含类型与函数指针**（`CP-12`），真实机器实现在 `pyawa-runtime`（`DESIGN.md` §7 的平台集中点）。

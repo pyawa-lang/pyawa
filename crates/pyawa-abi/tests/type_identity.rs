@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-76` 真实类型身份＋`AB-77` 真实继承**（`T-AB-11`／`T-AB-13`；`PLAN` §12.12 步 1／步 4）。
 //!
 //! `pa_type` 保持 `AB-63` 的值类别；身份查询走新增的 `pa_typeid`。`pa_newtype` 的 `base_index`

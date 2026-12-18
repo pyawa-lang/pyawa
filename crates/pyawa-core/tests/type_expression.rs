@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **TS 注解表达式语法树**（`SPEC-type-system.md` §16；M1/M2，2026-11-14）。
 //!
 //! 钉住三件事：

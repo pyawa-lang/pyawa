@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """内存安全基线：用**悬垂检测模式**（`PYAWA_DANGLING=1`）跑一遍 `Lib/test` 顶层文件。
 
 口径（`docs/DESIGN.md` §10／台账 round 88 的"内存安全验收口径"）：

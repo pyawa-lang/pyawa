@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **慢档闸门**（`round-rule.md` §3）：十二项 `&&` 链收成一条命令，并**报墙钟** ✓。
 #
 # 用法：tools/slowcheck.sh          # 全跑（debug 档）；每项报耗时；**按退出码**判红绿（不 grep 日志 ✓）

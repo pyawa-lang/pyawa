@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **Windows 平台面补齐第一批**（`PLAN §12.20` W2／W3／W4 的如实缺口；只在 `windows` 目标编译）。
 //!
 //! 端到端走 ABI（`paL_newstate` ＝ Windows 组合根的真实 fs／clock／net 能力 ＋ stdlib 装配）：

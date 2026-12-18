@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /// **帧池容量上限**：实例的帧对象池与每个 code object 的三类帧缓冲池**共用这一处**。
 ///
 /// 旧值 64 只够浅调用：`sumr(900)` 这类线性递归在深度 64 之后，每一层都要新建 `Frame`

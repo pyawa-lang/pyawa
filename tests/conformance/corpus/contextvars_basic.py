@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`_contextvars`**（第 332 轮）：`Lib/contextvars.py` 只做
 #   `from _contextvars import Context, ContextVar, Token, copy_context`
 #   ＋ `_collections_abc.Mapping.register(Context)`

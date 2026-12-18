@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """选活机械化：对 `Lib/` 里已入库的模块**逐个导入**，按"最后一行错误签名"聚类排行。
 
 用法：

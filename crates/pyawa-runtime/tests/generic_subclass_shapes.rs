@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`Generic.__init_subclass__` ＋ `__orig_bases__`**（task-24 步② 前置 ✓，`__parameters__` 落点 ✓）。
 //!
 //! 缺口 ✗：`class G(Generic[T])` 先前直接 `Cannot inherit from plain Generic` ✗（我们 `Generic` 是裸类 ✓，

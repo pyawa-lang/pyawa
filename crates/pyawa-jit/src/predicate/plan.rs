@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use std::collections::HashMap;
 use pyawa_core::decode::{Decoder, Instruction};
 use pyawa_core::opcode::{get_cmp_op, get_nb_ops, opname};

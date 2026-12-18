@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `executor` 的 `step_match` 域：`match` 的模式匹配指令。
 //!
 //! 从 `execute` 的分派臂**原样搬来**；由 `executor.rs` 的分派按 opcode 组调用。

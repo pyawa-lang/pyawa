@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **带注解的赋值／裸注解**（第 340 轮）：`x: int = 1`、`x: int`、类体里的注解 —— 先前完全没有这一支，
 # 在 `:` 上报 `语句结尾多出了 Some(Colon)`（上限榜上 `annotationlib` 一族的**语法面**根子，另有
 # 一大片模块里零散带注解）。

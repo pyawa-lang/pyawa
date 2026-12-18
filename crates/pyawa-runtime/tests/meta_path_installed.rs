@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`sys.meta_path` 已就位**（护栏 ✓，守第 293 轮的 `install_meta_path`）：
 //! finder 由调 `module` 类型对象造出 ✓、挂在 `install` 末尾 ✓，`find_spec` **只定位** ✓（`IM-31` ✓）。
 //! **本文件只断言"finder 就位且行为是只定位"** ✓ —— **不**声称 `import` 已经走它 ✗

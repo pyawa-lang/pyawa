@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **移动端构建档**（`PLAN-milestones.md` §12.26 P2）：Android／iOS 交叉编译 ＋ 产物存在 ＋ ABI 导出符号检查。
 #
 # 用法：

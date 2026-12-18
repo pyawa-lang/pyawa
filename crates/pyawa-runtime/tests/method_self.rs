@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **绑定方法的 `__self__`／`__func__`**（第 259 轮 ✓）：`classmethod`／`staticmethod` 那对钩子
 //! （第 346 轮，39 个模块的卡点 ✓）是模板 ✓；**绑定 `method` 此前完全没有属性钩子** ✗ ⇒
 //! `m.__self__` 报 `AttributeError: 'method' object has no attribute '__self__'` ✗。

@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Spike：asyncio-on-wasm（无真实 I/O）可行性（2026-11-20）
 
 - **问题**：同一份 `Lib/asyncio` 能否在 wasm 宿主上跑通 `asyncio.run(gather/sleep)`？

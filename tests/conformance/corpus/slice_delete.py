@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **切片删除**（第 311 轮）：`del x[a:b]`／`del x[a:b:c]` —— 与**切片写**同一套边界口径。
 # 动因：`Lib/asyncio/base_events.py:173` 的 `del addrinfos_lists[0][:first - 1]`（那一族 35 个模块），
 # 先前落到"下标必须是整数"那条错误上。

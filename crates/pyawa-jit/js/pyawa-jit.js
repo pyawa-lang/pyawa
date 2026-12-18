@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // **pyawa wasm 的 JS JIT 宿主库**（`docs/DESIGN-JIT.md` §11，A 方案）。
 //
 // 用法（Node／浏览器／WebKit／ArkWeb 通用，ES5、零依赖、单文件）：

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`**映射`／`*可迭代` 与关键字实参的协议面**（round 50，`DICT_MERGE`／`CALL_FUNCTION_EX`）。
 //!
 //! 落地：

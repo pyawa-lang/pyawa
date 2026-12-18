@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """递归调用双探针：fib 与 sumr（防专用块特化）。
 
 用法：

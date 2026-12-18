@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `MS-13` ② 的 `Lib/test/` 语料：正文逐字取自
 #   Lib/test/support/hashlib_helper.py 第 26–29 行
 # 探针只比是否抛 SkipTest；其余为脚手架。

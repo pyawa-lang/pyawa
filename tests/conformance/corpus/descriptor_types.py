@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 描述符类型（第 161 轮）：classmethod / staticmethod / property 作为类型对象
 # （abc.py 的用法就是拿它们做基类：class abstractclassmethod(classmethod)）
 

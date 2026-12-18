@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! P3：wasm-smith 生成随机模块 + wasmparser 校验（模糊测试基础设施）。
 //!
 //! 只验证“生成→字节→校验”这条 Rust 工具链；不执行随机模块。

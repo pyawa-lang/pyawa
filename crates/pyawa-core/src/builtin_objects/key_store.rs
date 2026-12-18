@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P5a-2a**：`sorted`／`list.sort`／`min`／`max` 的 key 阶段安全原语。
 //!
 //! `KeyStore` 由 core 持有（items/keys 引用、reverse、`list.sort` 的 list 引用与

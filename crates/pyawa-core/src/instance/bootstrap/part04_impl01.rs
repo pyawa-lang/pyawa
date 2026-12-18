@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Instance {
     /// **OM-23**：按实例创建单例（`None`／`True`／`False`／小整数）。

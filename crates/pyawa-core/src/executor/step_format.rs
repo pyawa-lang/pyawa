@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `executor` 的 `step_format` 域：f-string 的格式化三步与栈操作。
 //!
 //! 从 `execute` 的分派臂**原样搬来**；由 `executor.rs` 的分派按 opcode 组调用。

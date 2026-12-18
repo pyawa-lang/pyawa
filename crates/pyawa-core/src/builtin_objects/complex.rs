@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `complex` 族：载荷、表示、属性与方法面（**`P3-34`**，task-30）。
 //!
 //! 参照 3.14.4 逐项实测（判据见 `tests/complex.rs` 的期望值；文案／形状都从实测来）：

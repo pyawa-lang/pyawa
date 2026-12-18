@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # pyawa-stdlib
 
 CPython **C 实现层**的 Rust 重写：`_io`、`posix`、`_sre`、`_socket`、`_json`、`_struct`…

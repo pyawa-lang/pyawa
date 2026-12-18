@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 辅助层 `paL_`（`§15.4`，18 个）：**不引入核心层没有的语义**（`AB-4`／`AB-6`）。
 //!
 //! §15.4 只给名字与语义、**没有给签名**；本层按 `AB-19`（跨边界函数必须返回状态码）统一取

@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 > 本卷是 `docs/ROUNDS.md` 分卷台账之一（**非规范**、只增不改；卷目见该索引）✓
 
 #### 第 355 轮：`FellOffEnd` 那一族（**104** 个模块）**病灶查清了** ✓；四处修法**逐一撤回** ✗（逐字节对拍那道闸门过不去 ✓）

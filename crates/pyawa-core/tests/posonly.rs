@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **仅位置形参**（`def f(a, /, b)`）：编译器只改元数据（`co_posonlyargcount`，**不产生指令**），
 //! 绑定规则由 `bind_arguments` 负责——关键字传给仅位置形参要按参照**实测**的消息报错。
 

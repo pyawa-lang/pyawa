@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 属性调用取方法位（W6-6）的语义钉子。
 class C:
     def m(self, x=1):

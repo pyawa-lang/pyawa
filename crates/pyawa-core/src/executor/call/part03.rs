@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **JIT 自调用直接路径**：调用方已确认是当前函数自调用，直接用快速帧路径并交给 runner，
 /// 不经过 `call_for_jit`/`call_callable`/`DeferredScriptCall`/`execute_stack`。

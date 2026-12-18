@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 第 202 轮回归：**函数帧里的 `except … as 名字`**（真 bug 修复）
 # 先前处理器绑定与收尾都写死 `STORE_NAME`／`DELETE_NAME` ⇒ 函数里直接中止 ✗
 #

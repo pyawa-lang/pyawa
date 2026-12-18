@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// `time.ctime([secs])`：本地时间（provider）→ `asctime` 口径字符串；`None`／缺省 ⇒ 当前时刻。
 pub(crate) fn ctime_native(

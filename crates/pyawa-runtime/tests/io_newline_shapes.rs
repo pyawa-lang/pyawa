@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_io` universal newline 读路径**（缺口3 ✓，2026-11-14）。
 //!
 //! **动因**（`docs/SPEC-c-modules.md` §5.2.33 的如实归因）：`io.TextIOWrapper(io.BytesIO(b"a,b\rc,d\r"),

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **扩展特性 B 批的端到端抽例**（真实 CLI：`.pyawa` 扩展模式 vs `.py` 纯 Python 模式）。
 //!
 //! 与 `crates/pyawa-core/tests/b_batch.rs`（编译期／进程内）配对：这一条走**真实 CLI**，

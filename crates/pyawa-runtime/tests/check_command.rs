@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`pyawa check` 子命令验收**（PLAN §10.1；LSP 线①）。
 //!
 //! 钉验收：① 407 语料（`.py`）0 诊断；② 故意写错的 `.pyawa` 一次 ≥2 条类型诊断；

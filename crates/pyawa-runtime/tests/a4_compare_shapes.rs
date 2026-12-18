@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P1（round 298）**：挂起内核推广到**全部 rich compare**（六族）。
 //!
 //! P0（round 297）只试点 `COMPARE_OP` 的用户×用户富比较（`__eq__` 链）。P1 起：

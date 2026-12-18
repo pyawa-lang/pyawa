@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **挂账真 bug：`with` 体内再套 `try` ⇒ `StackUnderflow`**（`warnings.catch_warnings(record=True)` 一族）。
 //!
 //! 根因（`compile/emitter.rs` 的 `Statement::With` 臂）：`with` 体在值栈上留 **2 格／项**

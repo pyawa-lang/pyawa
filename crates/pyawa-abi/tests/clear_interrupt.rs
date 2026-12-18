@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **AB-92**：`pa_clear_interrupt` 让“一个任务被中断”不阻塞同实例的其他任务。
 
 use core::mem::size_of;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Pyawa VM 核心：实例、对象模型、帧、字节码解释器、编译管线。
 //!
 //! **模块与落地状态**（原先挂在本文件头部的 2133 行 `//!` ✗）见

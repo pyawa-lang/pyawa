@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`T-TS-1` 渐进保证**（`TS-7`／`TS-9`）的可执行验收，含 `T-TS-3`／`T-TS-7`。
 //!
 //! 判据原文（`SPEC-type-system.md` §5 与 §13 的测试表）：

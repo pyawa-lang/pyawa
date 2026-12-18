@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// `parse_atom` 的 `FStr` 分支（原样搬入，`break 'atom` 语义不变）。
 pub(crate) fn parse_atom_fstr(lexed: &Lexed, cursor: usize) -> Result<(Expression, usize), CompileError> {

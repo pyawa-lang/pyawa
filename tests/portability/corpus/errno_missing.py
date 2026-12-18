@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # OSError 的可移植面：errno 语义名（WinError 只在 Windows）
 import errno
 import os

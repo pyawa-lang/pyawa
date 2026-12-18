@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **槽 ≥ 16 的推导式不融合 `STORE_FAST_LOAD_FAST`**（task-21 第 2 轮真 bug 修 ✗）。
 //!
 //! 真 bug ✗：推导式把「存目标」与「紧随其后的那次读」打成超指令

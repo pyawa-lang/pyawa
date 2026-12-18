@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **类型级方法描述符（方案 A）＋ `sys` 小面两格**（task-23 ✓）：两侧逐行一致。
 //!
 //! 覆盖导入期硬缺的三名 ＋ sys 两格：

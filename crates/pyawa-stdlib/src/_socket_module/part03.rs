@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`settimeout(value)`**：记值（`None` ⇒ 阻塞）；**不改真 I/O 行为**（如实 ✗，见上）。
 pub(crate) fn socket_settimeout_native(

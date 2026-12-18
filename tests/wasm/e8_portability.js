@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // **E8：wasm 可移植子集的 canonical 原始产物**（`PLAN §12.26` P1）。
 //
 // 对 `tests/portability/wasm_subset.txt` 里每个脚本：**新建实例**（隔离）→ 读脚本 → 执行 →

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`winreg` 的真实 Win32 语义**（`PLAN §12.24` 真实语义首批；只在 `windows` 目标编译）。
 //!
 //! 端到端走 ABI（`paL_newstate` 的**便利装配路径**会安装真实实现；裸 `pa_create`＋

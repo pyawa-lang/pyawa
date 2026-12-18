@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P3b2b**：`next(FilterLike/starmap/accumulate 脚本回调链[, default])` 语义。
 //! 覆盖 starmap 展开、accumulate 首项/空/单元素/混链/refcount。
 #![allow(unused_unsafe)]

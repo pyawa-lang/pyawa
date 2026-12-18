@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 集成测试共用的小工具：够用的 JSON 解析器（`pyawa-core` 不带 JSON 依赖）。
 //!
 //! 期望值一律来自 `tests/fixture-*.json`（生成器见 `tools/gen_*_fixture.py`）。

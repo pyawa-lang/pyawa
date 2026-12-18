@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **内存安全检查仪器**（无需 root）
 #
 # 引擎按本机选择，判定口径相同：invalid read/write、double free、未初始化导致的信号死亡。

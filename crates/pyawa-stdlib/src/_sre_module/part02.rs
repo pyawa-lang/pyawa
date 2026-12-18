@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 哨兵串 → **WTF-8 字节**（逆映射 ✓；非法序列按替换字符处理 ✓）。
 pub(crate) fn sentinel_string_to_wtf8(text: &str) -> Vec<u8> {

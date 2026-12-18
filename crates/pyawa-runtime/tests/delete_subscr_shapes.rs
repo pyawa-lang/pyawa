@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`DELETE_SUBSCR` 的下标删除面**（`P3-35` 第 5 轮 / round 36）：`del` 协议补齐。
 //!
 //! 落地：

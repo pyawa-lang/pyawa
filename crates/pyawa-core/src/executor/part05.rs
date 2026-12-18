@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **显式帧栈驱动**（`PLAN §12.22` S2）：单次 `execute` 里脚本→脚本调用不再递归——
 /// `call_callable` 把**准备完毕的帧**以 [`ExecError::DeferredScriptCall`] 交回，这里压栈继续

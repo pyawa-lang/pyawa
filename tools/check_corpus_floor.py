@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**`MS-13` 语料下限**的可执行判据（第 270 轮按用户裁定落地）。
 
 裁定（`docs/PLAN-milestones.md` 的 `MS-13` 条 ✓）：总数 ≥ 112 ✓，且 M2 内容面各设下限 ——

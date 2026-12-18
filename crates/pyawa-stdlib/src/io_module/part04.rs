@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// `close()` ✓：底层 `close()` 一并关 ✓（有才调 ✓）。
 pub(crate) fn text_wrapper_close(

@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # pyawa-capabilities
 
 能力域接口的**形状**——有哪些函数、可否取消、如何表达"未实现"。

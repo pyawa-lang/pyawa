@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 pub(crate) use core::cell::{Cell, RefCell};
 pub(crate) use core::ptr::NonNull;

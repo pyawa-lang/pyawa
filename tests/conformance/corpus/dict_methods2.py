@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # dict 方法第二批（第 147 轮）：update / setdefault / pop
 d = {"a": 1}
 d.update({"a": 2, "b": 3})

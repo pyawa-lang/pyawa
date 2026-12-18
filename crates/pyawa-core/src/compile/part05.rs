@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 把一段**全常量**表达式求值（`+` 的常量折叠）；不是全常量给 `None`。
 pub(crate) fn fold_constant(expression: &Expression) -> Result<Option<Constant>, CompileError> {

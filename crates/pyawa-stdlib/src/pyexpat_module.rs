@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `pyexpat` 模块（`P3-37` 剩余；**形状面 ＋ 诚实解析桩** ✗）。
 //!
 //! **动因**：官方套件 `test_xml_etree`／`test_xml_etree_c`／`test_minidom`／`test_docxmlrpc`

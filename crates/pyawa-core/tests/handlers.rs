@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 异常族后半：**处理块派发**（`BC-60` ①，判据 `T-BC-22`）。
 //!
 //! 栈形状是**实测**出来的（本机 3.14.4 的发射骨架）：

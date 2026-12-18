@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`for i in range(n)` 的形状改写**：JIT 不认识 `FOR_ITER`，但可以把它改写成
 //! 已支持的 `while` 形状（计数器就是循环变量本身）。
 //!

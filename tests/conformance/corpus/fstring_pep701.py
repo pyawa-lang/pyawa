@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **f-string 的两处口径**（第 305 轮）：
 # ① 插值表达式**两端的空白合法**（`f"{ w }"`）—— 先前片段原样再词法化 ⇒ 前导空格被当成缩进 ⇒
 #    报「表达式里出现 `Some(Indent)`」（`Lib/traceback.py` 那一族）；

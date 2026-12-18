@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 > 本卷是 `docs/ROUNDS.md` 分卷台账之一（**非规范**、只增不改；卷目见该索引）✓
 
 #### 前置链下一环的进展（第 294 轮：**新增反汇编工具 `code_layout`** ✓ ＋ 把 `P3-20` 的**病灶摊到指令级**（偏移 62-63 那两条）✓ —— 两次修法**都试过并都撤回** ✗（如实 ✓）；判据① **26.6% 不动**（如实 ✓））

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **过渡桥的公开入口**（第 216 轮）：`pyawa_core::executor::import::import_through_bridge` ✓ ——
 //! ①a「Python 层 finder／loader」的**前置** ✓：finder 要能借它真装出模块 ✓，且**找不到时必须如实给
 //! `None`** ✓（不许编假模块 ✗、也不许把"找不到"当异常抛 ✗ —— 第 215 轮实测到的正是后者 ✗）。

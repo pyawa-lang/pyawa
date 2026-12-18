@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `MS-13` ② 的 `Lib/test/` 语料：正文（自下一行起）**逐字**取自
 # `Lib/test/support/numbers.py`（无 import 的纯数据面；同样因缺 `support/__init__.py` 走片段）。
 # 探针只读长度与首末元素，不改正文。

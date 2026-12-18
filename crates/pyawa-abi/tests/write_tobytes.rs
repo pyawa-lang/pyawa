@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-80`／`T-AB-20`**：`pa_writetobytes` —— 一次性写回恰好 `bytearray` 的数据区。
 //!
 //! 覆盖：成功写回＋guest 读到新内容＋栈不变；越界/usize 溢出 ⇒ 拒绝且**不部分写**；`bytes`／

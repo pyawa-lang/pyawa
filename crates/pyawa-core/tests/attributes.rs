@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 属性与下标族的**属性**部分（`docs/SPEC-bytecode.md` §10；`OM-11` 的 `getattr` 槽位随类型系统接线）。
 //!
 //! `LOAD_ATTR` 一族的 oparg 编码是**实测**的：

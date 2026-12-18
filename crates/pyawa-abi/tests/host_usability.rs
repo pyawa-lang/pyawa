@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **§12.13 #2/#3/#4**（`T-AB-17`／`T-AB-16`／`T-AB-15`；`SPEC-c-abi` 的 `AB-36`／`§15.3`／`AB-79`）。
 //!
 //! - #2：`pa_newtype` 的 NULL `dealloc`/`traverse` ⇒ **当场** `PA_ERR_INVALID`＋`pa_errmsg`；

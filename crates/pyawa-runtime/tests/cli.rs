@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `pyawa` CLI 的端到端检查（`PLAN-milestones.md` 第 4 条第 ① 项的最小面）。
 //!
 //! 覆盖三件：跑得成（退出码 `0`）、脚本异常报 `1`、宿主侧错误报 `2`。

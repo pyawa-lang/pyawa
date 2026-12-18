@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **浮点四则与一元面**（第 318 轮）：先前**整段缺失** —— `1.5 + 0.5`／`2.0 * 3.0`／`-1.5`
 # 都报 `unsupported operand type(s) for …: 'float' and 'float'`（`/` 与比较是好的）。
 # 这一格用 `git stash` 验证过**先于本轮**就坏。参照口径：**任一侧是 float ⇒ 结果就是 float**；

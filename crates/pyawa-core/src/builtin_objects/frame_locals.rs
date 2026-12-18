@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`FrameLocalsProxy`**（round 177；PEP 667 的 3.13+ 口径）：`frame.f_locals` 对**函数帧**给出的
 //! **可写穿**映射视图 —— 读走帧的 fast locals／cell／free，写**写回帧**（`sys._getframe().f_locals['x']=2`
 //! 之后局部变量 `x` 就是 2 ✓）；不在 localsplus 里的键落在**影子字典**（`f_extra_locals`）里 ✓。

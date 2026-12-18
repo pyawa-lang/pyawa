@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Proactor 数据面实施计划（Windows asyncio 剩余项，2026-11-22）
 
 **状态**：**P1–P4 已落地 ✓**（round 282）；**P5 规格＋provider＋guest 面已落地 ✓**（round 283／285／286）。P1 文件/pipe（#69／#72）、P2 socket

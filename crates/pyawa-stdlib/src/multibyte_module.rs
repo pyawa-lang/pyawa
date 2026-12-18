@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_multibytecodec`**：CJK 多字节编解码族的**共享引擎**（`_codecs_jp` 一族 ＋ `encodings/*` 的底座）。
 //!
 //! ## 为什么有这个模块

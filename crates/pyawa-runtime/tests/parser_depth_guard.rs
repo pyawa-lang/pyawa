@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **编译期栈预算守卫**（parser/emitter 递归）：深嵌套源码必须报**可捕获的 `MemoryError`**
 //! （参照文案 `Parser stack overflowed - Python source too complex to parse`），**不再 abort 宿主**。
 //!

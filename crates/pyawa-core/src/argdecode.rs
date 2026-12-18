@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 逐指令 oparg 解码（`docs/SPEC-bytecode.md` §8.2：**BC-57**／**BC-58**／**BC-59**）。
 //!
 //! 口径以 `dis` 为 **oracle**：`argval` 与 `argrepr` 都要**逐字**一致

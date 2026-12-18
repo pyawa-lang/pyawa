@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`builtins.compile()`**（task-43）：把源码编成本层的 **code 对象**（可交给 `exec()`／`eval()`）。
 //!
 //! 参照签名（3.14.4）：`compile(source, filename, mode, flags=0, dont_inherit=False, optimize=-1)`。

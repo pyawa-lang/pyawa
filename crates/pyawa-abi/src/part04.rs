@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 读宿主的 `pa_options`（`AB-61`；有界读，`AB-43` 的惯例）。
 ///

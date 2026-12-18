@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**单文件官方测试套件的逐用例计时**（round 141，找解释器热点用）。
 
 本层解释器每次 Python 调用开销仍是最大的系统性热点（`test_userstring`／`test_statistics`／

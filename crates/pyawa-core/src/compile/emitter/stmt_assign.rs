@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `stmt_assign` 域：赋值族（含增强赋值、链式／解包／下标／属性、空合并赋值、变量标注）。
 
 use super::*;

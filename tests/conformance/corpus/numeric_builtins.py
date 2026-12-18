@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 数值内建（第 152 轮）：pow / divmod / round（整数面）
 assert pow(2, 10) == 1024
 assert pow(3, 0) == 1

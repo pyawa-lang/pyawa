@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`print` 与 `str()` 必须走同一处**（第 597 轮真 bug 修 ✓）。
 //!
 //! 先前 `object_str_native` 只认类型的 `str` **槽** ✗ 并回落默认 `repr` ✗ —— **不查类字典的 `__str__`** ✗

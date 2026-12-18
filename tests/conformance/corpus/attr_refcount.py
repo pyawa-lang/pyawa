@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 普通属性快路不得泄漏接收者引用（W4b-2c 修 W3a 缓存命中漏 release）。
 import sys
 

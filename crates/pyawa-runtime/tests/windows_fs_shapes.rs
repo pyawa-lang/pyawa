@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **Windows `fs` provider 形状测试**（`PLAN §12.20` W3；只在 `windows` 目标编译）。
 //!
 //! 直接测 provider 的 vtable（不依赖 CLI／ABI／VM 路径解析器）：

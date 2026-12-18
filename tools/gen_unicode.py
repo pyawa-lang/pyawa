@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测** Unicode 数据，生成：
 
 - `crates/pyawa-stdlib/src/unicode_tables.rs`：`unidata_version` ＋ 四张区段表

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_opcode`／`_opcode_metadata` 的 **Python 层包装**（`BC-38`、`SPEC-c-modules.md` §5.2.5）。
 //!
 //! 指令表的数据与纯函数**归属 `pyawa-core`**——指令集是 VM 的一部分；

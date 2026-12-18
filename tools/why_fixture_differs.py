@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**只给一条夹具用例做两侧指令流差分**：临时放开真比对 → 跑夹具 → 打印**首个差异下标**。
 
 为什么要有这个工具：夹具失败时吐的是两串长列表，靠眼睛扫必然看错（第 275 轮因此误判过一次 ✗）。

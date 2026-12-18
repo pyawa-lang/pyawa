@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `gc` 模块（`P3-37` 第一片）：**最小诚实面**。
 //!
 //! 本层的 GC ＝ **引用计数 ＋ 循环回收**（core 的 `Instance::collect`：单代标记-清除，释放不可达的

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # CALL_FUNCTION_EX（第 149 轮）：* 解包此前只认 tuple，列表／生成器都报未接线 ✗
 def add(a, b):
     return a + b

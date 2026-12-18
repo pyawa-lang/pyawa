@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **B 引用账本**（task-16，阶段 0）：`ExecError::Raised` 的生成／移交 pending／消费账本。
 //!
 //! **定位**：纯诊断仪器（**不是**语义的一部分）。目的＝把"`Err(Raised)` 包里的那份引用

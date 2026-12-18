@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**从参照 `python3` 生成多字节编码的映射表**（CJK `_codecs_*` 族的数据源 ✓）。
 
 动因 ✓：`_codecs_jp`／`_codecs_cn`／`_codecs_kr`／`_codecs_tw`… 的映射表在 CPython 的 **C 模块**里 ✗，

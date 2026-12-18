@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 宿主函数与宿主类型注册（`AB-24`…`AB-26`、`AB-35`…`AB-38`）。
 //!
 //! - **`AB-24`**：宿主函数**经虚拟栈**收发参数（`DESIGN.md` §8.1）

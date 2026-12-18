@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **未绑定局部槽** ✓（第 277 轮诊断升级）：参照在同样情形给
 /// `UnboundLocalError: cannot access local variable '<名>' where it is not associated with a value` ✓

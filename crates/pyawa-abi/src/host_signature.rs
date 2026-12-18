@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-69` 的签名数据模型与边界检查**（`pa_type_expr` 句柄版；round 272）。
 //!
 //! 口径（一处真相＝`SPEC-c-abi.md` 的 `AB-69`）：

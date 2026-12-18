@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **CRLF／lone-CR 源码的 universal newline**（`MS-19`：合法 Python 被拒必须修）。
 //!
 //! 背景（Windows W5 实测）：`Lib/os.py` 在 Windows checkout（`autocrlf=true`）是 CRLF，

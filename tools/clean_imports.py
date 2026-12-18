@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """按"整条 use 语句"清理编译器的 unused import 警告（第 148 轮固化，供每刀复用 ✓）。
 只处理 crates/pyawa-core/src 下的文件；跳过再导出通道 `pub use crate::executor::<域>::*;` ✓。"""
 import re, subprocess, pathlib

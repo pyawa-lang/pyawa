@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`.pyac`**：Pyawa 的**自有**产物格式（`IM-18`…`IM-21`）。
 //!
 //! 与 CPython 的 `.pyc` **无关且不兼容**（`IM-18`）。本模块只负责**容器**：产物路径规则、

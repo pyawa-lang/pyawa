@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **失败路径的 GC 收支回归（task-16 D ／ task-18 验收）**：11 条失败路径的"引用不随迭代增长"判据。
 //!
 //! 判据（与 `tests/ci/failure_path_leaks.py` 同一口径，见那一份脚本的文档）：

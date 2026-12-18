@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-1（round 292）**：内建容器 `repr` 改**显式 worklist** 后的深度口径（`PLAN §12.22`）。
 //!
 //! 本测试跑在 **ABI（`paL_newstate`，不声明预算）** 上 —— 这正是 A-1 之前到不了的宿主形态：

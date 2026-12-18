@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测**异常的可观察行为，导出
 `crates/pyawa-core/tests/fixture-exceptions-3.14.json`。
 

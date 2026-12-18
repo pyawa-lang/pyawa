@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **P3-31 解析器缺口批的运行期抽例**（第 405 轮）——两侧逐行一致。
 //!
 //! 与 `crates/pyawa-core/tests/parse_batch_shapes.rs`（编译期逐条指令）配对：这一条走**运行期**，

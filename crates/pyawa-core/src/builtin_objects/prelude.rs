@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `builtin_objects` 拆分后的**共享前导**：原单文件顶部的 `use` 块原样搬来，
 //! 改成 `pub(crate) use` 供各域文件 `use super::prelude::*;` 取用（拆文件不改作用域）。
 

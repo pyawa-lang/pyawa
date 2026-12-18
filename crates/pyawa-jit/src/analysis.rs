@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 整帧 JIT **共用的控制流分析**：算出每个可达指令的行前栈深、块起点与偏移索引。
 //!
 //! 两个后端（native 的 Cranelift 与 wasm 的 JS 源码）都从同一份 [`Analysis`] 出发，

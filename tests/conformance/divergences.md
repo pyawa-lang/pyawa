@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 已知差异清单（`MS-19` 的落点）
 
 `docs/PLAN-milestones.md` 的 **`MS-19`** 规定：本文件是差异清单的**唯一落点**。

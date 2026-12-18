@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 语言：整数/浮点/大整数/比较（输出格式固定）
 print("A", 7 // 2, 7 % 3, 2 ** 10)
 print("B", f"{1/3:.6f}")

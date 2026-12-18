@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Emitter {
     /// **一层元组解包目标的发射**（第 405 轮，`Statement::AssignTuple` 那一条的递归助手）：

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Emitter {
     /// 复合语句分派：每个语句族一个发射函数（见本文件下方各 `emit_statement_*`）。

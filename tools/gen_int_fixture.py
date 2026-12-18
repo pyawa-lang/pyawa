@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """生成任意精度整数（`TS-45`／`P1-11`）的**参照夹具**。
 
 **为什么有它**：`TS-45` 把"任意精度"定为**可观察语义**（不是实现自由），并要求两处易漏的

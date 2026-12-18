@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! P3：Rust 侧 wasm 测试宿主（wasmi）跑 wasm-encoder 生成的模块。
 //!
 //! 这里不依赖 Node/浏览器；用来验证“生成物能被 Rust 宿主执行”的基础设施。

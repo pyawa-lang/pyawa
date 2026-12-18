@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`P3-42` 断言失败签名批次（5 组）**：`int.from_bytes` 缺省 byteorder／`time.struct_time`
 //! 真类型／`compile()` 的 `PyCF_*` flags／`Exception.__setstate__`／`_opcode.is_valid`。
 //!

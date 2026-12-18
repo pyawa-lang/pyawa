@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`P3-29` socket I/O 第二片**：AF_INET 的 `bind`／`listen`／`accept`／`connect`／
 //! `getsockname`／`getpeername`／`setsockopt`／`shutdown`／`sendall`／超时族 真接线。
 //!

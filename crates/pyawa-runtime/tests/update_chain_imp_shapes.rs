@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`dict.update` 键值对可迭代 ＋ `itertools.chain.from_iterable` ＋ `_imp` 锁**（task-25 ✓）：
 //! 两侧逐行一致。
 //!

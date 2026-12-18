@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 普通 LOAD_ATTR/STORE_ATTR 的 CodeObject 级缓存跨实例/跨调用复用（W4b-2c）。
 class C:
     pass

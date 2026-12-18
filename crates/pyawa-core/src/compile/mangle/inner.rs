@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::super::*;
 
 /// 一个改写上下文：当前类前缀 ＋ 免改写名单（PEP 695 类型参数名）。

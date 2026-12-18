@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`ADR-006`** 的 JIT 线。**阶段 3**：含回边的纯整数帧会被编译成整帧机器码，在寄存器／
 //! 影子数组里投机执行；任何守卫失败（溢出／非精确 int／未绑定局部／中断）都直接抛掉寄存器、
 //! 返回 `Fallback`，由解释器从 `ip = 0` 原样重跑。**语义零变化**（`G1`）：JIT 关／开逐字节相同。

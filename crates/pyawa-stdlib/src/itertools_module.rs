@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `itertools` 模块的第一个切片（契约 `docs/SPEC-c-modules.md` §5.2.6）。
 //!
 //! 本层先落地**无限迭代器**里最基础的一个：`count(start=0, step=1)`。

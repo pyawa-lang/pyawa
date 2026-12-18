@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 发一个**类型参数的构造** ✓（task-24 收口 ①，`dis` 逐条实测）：
 /// 无 bound/default ⇒ `LOAD_CONST name; CALL_INTRINSIC_1 7` ✓；

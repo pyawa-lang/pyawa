@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 给**不允许写 `unsafe`** 的组合根用的安全门面（`pyawa-runtime` 就是这种：
 //! 它自带 `#![forbid(unsafe_code)]`，而调 C ABI 必须 `unsafe`）。
 //!

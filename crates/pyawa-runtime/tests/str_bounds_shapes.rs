@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`str` 的 `start`／`end` 与 `split`／`rsplit` 语义**（`P3-41` round 40）。
 //!
 //! 落地：

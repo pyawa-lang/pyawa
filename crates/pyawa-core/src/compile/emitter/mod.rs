@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `compile` 的子模块：字节码发射器（拆分自单文件时期；按域拆成 `emitter/` 目录）。
 //!
 //! 入口仍是 `Emitter::emit_statement`／`Emitter::emit_expression`（本文件里的分派）；

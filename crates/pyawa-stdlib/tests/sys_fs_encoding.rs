@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `sys.getfilesystemencoding()`／`sys.getfilesystemencodeerrors()`／`sys.getdefaultencoding()`
 //! 的真值（task-61 收尾：修 `getfilesystemencodeerrors` 误报编码名的真 bug）。
 //!

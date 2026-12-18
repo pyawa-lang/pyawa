@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`x = yield`（SEND 取值形态）**（`PLAN-milestones.md` §12.1 的语料）：
 # `yield` 当表达式时，所在函数必须被判成生成器；`send(v)` 的 `v` 就是该表达式的值。
 # 修因：`statements_have_yield` 先前只下探 `return`／裸表达式 ⇒ `v = yield` 漏判 ⇒

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P5b-2b（round 309）**：`sorted`／`list.sort` 的比较回调接入挂起内核。
 //!
 //! 显式稳定归并（P5b-1/2a）在每对比较处挂起用户脚本 `__lt__`（P5b-2b `SortJob`）；

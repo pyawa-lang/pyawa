@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`bytes` 类型面**（`P1-12`／`TS-42` 的"M2 之后、M3 之前"档）· 参照对拍。
 //!
 //! 期望值全部来自 `tests/fixture-bytes-3.14.json`（`tools/gen_bytes_fixture.py` 在参照实现上

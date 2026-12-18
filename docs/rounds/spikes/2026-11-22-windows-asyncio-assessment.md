@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Windows asyncio：评估＋CLI selector shim 落地（2026-11-22）
 
 **结论（更新）**：Windows CLI 的 asyncio 走 **selector 路线**已落地第一版：

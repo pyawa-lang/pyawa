@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `unicodedata` 模块**最小诚实面**（round 19，task-40）的契约测试。
 //!
 //! 期望值全部来自本机 `python3` 3.14.4 实测；**数据面**复用 `unicode_tables.rs`（同一参照导出），

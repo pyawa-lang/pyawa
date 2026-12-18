@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 链式赋值（第 112 轮）：值只求一次、`COPY 1` 给每个非末尾目标 ✓，从左到右存 ✓
 a = b = 1
 assert a == 1 and b == 1

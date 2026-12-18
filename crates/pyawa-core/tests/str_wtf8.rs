@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`StrObject` 的 WTF-8 存储升级**（P3-38 S2a）· 零行为改动的回归。
 //!
 //! S1（[`pyawa_core::wtf8`]）给了编解码；S2a 把 `str` 的**存储**升成

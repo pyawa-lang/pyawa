@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # AGENTS.md
 
 技术决策以 `docs/REQUIREMENTS.md` 为准；细则见 `agents-rules/`；续做看 `NEXT.md`。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `parser` 的 `types` 域：类型语法（`T?`／下标／PEP 695 类型参数）与注解来源判定。
 //!
 //! 从单文件 `parser.rs` **原样搬来**；父模块 `pub(crate) use` 再导出。

@@ -1,9 +1,12 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 [package]
 name = "pyawa-lsp"
 description = "Pyawa 的 LSP 服务（LSP 线②：诊断＋hover；手写 JSON-RPC 2.0／LSP 帧，JSON 编解码用 serde_json）"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 # `CX-27`：第三方只许在 pyawa-lsp。JSON 编解码用 `serde_json`（round 281 替换手写解析）。

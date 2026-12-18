@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **DESIGN §7.5「威胁模型与宿主责任」的机械验收**（round 267）：
 //!
 //! 只钉**可机检**的三条 VM 保证；宿主责任（壁钟超时、同实例串行、provider 根夹紧等）是

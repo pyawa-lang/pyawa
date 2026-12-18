@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `OM-14` 的"**另行挂载**的实例字典"：布局固定的实例（宿主类型、`list`／`dict` 一类的子类）
 //! 携带属性字典时，字典**不能**内联在载荷里，必须另挂一处，并且要在 `OM-11` 的
 //! `getattr`／`setattr` 通道上生效。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Instance {
     /// 引导第 6 段（同文件原顺序搬入；跨段引用经 `type_named` 重新取）。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`complex` 对象类型**（`P3-34`，task-30）的验收：表示／属性／算术／比较／真值／哈希／
 //! 类型面。期望值全部是 **参照 3.14.4 实测**（python3 同脚本逐行对拍；探针
 //! `target/recon/task30_probe.py`），断言直接钉死文本与消息。

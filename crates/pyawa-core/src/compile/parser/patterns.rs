@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `parser` 的 `patterns` 域：`match` 的模式解析。
 //!
 //! 从单文件 `parser.rs` **原样搬来**；父模块 `pub(crate) use` 再导出。

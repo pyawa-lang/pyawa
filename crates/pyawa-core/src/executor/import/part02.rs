@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 探测"这个名字在不在"（`hasattr` 的等价物）—— **只查模块命名空间** ✓。
 ///

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **热路径类型指针缓存**（round 246 性能，A2-1）：把"按类型**名字**查表"从执行器热路径拿掉。
 //!
 //! 背景（`target/hotprofile.txt` 实测）：`Instance::type_named` 每次都是 SipHash 查表 ⇒

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 元组解包赋值（第 107 轮）：名字／交换／星号／下标／属性五种目标都真跑一遍 ✓
 a, b = 1, 2
 assert a == 1

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 集合字面量折叠（第 249 轮）：≥3 个常量元素 ⇒ frozenset 常量 ＋ SET_UPDATE，语义仍是集合
 three = {1, 2, 3}
 has_one = 1 in three

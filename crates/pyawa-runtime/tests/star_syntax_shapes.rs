@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **赋值目标的星号语法错误 ＋ `*` 实参／解包的参照报文**（round 62）。
 //!
 //! 落地：

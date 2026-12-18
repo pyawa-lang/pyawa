@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-69`：宿主函数签名（`pa_type_expr` 句柄版）的边界运行期验收**（round 272）。
 //!
 //! 本轮钉 PLAN 验收的 ②–⑦（①"检查期抓错"属编译期调用点检查，下一轮；见台账）：

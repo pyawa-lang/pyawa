@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-46`**：`pa.h` 必须能被 **C 与 C++** 同时包含。
 //!
 //! 这里做的是**真编译**（`cc -c` 与 `c++ -c`），不是文本扫描：`extern "C"` 守卫写漏了，

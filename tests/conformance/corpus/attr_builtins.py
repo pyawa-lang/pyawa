@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 属性内建（第 148 轮）：getattr / hasattr / setattr 走真正的属性通道
 # （此前 getattr/hasattr 把对象当字典查 ⇒ 对非字典是 UB，实测会 abort ✗）
 class C:

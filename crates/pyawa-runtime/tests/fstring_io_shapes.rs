@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **f-string 相邻链／`ascii()`／`TextIOWrapper` 读路径**（task-19 第 3 轮 ✓）。
 //!
 //! 参照值由本机 `python3`（3.14）跑**同一段探针**取得 ✓（脚本见各 `const` ✓）。

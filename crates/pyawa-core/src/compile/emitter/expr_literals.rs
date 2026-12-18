@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `expr_literals` 域：字面量与容器显示（含推导式以外的常量形态）。
 
 use super::*;

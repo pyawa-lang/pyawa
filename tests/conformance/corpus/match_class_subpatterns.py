@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **类模式的子模式**（第 301 轮）：`case Point(x=0, y=0):`／`case Point(x=n, y=m):`／嵌套
 # `case Box(inner=Point(x=1)):`。形状照参照 `dis` 实测：`COPY 1; <类>; LOAD_CONST <关键字名元组>;
 # MATCH_CLASS <位置个数>; COPY 1; POP_JUMP_IF_NONE <不命中>; NOT_TAKEN; UNPACK_SEQUENCE <总数>`

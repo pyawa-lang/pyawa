@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 宿主事件循环与协程驱动（ADR-005，accepted）
 
 **状态**：`accepted`＋**S 系列已实现**（2026-11-21，用户拍板：采用 **L2＝宿主拥有事件循环** 为长期架构目标；

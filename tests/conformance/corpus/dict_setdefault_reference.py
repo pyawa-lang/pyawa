@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`dict.setdefault` 的引用账**（第 297 轮真 bug 修复）：返回值那一份要**自己 retain**。
 # 先前 `setdefault(key, 默认值)` 直接返回借来的实参 ⇒ 调用方释放结果时把**字典里那一份**也放掉
 # ⇒ 值在仍在字典里时就被释放（`PYAWA_QUARANTINE=1` 会当场报"对已释放对象 incref"）。

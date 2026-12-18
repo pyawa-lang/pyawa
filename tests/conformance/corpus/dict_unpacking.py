@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **字典显示里的 `**` 解包**（第 293 轮）：`{**a, **b}`／`{"z": 0, **a, "w": 3}`。
 # 参照 `dis` 实测：每串连续键值对一条 `BUILD_MAP n`、每个 `**` 一条 `LOAD; DICT_UPDATE 1`
 # （`Lib/functools.py:345` 的 `{**func.keywords, **keywords}` 就是它，那一族跨 functools／logging／

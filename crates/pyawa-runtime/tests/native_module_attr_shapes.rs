@@ -1,4 +1,6 @@
 #![cfg(unix)] // 平台专测：直接依赖 Unix provider（POSIX fs/net/clock）或 Unix API。
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! **原生可调用对象的 `__module__` 来源模块**（task-6／缺口2）的端到端验收。
 //!

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`TS-46` 可空类型标注 `T?`**（扩展模式；等价于 `T | None`；纯 Python 模式必须 `SyntaxError`，`BC-15`）。
 //!
 //! 验收口径（任务书 ①-⑤）：

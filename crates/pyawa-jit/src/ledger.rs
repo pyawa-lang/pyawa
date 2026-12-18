@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 阶段 2 的台账：`jit_token` → 执行次数与最近一次判定。
 //!
 //! 落点按 `DESIGN-JIT` §4.6 方案 A：`thread_local!` 私有表、以 `jit_token` 为索引。

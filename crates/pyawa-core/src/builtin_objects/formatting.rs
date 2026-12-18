@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 本文件是 `builtin_objects` 的 `formatting` 域：`__format__` 的原生实现与类型级描述符（`getset_descriptor`／`GenericAlias` 一族）。
 //!
 //! 从单文件 `builtin_objects.rs` **原样搬来**（纯移动，逐行一致）；父模块 `pub use` 再导出

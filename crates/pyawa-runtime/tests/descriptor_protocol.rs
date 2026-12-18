@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **类型级描述符专项**（`P3-17` 同族 ＋ `functools.wraps.__name__` 的正路）：两侧逐行一致。
 //!
 //! 覆盖三组行为（参照值由本机 `python3` 3.14.4 跑**同一段脚本**取得，逐行对拍 ✓）：

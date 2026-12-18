@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use core::cmp::Ordering;
 
 /// `hash` 用的模数：`2^61 - 1`（参照实现的 `_PyHASH_MODULUS`）。

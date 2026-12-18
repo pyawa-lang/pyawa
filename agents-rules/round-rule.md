@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 轮次规则
 
 > 轮次是资源，落地才是产出。本文件规定"一轮允许怎么用、什么算违规、谁能判"。

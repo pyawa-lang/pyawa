@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`operator.itemgetter`**（第 308 轮）：返回一个可调用对象 —— 本层用"绑定方法"形态承载那几个
 # key（与 `[].append` 同一套机制）。参照语义：一个 item ⇒ 单个值；多个 ⇒ 元组；
 # **零个 ⇒ 构造时就报** `TypeError: itemgetter expected 1 argument, got 0`。

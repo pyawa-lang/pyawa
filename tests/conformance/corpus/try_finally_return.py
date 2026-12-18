@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # try/finally：finally 必须在 return 之前跑（语义；`hits[0]` 观测副作用）
 hits = [0]
 def f():

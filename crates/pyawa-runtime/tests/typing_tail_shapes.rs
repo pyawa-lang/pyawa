@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **typing 尾链**（task-25）：`vars`／`dict.update(**kwargs)`／生成器表达式的闭包／
 //! `isinstance` 的元类钩子／`typing.List[int]`／`importlib.metadata`。
 //!

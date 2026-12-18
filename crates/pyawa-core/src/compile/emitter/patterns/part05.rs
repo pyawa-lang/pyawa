@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 推导式目标里的名字（按书写顺序，递归 ✓）——保存／还原那几个块用 ✓。
 pub(crate) fn collect_comprehension_target_names<'a>(

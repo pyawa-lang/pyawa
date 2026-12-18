@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `P3-15` 的第一张表：`unidata_version` 锁定 ＋ 通用类别区段表（`CM-13`／`CM-22`／`CM-24`）。
 //!
 //! 表本身是**生成产物**（`tools/gen_unicode.py` 探测参照实现导出）；这里验三件事：

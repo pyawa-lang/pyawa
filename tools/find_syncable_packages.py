@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**整包判一次**（`P3-26`）：上游"整包缺席"的包里，哪些**现在就能搬**。
 
 `tools/find_syncable.py` 判的是**单个模块**（一次一枚 ✗）⇒ 顶层单文件 43/157 之后就上不去了 ✓

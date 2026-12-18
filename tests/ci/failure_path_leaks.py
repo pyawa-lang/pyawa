@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**失败路径的 GC 收支探针集（task-16 D）** —— 引用泄漏的可复跑判据。
 
 背景（`docs/rounds/04-post-m6-01.md` round 171 起、`NEXT` 的"同族泄漏（已量化）"）：

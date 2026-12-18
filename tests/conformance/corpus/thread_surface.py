@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`_thread` 的模块级面**（第 333 轮）：`Lib/threading.py` 在**模块级**就取这些名字
 #   （`_start_joinable_thread = _thread.start_joinable_thread` 等）⇒ 名字不全就直接 ImportError；
 #   上限榜上 43 个模块卡在 `_thread`。本轮的补充：`start_joinable_thread`／`_make_thread_handle`／

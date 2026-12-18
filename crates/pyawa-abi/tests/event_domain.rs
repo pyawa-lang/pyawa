@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **S3（`ADR-005`）**：`event` 能力域注册（`PA_DOMAIN_EVENT`）＋域计数（`PA_ABI_MINOR` 16）。
 //!
 //! 只验 ABI 注册面与三态错误；不启动宿主循环（S3 的参考宿主在 C 侧）。

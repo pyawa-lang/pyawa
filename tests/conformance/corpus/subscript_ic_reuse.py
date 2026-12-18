@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 阶段 0 的下标形状 IC：同一 `BINARY_OP`／`STORE_SUBSCR` 点在不同容器类型间换路线，
 # 以及类字典变更后必须重新判定（ADR-006 阶段 0 的语义回归）。
 import collections

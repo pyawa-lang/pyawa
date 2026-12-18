@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`http.server` 的 SIGSEGV 回归**（第 412 轮，task-24 ✓）——两侧逐行一致、且不许崩。
 //!
 //! 根因（gdb 钉出来的）：`itertools.chain` 的 stdlib 原生把**借用的实参**直接交给

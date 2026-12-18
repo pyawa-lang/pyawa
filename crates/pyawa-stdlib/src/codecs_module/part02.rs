@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`unicode_escape`／`raw_unicode_escape` 的转义字符串解码**（round 117 真缺口）：
 /// 参照的这两个 codec 由 C 的 `escape_decode` 实现 ✓。本层先前只挂名字、调用报

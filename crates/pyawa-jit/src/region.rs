@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **第二层 JIT（loop-region）的编译期候选提取与合成 Plan。**
 //!
 //! 目前只接收**纯整数 `while` 循环**：循环内的指令必须是整帧白名单的纯 int 子集；

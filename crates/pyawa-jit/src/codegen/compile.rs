@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use cranelift::codegen::ir::UserFuncName;
 use cranelift::prelude::*;
 use cranelift_frontend::FunctionBuilderContext;

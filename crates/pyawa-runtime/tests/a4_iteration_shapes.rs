@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P3（round 300）**：用户迭代器协议＋内建迭代器链接入挂起内核。
 //!
 //! P3 起：

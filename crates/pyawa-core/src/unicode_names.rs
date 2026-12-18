@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **Unicode 名字表**（C2 冷门语义：`\N{…}` 具名转义）—— 数据由 `tools/gen_unicode_names.py` 生成。
 //!
 //! 口径（全照参照 CPython 3.14.4 实测 ✓）：

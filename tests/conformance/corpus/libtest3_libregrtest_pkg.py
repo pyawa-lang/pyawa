@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `MS-13` ② 的 `Lib/test/` 语料：`Lib/test/libregrtest/__init__.py`（包驱动）。
 import test.libregrtest as m
 

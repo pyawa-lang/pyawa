@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_struct` 真实现**（第 725 轮 ✓；此前是"名字齐、调用报未接线"的占位 ✗）。
 //!
 //! 覆盖面：字节序／对齐前缀 `@ = < > !` ✓、格式字符 `x b B ? h H i I l L q Q n N e f d s p`

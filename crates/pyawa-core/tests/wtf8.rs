@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **WTF-8 编解码**（P3-38 S1）的**往返／边界／错误**测试。
 //!
 //! 规范口径见 `crates/pyawa-core/src/wtf8.rs` 的模块文档：WTF-8 ＝ UTF-8 的超集，**允许

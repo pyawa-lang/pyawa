@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 从 `parse_statements` 的 `Some(Lexeme::Def)` 分支原样搬入。
 pub(crate) fn parse_statement_def(lexed: &Lexed, cursor: &mut usize, depth: usize, decorators: Vec<Expression>, decorators_first_line: Option<u32>, async_def: bool, statements: &mut Vec<Statement>) -> Result<StatementFlow, CompileError> {

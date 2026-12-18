@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **迭代协议里的异常必须原样传播**（round 58）。
 //!
 //! 落地：`Instance::iterable_items` 改成 `Result<Option<Vec<…>>>`——先前迭代中途 `Err(_) => break`

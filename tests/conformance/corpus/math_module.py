@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`math`**（第 336 轮）：纯 Rust `f64` ⇒ 不碰平台、不碰能力域（`CX-4`）。
 # 上限榜上 `ModuleNotFoundError: No module named 'math'` 那一族卡它；`Lib/` 里大量模块导入期就取它的名字。
 # **口径照参照实测**：`floor`／`ceil`／`trunc` 返回 `int`；定义域错的消息逐条量过（3.14 的措辞比

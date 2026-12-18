@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # list/tuple 迭代的 total += loop_var 块融合（W6-7）语义钉子。
 xs = [1, 2, 3, 4, 5]
 total = 0

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_winapi`／`_overlapped` 的最小真实语义**（`PLAN §12.24` 真实语义第二批；`windows` 目标）。
 //!
 //! 端到端走 ABI（`paL_newstate` 便利路径会安装真实面；裸 ABI 宿主仍是 stdlib 诚实桩）：

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_opcode` 的 Rust 侧实现（`docs/SPEC-bytecode.md` §2.1、§8；`BC-27`／`BC-30`…`BC-42`）。
 //!
 //! 纯函数 ＋ 纯数据：**不依赖**其他 crate，也不碰 `std` 的平台能力（`CX-4`）。

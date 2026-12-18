@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! task-46 的 core 小格批（端到端：真编译→执行，不是只测 Rust 助手）：
 //! ① 异常子类 MRO 面；② `bytes.ljust`／`rjust`／`center`；③ `set.union`（core 版）；
 //! ④ 函数 `__dict__`（类体换 `co_qualname` 时不能丢）；⑤ dict 的不可哈希键要报 `TypeError`。

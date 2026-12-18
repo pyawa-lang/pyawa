@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **在类型对象上取 dunder**（第 310 轮）：`Lib/collections/__init__.py:120` 的
 # `dict_setitem=dict.__setitem__` 就是它（那一族 31 个模块）。本轮把两处补上：
 # - `dict` 的 `__getitem__`／`__setitem__`／`__delitem__`／`__eq__`（**未绑定**：接收者在第一个实参）；

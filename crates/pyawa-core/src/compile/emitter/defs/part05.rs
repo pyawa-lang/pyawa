@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **一个单元里"按全局／命名空间读"的名字** ✓（`LOAD_GLOBAL`／`LOAD_NAME` 的 oparg ✓）——
 /// 闭包分析只能用它，**不能**用 `unit.names` ✗：`co_names` 把**属性名**（`LOAD_ATTR`）也收在同表 ✓

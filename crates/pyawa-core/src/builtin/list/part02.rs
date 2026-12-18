@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// `list.pop` 的下标转换（`PyNumber_Index` 的最小面 ✓）：
 /// - `int`（含 `bool`）⇒ 快路径 ✓；

@@ -1,9 +1,13 @@
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 [package]
 name = "pyawa-abi"
 description = "Pyawa 稳定 C ABI：栈式线格式、不透明句柄、catch_unwind 边界"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 # 对外出口要驱动一个 `Instance`（`AB-55`；依赖边已在根 `Cargo.toml` 与 `REQUIREMENTS.md` 里写明）

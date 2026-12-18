@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // 官方浏览器宿主（docs/RELEASE.md「Web（浏览器，WASM）宿主」）。
 //
 // 只做三件事：按协议载入旁边的 pyawa_runtime.wasm、配上 pyawa_host 七条 import、

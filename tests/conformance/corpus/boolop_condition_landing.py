@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **布尔条件的落点**（第 361 轮真 bug 修）：`emit_test_bare` 的布尔运算分支先前把**外层传进来的**
 # `cleanup` 丢掉 ✗ ⇒ 外层那个跳转标签没人落点 ⇒ 收尾断言 `跳转目标标签 N 从未落点` ⇒ **编译期 panic** ✓
 # （`import textwrap`／`argparse`／`asyncio` 一族都崩在这里 ✓，上限榜 `-6`（SIGABRT）族的一大半 ✓）。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`array` 的面（`task-18` ✓）**：`multiprocessing` 族的下一道 C 模块闸。
 //!
 //! 口径（两侧逐行一致 ✓）：

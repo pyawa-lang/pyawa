@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`pyawa check [--format=json] <文件…>`**（PLAN §10.1；LSP 线①）：**只编译不执行**。
 ///

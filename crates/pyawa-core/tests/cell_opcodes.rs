@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **cell 族指令**（`BC-45`）的验收：`MAKE_CELL`／`LOAD_LOCALS`／`STORE_DEREF`／`LOAD_DEREF`。
 //!
 //! 这是**类体带 `def`** 那条路径要用的形状（参照实测：类体序言后 `LOAD_LOCALS; STORE_DEREF 0`，

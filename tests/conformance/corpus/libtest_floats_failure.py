@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `MS-13` ② 的 `Lib/test/` 语料：正文逐字取自
 #   Lib/test/support/testcase.py 第 1、31–53 行（`FloatsAreIdenticalMixin` 的失败路径）
 # 其余为脚手架。

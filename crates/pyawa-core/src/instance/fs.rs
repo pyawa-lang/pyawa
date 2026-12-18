@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Instance` 的 `fs` 能力域方法（VM 侧 POSIX 适配层）。
 //!
 //! 调用方（stdlib 的 `_io`／`posix`）只管文本层与编码；**平台**在提供者那边（`CX-4`）。

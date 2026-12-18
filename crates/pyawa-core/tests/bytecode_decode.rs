@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 码元解码的可测性质（`docs/SPEC-bytecode.md` §8.2／§8.3：**BC-32**…**BC-36**）。
 //!
 //! 端到端 `dis` 反汇编（`T-BC-12` 的后半）要等 M2 的 import 系统；这里钉的是**偏移算术**

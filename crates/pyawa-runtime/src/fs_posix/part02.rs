@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// `read(file, n)` ⇒ 实际读到的字节数经 `out_len` 带回。
 #[allow(unsafe_code)]

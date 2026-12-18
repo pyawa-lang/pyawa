@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **多个 `*` / `**` 实参**（第 326 轮，照参照实测）：`f(*a, *b)` ⇒
 #   `BUILD_LIST 0; LOAD a; LIST_EXTEND 1; LOAD b; LIST_EXTEND 1; CALL_INTRINSIC_1 6`；
 # 有前置位置实参时 `BUILD_LIST` 的个数换成它们。先前那一支直接报"多个 `*` 实参尚未接线"

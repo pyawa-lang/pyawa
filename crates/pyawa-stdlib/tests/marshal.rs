@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `marshal`（**`CM-27`**：自有格式 ＋ 自己的版本号，`loads(dumps(x))` 往返一致）。
 //!
 //! 义务边界照规范原文：**必须存在且自洽**、API 面（`dump`／`dumps`／`load`／`loads`／`version`）

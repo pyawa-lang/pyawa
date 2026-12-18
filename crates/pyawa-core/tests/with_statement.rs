@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`with` 语句**（上下文管理器协议）：`LOAD_SPECIAL` ＋ `WITH_EXCEPT_START`。
 //!
 //! 发射骨架是**照参照实测**抄的（`tools` 之外的探针，见提交说明）：

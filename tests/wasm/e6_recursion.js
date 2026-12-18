@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // **E6 验收：显式帧栈下的深递归（`PLAN §12.22` S4／§12.21 E6 扩展）**。
 //
 // wasm 的原生栈比宿主更小；S2 把"脚本→脚本调用"改成**堆上的显式帧栈**后，深度 900 的合法递归

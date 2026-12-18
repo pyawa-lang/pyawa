@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Spike A：宿主驱动协程（不改 ABI，2026-11-21）
 
 - **问题**（`ADR-005`）：宿主能否在本机事件循环里驱动脚本生成器/协程，而不改产品 ABI？

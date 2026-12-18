@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 内建指令（`CALL_INTRINSIC_1`）与普通迭代器的 `SEND`（`docs/SPEC-bytecode.md` §10）。
 //!
 //! 实测：

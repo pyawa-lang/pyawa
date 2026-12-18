@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P5a-2b（round 307）**：`sorted`／`list.sort`／`min`／`max` 的 key 阶段接入挂起内核。
 //!
 //! key 回调（脚本）逐项走 `NativePlan::Key` 续点，不再嵌套 `execute`；keys 收齐后由

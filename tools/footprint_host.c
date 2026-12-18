@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /* 足迹测量宿主（M1 ② 的裸档 ＋ M5 `P3-28` ③a 的单进程多实例档）。
  *
  * 三种模式，都只采数、不打结论（口径写在 `tools/measure_footprint.py` 的报告里）：

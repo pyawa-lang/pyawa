@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 pub(super) fn step_get_iter<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, opcode_number: u8) -> Result<Step<'a>, ExecError> {
                     // 实测：GET_ITER 净 0（弹被迭代对象、压迭代器）；语义全在 `iter_value` 里

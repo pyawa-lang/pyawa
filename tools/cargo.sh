@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **带可写 `CARGO_HOME` 的 cargo**（第 561 轮实测 ✓）。
 #
 # 为什么必须有它 ✓：默认 `CARGO_HOME=~/.cargo` 在**工作区之外** ✗ ⇒ DSH 文件沙箱（`workspace-write` ✓）

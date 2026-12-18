@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /* **P0-3 宿主 loop 参考适配器（Linux）**：真实 `poll(2)` 事件源＋任务表＋超时，
  * 并用宿主自己的循环驱动含 `await` 的协程（S3）。演示的场景：
  *   1. **正常完成**：脚本 `await` 宿主对象 ⇒ VM 让出 token（此处＝真实 fd），宿主 loop 用

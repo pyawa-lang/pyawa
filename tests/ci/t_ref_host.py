@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**通用参考宿主的可执行验收**（PLAN 收口后下一阶段 ④；2026-11-13）。
 
 判据：`examples/reference_host.c` —— **与宿主身份无关**的 C 宿主示例 —— 必须

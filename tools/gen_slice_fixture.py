@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测**切片语义，导出 `crates/pyawa-core/tests/fixture-slice-3.14.json`。
 
 `P1-12` 点名的"索引／切片"要 `slice` 类型（`TS-42` 把它排 M3+）；切片语义**跨类型共用**

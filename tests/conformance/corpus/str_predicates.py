@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`str` 的一批谓词与变换**（第 344 轮）：`isupper`／`islower`／`isnumeric`／`isdecimal`／
 # `isalnum`／`swapcase`／`casefold`／`expandtabs` —— `Lib/` 里到处都是，先前一律 AttributeError。
 # **如实登记的偏差**：`isnumeric` 按 Rust 的 `char::is_numeric`（与 Unicode Nd/Nl/No 大致同口径，

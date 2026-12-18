@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`atexit` 最小面** ✓（task-22 ✓）：参照里它是 **C 模块** ✗（上游没有 `Lib/atexit.py` ✓）
 //! ⇒ 本层按 Rust 侧模块落地 ✓（与 `sys`／`_sre` 同款装配 ✓）。
 //!

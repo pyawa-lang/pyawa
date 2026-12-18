@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`D1`（round 289）：原生回调预算（`PYAWA_NATIVE_DEPTH`）的 CLI 行为**。
 //!
 //! 背景：`PLAN §12.22` S2 后脚本→脚本调用走显式帧栈，但「内建/协议 → 脚本回调」仍靠 Rust

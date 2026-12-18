@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 > 本卷是 `docs/ROUNDS.md` 分卷台账之一（**非规范**、只增不改；卷目见该索引）✓
 > 覆盖 **M3 会话 05**（Lead＋队员团队模式）：task-26（形参 cell 快路 ⇒ `importlib.resources` 一族）、
 > task-27（行内 suite 源末无换行 panic——不变量 3 素材）、task-28（C ABI 边界补全＋CX-11 机械化守卫）、

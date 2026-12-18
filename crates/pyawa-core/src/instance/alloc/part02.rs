@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Instance {
     /// **W4b-4**：`rc==1`、精确 int、非单例区间、`Small(old)` 时原地改载荷。

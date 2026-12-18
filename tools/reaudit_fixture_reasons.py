@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**复核所有「未对齐」登记**：临时全部放开真比对 → 逐条实跑 → 只把**真差异**留回去。
 
 为什么值得做：功能往前推进之后，早先的登记**可能已经失效**（第 55 轮用差分工具捞回两条 ✗→✅）。

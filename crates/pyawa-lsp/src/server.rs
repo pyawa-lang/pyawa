@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **LSP 服务主体**（stdio ＋ `Content-Length` 帧的 JSON-RPC 2.0）。
 //!
 //! v1 范围（与 `crates/pyawa-lsp/README.md` 一处真相）：`initialize`／`initialized`／

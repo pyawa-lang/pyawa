@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **序列重复 `*`**（第 305 轮接）：`str`／`list`／`tuple`／`bytes` 乘整数，**两个方向都认**；
 # 次数为 0／负数 ⇒ **空序列**；整数乘整数仍走整数那条路（这里是回归哨）。
 # 动因：`Lib/` 里 `"-" * 40` 这类遍地都是，实测第一处撞上的是 `traceback.py` 的 `f"{'a' * 3}"`

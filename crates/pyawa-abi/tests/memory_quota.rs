@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **每实例内存配额 ABI 钩子**（`AB-65`／`AB-66`）的验收。
 //!
 //! 口径：宿主经 `pa_set_memory_limit` 设上限；超限 ⇒ 脚本里抛**可捕获的** `MemoryError`

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # int 方法面（第 195 轮）：to_bytes / bit_length
 # 以及 startswith / endswith 接受字符串元组（同轮）
 assert (255).to_bytes(2, "big") == b"\x00\xff"

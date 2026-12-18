@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 两个字典**共享同一个键对象**时的引用计数（很常见：同一个字符串当键出现在多处）。
 //!
 //! 这个用例是从类创建那条路里逼出来的：`__build_class__` 把类命名空间里的键**原样**放进

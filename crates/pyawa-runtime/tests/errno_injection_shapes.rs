@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **仪器护栏：`pa_create` 必须注入宿主 `errno` 表**（task-20 ✓，P0 修复的回归）
 //!
 //! 背景（`target/recon/type_method_descriptors.md` §8）：判据①／上限 census 的被测入口是

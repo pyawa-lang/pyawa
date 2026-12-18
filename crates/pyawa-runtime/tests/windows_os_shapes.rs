@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **Windows `os`／`sys.platform` 形状测试**（`PLAN §12.20` W5；只在 `windows` 目标编译）。
 //!
 //! 端到端走 ABI（**不经 CLI**）：`paL_newstate`（Windows 组合根 = 真实 fs／clock／net 能力 ＋

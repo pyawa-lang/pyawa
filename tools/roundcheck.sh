@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **整轮验收（并行版）**：慢档十项闸门 ＋ 官方全量 survey **同时**跑（2026-11-09 用户批准提速）。
 #
 # 用法：tools/roundcheck.sh                # release；survey 默认 --jobs 4（避免和闸门抢核）

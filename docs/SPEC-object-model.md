@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 baitang-bt
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # SPEC — 对象模型
 
 > 规范性文件 · 状态：M1 前置规格 v0

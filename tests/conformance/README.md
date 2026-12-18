@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # tests/conformance — 与 CPython 对拍
 
 `DESIGN.md` §12 M6 的靶子。判据已定于 `docs/PLAN-milestones.md`

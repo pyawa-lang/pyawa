@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`dict.__or__(self, other)`（PEP 584）**：两边都是 dict 族 ⇒ 新字典（右侧覆盖 ✓）；
 /// 否则 `NotImplemented` ✓（`a.__or__(None)`／`()`／`"BAD"` ✓）。

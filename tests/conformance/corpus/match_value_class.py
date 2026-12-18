@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`match` 的值模式与类模式**（第 300 轮）：`case Color.RED:` 与 `case str():`。
 # 判定形状照参照 `dis` 实测：值模式与字面量模式同形；类模式走
 # `COPY 1; <类>; LOAD_CONST (); MATCH_CLASS 0; COPY 1; POP_JUMP_IF_NONE <清理>;

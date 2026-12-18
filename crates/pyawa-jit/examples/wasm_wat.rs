@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! P1 调试工具：把一个 `.wasm` 文件打成 WAT。
 //!
 //! 用法：

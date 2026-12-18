@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `BC-4` 的 `co_*` 是**计算型属性**：走 `OM-11` 的 `getattr` 槽（不是类型字典里的常量），
 //! 所以这一族同时验两件事——属性通道接对了，`co_*` 的值也对。
 //!

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **带括号的 `with`**（第 299 轮接）：`with (a as x, b as y):` —— 3.10 起合法，
 # 括号只是分组；`Lib/test/support/__init__.py:2943` 正是它（那一族 26 个模块）。
 # 含多行、尾随逗号两种写法。

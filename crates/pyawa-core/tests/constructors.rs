@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `NewFn` 槽的**行为级**验收（`OM-11` 扩的 ②(b) 批次）。
 //!
 //! 第 176 轮把 `NewFn` 的签名改成 `Result`，第 177 轮给 `int_new` 落了真实转换与**照实测**的失败消息。

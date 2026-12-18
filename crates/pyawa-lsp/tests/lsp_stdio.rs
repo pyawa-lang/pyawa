@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **LSP MVP 端到端验收**（PLAN §10 梯②）：真起 `pyawa-lsp` 子进程，走 `Content-Length` 帧：
 //! 初始化 → 打开错误 `.pyawa` ⇒ ≥2 条 `publishDiagnostics` → `didChange` 修正 ⇒ 0 条 →
 //! `hover` 命中声明类型 → `.py` 只有语法类诊断 → `shutdown`／`exit` 干净退出。

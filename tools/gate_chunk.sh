@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **分块闸门**（round 132）：本会话单条命令约 600 s 上限 ⇒ `tools/slowcheck.sh` 整体（800+ s）跑不完。
 # 用法：`tools/gate_chunk.sh small|stability|heap|conformance`
 #   small        步骤 0/1/2/4/7/8(+12)：release 构建、cargo check（0 警告）、compile 逐字节、check.py、夹具、语料下限、失败路径 GC 探针、宿主可用性探针

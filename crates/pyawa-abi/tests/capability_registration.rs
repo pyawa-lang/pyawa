@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`CP-30` 注册时校验**（＋ `AB-41` 的版本兼容矩阵在能力接口这一面的落地）。
 //!
 //! `pa_setcapability` 在**注册那一刻**读宿主域 vtable 的公共头 `(version, size)`（所有域 vtable

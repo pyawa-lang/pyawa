@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`T-BC-18`**：参数绑定的错误消息与参照实现**逐字一致**（`BC-56`）。
 //!
 //! 期望值来自 `tests/fixture-argbind-3.14.json`（`tools/gen_argbind_fixture.py` 从参照导出，

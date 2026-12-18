@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **链式比较里的 `is`／`in`**（第 327 轮）：这两个族**没有** `COMPARE_OP` 的 oparg，而链式比较的
 # 两条发射路径都直接 `.expect()` 取 oparg ⇒ **内部 panic** ✗（实测 `if a == b is c:` ✓）——
 # 上限诊断里"状态 1、无 errmsg"那一族 29 个模块的真身就是它 ✓（本轮给 panic 文本做了回填，

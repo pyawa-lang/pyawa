@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /* Pyawa 稳定 C ABI —— 单一公开入口头（AB-45；能力域 vtable 布局在伴随头 pa_capabilities.h）。
  *
  * 权威清单：docs/SPEC-c-abi.md §15。函数总数必须 ≤ 120（AB-1）；

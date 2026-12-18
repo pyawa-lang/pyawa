@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`round` 接上浮点面**（第 337 轮）：先前只接整数 ⇒ `round(2.5)` 直接 TypeError ✗
 # （第 336 轮做 `math` 时自己撞上的 ✓）。
 # 口径**逐条量过**（3.14 实测）：不给 `ndigits` ⇒ 返回 `int`（半数取偶：2.5⇒2、3.5⇒4、-0.5⇒0 ✓）；

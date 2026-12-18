@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`sys.getsizeof(object[, default])`**（P3-38 S3e-3，task-67）：
 /// 先走用户类的 `__sizeof__` 协议（参照同一协议）；没有就走**本实现**的真实占用口径

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 类体（不含 `def` 的那一档）能跑完：类创建**要读模块的 `__name__`**（类体序言），
 # 所以这一条同时盯着 `pa_exec_string` 的"补 `__name__ = '__main__'`"那半。
 #

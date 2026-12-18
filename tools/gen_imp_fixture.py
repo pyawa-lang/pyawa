@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测** `_imp` 的可观测面，生成：
 
 - `crates/pyawa-stdlib/tests/fixtures/imp.rs`：对拍夹具

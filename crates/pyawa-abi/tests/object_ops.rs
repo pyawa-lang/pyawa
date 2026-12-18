@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-75`／`AB-78`**：`pa_set_object_ops` 三形态＋投影等价差分（`T-AB-12`／`T-AB-14`）。
 //!
 //! 覆盖：类型/实例/模块挂钩子（每对象一份、互不外溢、`NULL` 清除）、`pa_set_type_ops` 是

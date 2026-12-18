@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **绑定方法打印不应野读**（第 269 轮 ✓）：被绑的函数可能是 **native**
 //! （`builtin_function_or_method` ✓，没有 `code()` ✗）—— 先前 `method_repr` 一律按
 //! `FunctionObject` 取 `code()` ✗ ⇒ 把 native 载荷当 `CodeObject` 读 ⇒ 野读

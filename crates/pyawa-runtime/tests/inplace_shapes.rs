@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`set`／`dict` 的就地位运算族**（task-4 ✓；立据＝`sysconfig/__init__.py:165` 的
 //! `_INSTALL_SCHEMES |= {…}` 一族，上游 overlay 口径下压着 42 个模块 ✓）。
 //!

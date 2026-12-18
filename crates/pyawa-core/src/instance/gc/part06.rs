@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Instance {
     /// **新增一份引用**并交回同一对象（给"按原样返回实参"的原生函数用，`OM-16`）。

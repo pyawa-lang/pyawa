@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`for x in values`（精确 list/tuple）改写**：改写成隐藏下标的 while，
 //! 容器长度在进帧时由 Rust 侧填进隐藏槽。
 

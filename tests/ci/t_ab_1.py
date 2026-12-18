@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**`T-AB-1`**：一个 **≤50 行**的 C 程序完成 `PLAN-milestones.md` §6 的 M1 判据（`MS-21`）。
 
 判据：**创建实例 → 执行一段脚本 → 注入一个宿主函数 → 取回一个值**。示例是

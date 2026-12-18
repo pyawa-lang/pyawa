@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**§12.17 A3**：能力域 vtable 的 C ↔ Rust 布局一致性机检（需 `cc`）。
 
 判据（任一不满足即红）：

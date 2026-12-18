@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现导出 `min`／`max`／`sorted` 的结果，写成
 `crates/pyawa-stdlib/tests/fixtures/builtins.rs`（**Rust 源码**，不是 JSON）。
 

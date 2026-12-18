@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Frame {
     /// 热路径读局部槽（无 `RefCell` 借用旗；GIL 下单线程执行保证不别名）。

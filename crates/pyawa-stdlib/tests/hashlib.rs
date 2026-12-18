@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_hashlib` 最小面（round 20，task-44）的契约测试：**纯 Rust md5／sha1／sha256**。
 //!
 //! 期望值来自本机 `python3` 3.14.4 实测（标准测试向量）；测试只经公开的

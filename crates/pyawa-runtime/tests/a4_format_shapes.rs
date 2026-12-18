@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P4b（round 318）**：`format()`／f-string `!r`/`!s`/`!a`/spec 的用户回调挂起。
 #![allow(unused_unsafe)]
 

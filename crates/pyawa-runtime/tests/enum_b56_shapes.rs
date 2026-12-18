@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **enum B5＋B6 的回归抽例**（第 411 轮，task-22 ✓）——两侧逐行一致。
 //!
 //! 覆盖 B5 四格＋B6 换真本：

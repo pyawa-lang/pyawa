@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 带**原生递归深度**的 [`equality_public`]（容器逐元素比较；A-0）。
 pub(crate) fn equality_public_at(

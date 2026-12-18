@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 一项推导式目标的跨度（`UNPACK_SEQUENCE` 的位点用 ✓）。
 pub(crate) fn comprehension_target_span_of(target: &ComprehensionTarget) -> Span {

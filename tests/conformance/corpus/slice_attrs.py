@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # slice 的属性面（第 151 轮）：start / stop / step（省略的那段是 None）
 s = slice(1, 3)
 assert s.start == 1

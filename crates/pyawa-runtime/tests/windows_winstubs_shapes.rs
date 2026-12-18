@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **Windows-only C 模块的最小导入面**（`PLAN §12.24`；只在 `windows` 目标编译）。
 //!
 //! 背景：W6 的 conformance Windows 收敛里，剩余最大一类是 `asyncio`／`concurrent.futures`／

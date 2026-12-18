@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`function_attribute_descriptor.__set__(obj, value)`** ✓（写覆盖字段，**不**动实例字典 ✓）。
 pub(crate) unsafe fn function_attribute_descriptor_set(

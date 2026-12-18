@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl NativePlan {
     pub(crate) fn for_each_ref(&self, visit: &mut dyn FnMut(*mut Header)) {

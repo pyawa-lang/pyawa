@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `MS-13` ② 的 `Lib/test/` 语料：`StubClass` 正文**逐字**取自
 # `Lib/test/support/_hypothesis_stubs/_helpers.py`（第 2–25 行）；
 # `StubStrategy` 正文**逐字**取自 `Lib/test/support/_hypothesis_stubs/strategies.py`

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Diagnostics switches for the VM core (moved out of `instance.rs`).
 //!
 //! Each `PYAWA_*` switch is read in exactly one place here; hot paths only call

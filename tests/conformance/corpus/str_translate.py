@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`str.translate`**（第 351 轮）：`str.maketrans` 第 313 轮就接了 ✓，对拍时才发现 `translate` 缺 ✗。
 # 口径照参照逐条量过：表按**码位**（int）查 —— 查不到 ⇒ 原字符留下；查到 `None` ⇒ 删掉；
 # 查到 `str` ⇒ 换上去；查到 `int` ⇒ 换成那个码位。

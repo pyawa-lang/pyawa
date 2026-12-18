@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 #[allow(unsafe_code)]
 pub(crate) fn overlapped_read_file_into(

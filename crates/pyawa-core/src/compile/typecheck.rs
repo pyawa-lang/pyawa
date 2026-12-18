@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`TS-47` 的编译期一半**：静态赋值检查 ＋ `TS-48`（平台类型）＋ `TS-50`（类型收束）。
 //!
 //! 只在**扩展模式**（`.pyawa`，[`Mode::Extension`]）下由 [`compile`](super::compile) 调用；

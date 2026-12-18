@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`next()` 的 `StopIteration.value`**（round 294 旧 bug 修；独立于 A 路线）。
 //!
 //! 修因：`next(gen)`／`next(iterator)` 在生成器 `return` 收尾时把"推进结果"坍缩成

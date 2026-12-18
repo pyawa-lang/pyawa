@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 带**原生递归深度**的 [`hash_object`]（`tuple`／`weakref` 目标链／`frozenset`；A-0）。
 pub(crate) fn hash_object_at(

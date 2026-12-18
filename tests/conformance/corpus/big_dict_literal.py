@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **16 对以上的字典字面量**（第 282 轮）：参照在这里改用**增量**形态 ——
 # `BUILD_MAP 0` ＋ 每对 `key; value; MAP_ADD 1`（阈值 15／16 逐条 `dis` 实测）。
 # 本层先前一律 `BUILD_MAP n` ⇒ `n > 255` 直接报"尚未接线" ⇒ `Lib/encodings/aliases.py`

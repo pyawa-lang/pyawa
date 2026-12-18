@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 对象模型的可测性质（`docs/SPEC-object-model.md` §13 中本层已能成立的部分）。
 //!
 //! 每个测试在注释里标出它对应的 `OM-n`／`T-OM-n`；尚未能验证的项

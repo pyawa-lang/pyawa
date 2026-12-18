@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **挂账 bug 批A（一）**：`global X` ＋ 函数内的**绑定语句**（`import X`／`for X`／`with … as X`）
 //! ⇒ 读按局部、写按全局的**两张表不一致**。
 //!

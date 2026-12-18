@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 机器码缓存：每线程一个 [`JITModule`] ＋ `jit_token → 编译结果`（`DESIGN-JIT` §7）。
 //!
 //! 落点与台账同口径（§4.6 方案 A）：`Instance` 是 `!Sync`，同一实例的执行都在一个线程上，

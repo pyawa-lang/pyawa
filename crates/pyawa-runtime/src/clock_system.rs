@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `clock` 域的**真实机器实现**（`DESIGN.md` §7 的平台集中点）。
 //!
 //! 形状在 `pyawa-capabilities`（`CP-12`：那边只有类型与函数指针 ✓），本文件才是碰平台的一侧 ✓。

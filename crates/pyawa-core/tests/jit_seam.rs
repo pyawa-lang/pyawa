@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **ADR-006**／`docs/DESIGN-JIT.md` §4：JIT 接缝的两个槽位（阶段 1）。
 //!
 //! 阶段 1 只钉住"槽位存在、装了也不影响解释器"；**阶段 2 起**执行器在帧起点真的会问入口

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`match` 语句**（第 290 轮，最小面：字面量／捕获／通配／或 ＋ 守卫）。参照 3.14 对字面量模式
 # 不发 `MATCH_*`（`COPY 1; LOAD_CONST; COMPARE_OP 88; POP_JUMP_IF_FALSE`），
 # 所以最小面**不需要新指令**。`asyncio/__init__.py:54` 那种 `__getattr__` 分派就是它（35 个模块）。

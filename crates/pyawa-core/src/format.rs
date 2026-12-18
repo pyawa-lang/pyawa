@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `format(value, spec)` 的**受测子集**：`FORMAT_WITH_SPEC` 的默认行为。
 //!
 //! 语法（照参照实现）：`[[fill]align][sign][z][#][0][width][grouping][.precision][type]`。

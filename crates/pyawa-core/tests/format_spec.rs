@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `FORMAT_WITH_SPEC`（`f'{x:>5}'`）与 `__format__` 的默认实现。
 //!
 //! 实测的形状与消息（本机 3.14.4）：

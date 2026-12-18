@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P4b（round 305）**：A-1 repr worklist 的"元素 dunder 本身"挂起续跑。
 //!
 //! 改前：`container_repr` 对非内建容器元素同步调 `element_repr` ⇒ 用户 `__repr__` 嵌套

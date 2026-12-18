@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /* **通用参考宿主**（PLAN 收口后下一阶段 ④；2026-11-13）—— **与具体宿主身份无关**：
  *
  * 这不是"某个应用的宿主示例" ✗，而是**照抄即可**的规格级示例 ✓：一个最小的 C 宿主把

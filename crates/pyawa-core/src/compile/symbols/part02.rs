@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// lambda 体内**被赋过值**的名字（它们是 lambda 的局部，不是外层需求）。
 pub(crate) fn collect_lambda_local_names(

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Pyawa Rust 工作区
 #
 # crate 切分有一条硬依据：`docs/DESIGN.md` §7 原则 5 要求 **VM 核心 crate 不得依赖
@@ -30,3 +33,4 @@ members = ["crates/*", "tools/pyawa-build-gate"]
 version = "0.0.0"
 edition = "2024"
 publish = false
+license = "MIT OR Apache-2.0"

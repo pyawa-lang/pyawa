@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`dict` 的哈希索引 ＋ 迭代中改键的 `RuntimeError`**（`P3-41` round 42）。
 //!
 //! 背景：`test_dict` 的 `test_copy_fuzz`（10 万项建表 ＋ `d == d2`）与 `test_weakref` 都卡在

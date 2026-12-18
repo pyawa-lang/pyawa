@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **协程**（`§10` 生成器与协程族）：`CO_COROUTINE`（实测 `0x80`）＋ `GET_AWAITABLE` ＋ `SEND`。
 //!
 //! `await` 的发射骨架照参照实测：

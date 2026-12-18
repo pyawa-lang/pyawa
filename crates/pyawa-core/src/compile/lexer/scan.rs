@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 
 /// 标识符／字符串／f-string／bytes 前缀的扫描（原 `lex` 的字母分支）。

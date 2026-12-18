@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **序列字典序比较 ＋ `list.sort`**（task-23 ✓；立据＝`heapq.nsmallest`／`nlargest`）。
 //!
 //! ① `tuple`／`list` 的 `<`／`<=`／`>`／`>=`：逐元素字典序 ✓、一方是**前缀** ⇒ 短的小 ✓、

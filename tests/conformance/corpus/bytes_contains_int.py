@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`bytes` 的 `in` 与 `__contains__` 认整数那一档**（第 284 轮，照参照实测）：
 # `98 in b"b"` ⇒ `True`；`300 in b"ab"`／`(-1) in b"ab"` ⇒ `ValueError: byte must be in range(0, 256)`；
 # `"a" in b"ab"` ⇒ `TypeError: a bytes-like object is required, not 'str'`。

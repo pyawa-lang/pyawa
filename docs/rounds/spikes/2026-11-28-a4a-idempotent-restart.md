@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Spike A-4a：替代「每 opcode 一个续体」的幂等重启可行吗？（2026-11-28）
 
 - **问题**（`PLAN §12.22` 的 A 本体后续轮）：wasm 上「原生→脚本」每层嵌套一次 `execute` 就吃一层

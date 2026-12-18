@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测** `bytes` 的可观测面，导出 `crates/pyawa-core/tests/fixture-bytes-3.14.json`。
 
 `P1-12`（`TS-42` 的"M2 之后、M3 之前"档）：`bytes` 要挡住 `marshal`（`CM-27`）——所以它的

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 迭代族的可测性质（`docs/SPEC-bytecode.md` §10）。
 //!
 //! 栈纪律用**我们自己生成的 `stack_effect` 表**（数据来自 oracle）钉住，实测值是：

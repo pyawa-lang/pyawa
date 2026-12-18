@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # dev 历史去向图（alpha 迁移）
 
 本文回答“alpha 之前的 dev 去哪了”与“alpha 之后的 dev 怎么处理”。它是 `docs/migrations/alpha-dev-adoption.md` 的前置说明。

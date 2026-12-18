@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **异常 traceback 的帧保活／`__exit__` 的 `tb` 参数（task-14 #g）**：与 CPython 3.14.4 双侧对拍。
 //!
 //! **`FACE_SCRIPT`**：同一段探针在**本机 `python3` 3.14.4** 与 pyawa 上**逐行一致** ✓ ——

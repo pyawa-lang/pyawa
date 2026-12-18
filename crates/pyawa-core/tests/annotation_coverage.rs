@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **标注覆盖率与严格档位**（`SPEC-type-system.md` §10 的 `TS-23`／`TS-24`／`TS-25`；M5）。
 //!
 //! 钉住：①编译期算出（不跑脚本）②`TS-39` 的分列口径（位置参数／仅关键字／`*args`／

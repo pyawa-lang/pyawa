@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`x = yield`（`SEND` 取值形态）**——`PLAN-milestones.md` §12.1 的运行期验收。
 //!
 //! 修因：`statements_have_yield` 原先只下探 `return` 与裸表达式两种语句里的表达式 ⇒

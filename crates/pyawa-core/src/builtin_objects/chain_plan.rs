@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! **A-4 P3b2b**：FilterLike／starmap 的持久嵌套状态机（level/pending 协议）。
 //!

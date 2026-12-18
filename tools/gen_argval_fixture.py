@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """导出**逐指令 oparg 解码**的期望值夹具：`crates/pyawa-core/tests/fixture-argval-3.14.json`。
 
 `BC-59` 要求"对语料里出现的**每一条**指令，断言 `argval`／`argrepr` 与 `dis` 逐条一致"，

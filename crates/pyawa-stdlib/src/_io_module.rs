@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_io` 模块（**最小面**）：`sys.stdout`／`sys.stderr` 那类**文本流**的形状与
 //! `write`／`writeln`／`flush` ✓。
 //!

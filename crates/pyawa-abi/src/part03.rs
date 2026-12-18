@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`AB-75`**：给任意对象（类型／实例／模块）装**统一协议钩子** `pa_object_ops`。
 ///

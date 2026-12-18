@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Emitter {
     /// **`def f[T](…)` 的外壳**（task-24 步④，`dis` 逐条实测）：外层

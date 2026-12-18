@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 对象头（`docs/SPEC-object-model.md` §5，**OM-5**…**OM-8**）。
 //!
 //! 字段顺序即内存布局（`#[repr(C)]`），**OM-5** 要求所有对象以同一头部开头。

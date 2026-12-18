@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-68`：宿主设置每实例 `sys.path`**（`pa_setpath`）的验收。
 //!
 //! 判据（PLAN「钩子族实现需求」AB-68 五条）：

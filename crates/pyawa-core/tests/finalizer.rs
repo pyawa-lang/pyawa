@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **槽位回调执行器**（第一批的另一半）：
 //!
 //! - `__del__` 覆写（`OM-20` ①）：终结器按 **`TS-44`** 走**属性通道**找 `__del__` 并调用

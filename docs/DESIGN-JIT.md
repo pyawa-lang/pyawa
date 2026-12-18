@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 baitang-bt
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # JIT 引擎的外部化设计（ADR-006，accepted）
 
 **状态**：`accepted`（2026-12-09，`docs/DECISIONS.md` 的 `ADR-006`）。

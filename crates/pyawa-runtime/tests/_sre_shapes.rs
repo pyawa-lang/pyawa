@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_sre` 原始面的形状**（第 580 轮）——`re`（≈77 个模块）压在它上面 ✓，先把它钉住 ✓。
 //!
 //! 参照值全部由本机 `python3`（3.14）的 `re` **逐例实测**取得 ✓（`span()` 拼成同一格式 ✓）：

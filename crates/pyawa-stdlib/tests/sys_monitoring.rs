@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `sys.monitoring` 最小 **import 面**（round 19，task-39）的契约测试。
 //!
 //! 期望值全部来自本机 `python3` 3.14.4 实测（`sys.monitoring` 的 4 个工具 id、`events` 的 20 个

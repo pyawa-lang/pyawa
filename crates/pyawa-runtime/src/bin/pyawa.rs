@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `pyawa` 命令行入口（最小版；`PLAN-milestones.md` 第 4 条第 ① 项）。
 //!
 //! ```text

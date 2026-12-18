@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`pyexpat` 形状面**（`P3-37` 剩余，round 38）。
 //!
 //! 落地（`CM-6`：名字齐、真做不了的调用时如实报未实现）：

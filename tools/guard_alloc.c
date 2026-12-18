@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /* 护页分配器 v2（第 273 轮诊断用；LD_PRELOAD 挂上即可）：
    每块分配紧贴一页 PROT_NONE ⇒ 任何**越界写**当场 SIGSEGV ✓。
    v2 修：16 字节对齐 ✓（v1 因对齐错在 hashbrown 里崩 ✗）；并做**指针对照** ✓

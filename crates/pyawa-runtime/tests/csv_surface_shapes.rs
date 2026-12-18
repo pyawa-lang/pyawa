@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_csv`／`csv` 的面（`task-3` ✓）**：`PLAN-milestones.md` §12.3 的双侧对拍抽例。
 //!
 //! 口径（照 `signal_surface_shapes.rs`）：

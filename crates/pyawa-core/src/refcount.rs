@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 引用计数的 RAII 协议（`docs/SPEC-object-model.md` §7，**OM-16**…**OM-22**）。
 //!
 //! **OM-17** 要求 Rust 侧持有引用一律经守卫，**禁止**在业务代码里裸写 incref／decref；

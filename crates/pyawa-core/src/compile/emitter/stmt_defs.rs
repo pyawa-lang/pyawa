@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `stmt_defs` 域：定义语句（`def`／`class`／`type`）的发射。
 
 use super::*;

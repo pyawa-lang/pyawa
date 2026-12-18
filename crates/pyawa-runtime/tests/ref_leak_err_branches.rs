@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **核心运行期错误分支的引用泄漏判据回归（task-14 #f）**：用 `PYAWA_GC_LOG=1` 的收支做判据。
 //!
 //! 背景（`docs/rounds/04-post-m6-01.md` round 171/192/194/195）：

@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # alpha 迁移后的主线状态（2026-11-21）
 
 ## 已采用进 main（选择性采用）

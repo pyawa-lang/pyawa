@@ -1,4 +1,6 @@
 #![cfg(unix)] // 平台专测：直接依赖 Unix provider（POSIX fs/net/clock）或 Unix API。
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! **`exec_module_into_namespace`**（第 235 轮；`IM-31` 的 loader 那半 ✓）：
 //! 把模块源码装进**给定**的名字空间 ✓ —— 与 `can_locate_through_bridge`（只定位 ✓）配成一对，

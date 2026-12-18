@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **enum 换真货战役 B1–B3 的回归抽例**（第 410 轮，task-21 ✓）——两侧逐行一致。
 //!
 //! 覆盖：

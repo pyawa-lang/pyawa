@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **S3 修复验收**：同一宿主对象被多协程 await（不串态）、按协程取消、u64 token 精度。
 
 use core::ffi::c_void;

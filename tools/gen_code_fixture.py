@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """导出 code object 层面的**期望值**夹具：`crates/pyawa-core/tests/fixture-code-3.14.json`。
 
 `BC-55` 钉死了跳转目标的算法，`T-BC-17` 要求"与 `dis` 给出的 `argval` 逐条一致"；

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`weakref.ref` 的相等／哈希按"目标"算**（`P3-41` round 40 修 ✗）。
 //!
 //! 参照口径：`weakref.ref(a) == weakref.ref(b)` ⇔ 目标相等；`hash(ref(a)) == hash(a)`。

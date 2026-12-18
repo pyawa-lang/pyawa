@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **迭代协议**（`OM-11` 的 `iter` 槽位那一路）：`GET_ITER` 走 `__iter__`、迭代推进走 `__next__`。
 //!
 //! 此前只有 tuple／list／dict／set／str 的内建迭代器；这一组用例把"用户类型也能被 `for`"

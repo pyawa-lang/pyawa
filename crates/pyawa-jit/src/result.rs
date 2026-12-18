@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 两个 JIT 后端共用的**结果映射**：机器码／JS 交回的 `int` 载荷 → [`Value`]。
 //!
 //! 口径与解释器 `RETURN_VALUE` 一致（`OM-39`：单例覆盖到的值走内联，其余造新对象）。

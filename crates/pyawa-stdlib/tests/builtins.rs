@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `builtins` 纯计算面的契约测试（`§5.2.2`）。
 //!
 //! 每条断言对着"参照实现的行为"（数值与消息），期望值都是从本机 CPython 3.14.4 探出来的。

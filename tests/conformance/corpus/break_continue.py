@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # break／continue（第 223 轮）：语义按参照（指令流的块结构对齐待模型）
 total = 0
 for i in [1, 2, 3, 4, 5]:

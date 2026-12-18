@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_imp` 的契约测试（`SPEC-c-modules.md` §5.2.4）。
 //!
 //! 两件已落地的：`pyc_magic_number_token`（**自定值**，与参照**必须不同**）与 `is_builtin`

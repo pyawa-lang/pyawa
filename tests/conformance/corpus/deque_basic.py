@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`collections.deque`**（第 331 轮）：`Lib/collections/__init__.py` 的
 # `from _collections import deque` 那一行要的名字 —— 也是上限榜上
 # `ImportError: cannot import name 'deque' from 'collections'` × 18 个模块的卡点。

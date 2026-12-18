@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **类体注解声明 ⇒ `__annotate__`（PEP 649 惰性注解）**（task-21 第 1 轮 ✓）。
 //!
 //! 参照值由本机 `python3`（3.14）跑**同一段探针**取得 ✓。

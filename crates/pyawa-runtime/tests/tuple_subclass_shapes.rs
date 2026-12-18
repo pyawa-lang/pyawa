@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **内建容器子类的布局／`__new__`／迭代／描述符**（task-14 ✓）—— 与参照逐例对 ✓。
 //!
 //! 参照值由本机 `python3`（3.14）跑**同一段脚本**取得 ✓（脚本见各 `const` ✓）。

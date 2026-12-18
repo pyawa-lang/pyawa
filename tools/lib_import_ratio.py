@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """`M3` 判据① 的仪器：**上游 `Lib/**/*.py` 全量**里"能 import"的比例。
 
 判据原文（`docs/PLAN-milestones.md` §6 的 `M3` 行）：

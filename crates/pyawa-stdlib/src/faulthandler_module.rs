@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `faulthandler` 模块（P3-38 S3e-2，task-65）：**最小诚实面**。
 //!
 //! 参照 3.14.4 的 `faulthandler` 是**信号/致命错误**钩子：`enable()` 装 SIGSEGV/SIGFPE/… 处理器，

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `MS-13` ② 的 `Lib/test/` 语料：正文逐字取自
 #   Lib/test/support/_hypothesis_stubs/_helpers.py 第 27–43 行
 # 探针只比工厂缓存与基类初始化（`Stub.__name__` 赋值属另一条挂账）。

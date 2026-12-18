@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`dict` 视图**（round 115）：`dict.keys()`／`values()`／`items()` 交**视图对象** ✓
 //! （先前交普通 `list` ✗ ⇒ `d.keys() | {...}` 全部 `unsupported operand type(s) for ^: 'list' and 'list'` ✗
 //! —— `test_dict` 的 ~100 个错误 ✓）。

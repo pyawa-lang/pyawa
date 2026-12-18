@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 空 `*args` 的绑定（第 277 轮真 bug ✗）：没有多余位置实参时，`*p` 必须绑成**空元组** ✓
 # 先前 `locals[varargs_slot]` 的赋值整块写在 `if !extra.is_empty()` **里面** ✗ ⇒ 那一格从不绑 ✓
 # ⇒ 函数体里一读就报"未绑定局部" ✓（`Lib/posixpath.py` 的 `join(a, *p)` 与 `import site` 都撞在它上面 ✓）。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_io` 文本流输出面（P3-38 S3b-1，task-61）的契约测试。
 //!
 //! 写端字节面（`print`／`sys.stdout.write` 写 WTF-8）由 CLI 探针做 **xxd 逐字节**验收；

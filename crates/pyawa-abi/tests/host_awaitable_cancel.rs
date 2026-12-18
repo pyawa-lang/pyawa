@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **S3.1（`AB-89`）**：host await 的取消/销毁/throw 派发（INTERRUPT／DESTROY／THROW）。
 
 use core::ffi::c_void;

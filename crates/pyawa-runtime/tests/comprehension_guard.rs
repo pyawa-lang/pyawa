@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **推导式的回归护栏**（第 210 轮）：在修「条件里含调用」这一缺口之前，先把**已经对**的形态钉住 ✓。
 //!
 //! 已知缺口（本轮定位 ✓，**尚未修** ✗）：推导式的 `if` **条件里含函数调用**时，

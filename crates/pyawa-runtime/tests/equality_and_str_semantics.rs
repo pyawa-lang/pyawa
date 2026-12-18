@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`==`／`!=` 的特殊方法派发 ＋ 一批 `str` 方法的参照口径**（`P3-42` round 44）。
 //!
 //! 落地：

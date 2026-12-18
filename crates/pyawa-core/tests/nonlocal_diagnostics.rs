@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`nonlocal` 无外层绑定 ⇒ 编译期 `SyntaxError`**（task-12，缺口③a）。
 //!
 //! 参照口径（本机 `python3` 3.14.4 实测，逐例对拍；探针脚本：

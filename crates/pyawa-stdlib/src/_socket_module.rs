@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_socket` 模块（**P3-29 socket 战役第一轮** ✓）：`Lib/socket.py` 的 import 面。
 //!
 //! 上游 `socket.py` 在**导入期**要的恰好是：`import _socket` ＋ `from _socket import *`

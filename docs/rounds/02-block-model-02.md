@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 > 本卷是 `docs/ROUNDS.md` 分卷台账之一（**非规范**、只增不改；卷目见该索引）✓
 
 #### 第 369 轮：✅ 对照实验一**判因清楚** —— `-11` 只在 `--jobs 8` 下出现（与并发有关 ✓），**不是**深度修复引入的

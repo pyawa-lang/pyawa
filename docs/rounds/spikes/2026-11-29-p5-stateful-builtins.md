@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # P5 设计 lane：有状态内建（`sorted`／`list.sort`）的挂起拆分（2026-11-29，round 304 之后）
 
 **性质**：只读分析＋设计文档（**不改生产代码**）。基线 `main` `071b5349`（A-4 P3b 已进）。

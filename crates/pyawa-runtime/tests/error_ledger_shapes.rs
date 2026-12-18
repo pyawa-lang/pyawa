@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **B 引用账本的面（task-16）**：`PYAWA_GC_LOG=4` 下 `ExecError::Raised` 的账目口径回归。
 //!
 //! 账本实现在 `crates/pyawa-core/src/error_ledger.rs`（默认关闭、正常路径零分支）。本文件从

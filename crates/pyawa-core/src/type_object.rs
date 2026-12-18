@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 类型对象（`docs/SPEC-object-model.md` §6，**OM-9**…**OM-15**）。
 //!
 //! 本层是 M1 的**最小骨架**：字段与槽位位置就位、注册表按实例存放（**OM-15**）；

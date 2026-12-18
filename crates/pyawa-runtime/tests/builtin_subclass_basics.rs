@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **内置类型子类的基础面**（护栏 ✓，守第 262／263 轮那两笔修复）：
 //! - 第 262 轮：内置基类的 `repr`／`str` **槽**要随布局一起继承 ✓（先前子类退化成 `<D object at …>` ✗）；
 //! - 第 263 轮：**内建布局继承表**要含数值／文本类型 ✓（先前 `class I(int)` 落到通用布局 ✗ ⇒ `I(5)` 报

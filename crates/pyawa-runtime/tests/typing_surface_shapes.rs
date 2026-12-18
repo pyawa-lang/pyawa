@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_typing` 最小可用面**（task-24 轮 1 ✓）。
 //!
 //! 参照里 `_typing` 是 **C 模块**（`Lib/_typing.py` 不存在）⇒ 本层落成"core 造类型 ＋ stdlib 装配模块"

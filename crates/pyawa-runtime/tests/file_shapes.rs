@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`builtins.open` ＋ 文件对象**（task-18 ✓）——`r`／`rb`／`w`／`wb`／`a`／`ab`／`x` ✓、
 //! `read`／`readline`／`readlines`／`write`／`seek`／`tell`／`flush`／`close`／`with`／**迭代** ✓、
 //! 错误文案（`FileNotFoundError`／`FileExistsError`／`ValueError`／`TypeError` ✓）与编码 ✓。

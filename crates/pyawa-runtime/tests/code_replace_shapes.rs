@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`CodeObject.replace`**（第 409 轮，task-17 ✓）——两侧逐行一致。
 //!
 //! 语义照参照 `code.replace()`：**仅关键字**、缺省＝原值、返回**新** code object（原对象不动）；

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **P1**：host await 回调的失败映射——非 `PA_OK` ⇒ 脚本可捕获的 `RuntimeError`。
 
 use core::ffi::c_void;

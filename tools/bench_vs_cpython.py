@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """同机 bench_hot 对照：pyawa release vs CPython（每档 3 次取中位数）。
 
 用法：

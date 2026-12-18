@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `TS-47` 的**运行期**赋值检查（`BC-65`）：`CHECK_ASSIGNMENT` 的语义与元数据。
 //!
 //! 验收照 `SPEC-type-system.md` 的 `TS-47`（运行期赋值也要检查、异常是 `TypeAssignmentError`、

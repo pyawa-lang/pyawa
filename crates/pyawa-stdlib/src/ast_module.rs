@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_ast` 模块（第 402 轮）：**按参照的继承关系建类** ✓ ＋ 常量 ✓ ＋ 其余名字占位 ✓。
 //!
 //! 为什么需要它：`Lib/ast.py` 第 23 行 `from _ast import *` ✓，且 577-613 行把 `AST`／`mod`／

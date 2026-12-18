@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测**格式化结果，导出 `crates/pyawa-core/tests/fixture-format-3.14.json`。
 
 `§10` 格式化族（`FORMAT_SIMPLE`／`CONVERT_VALUE`／`FORMAT_WITH_SPEC`）此前只有手写期望的用例，

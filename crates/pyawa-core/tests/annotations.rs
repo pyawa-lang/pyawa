@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `SET_FUNCTION_ATTRIBUTE` 的 **bit4 `annotate`**（3.14 的**延迟注解**协议）。
 //!
 //! 依据：`SPEC-bytecode.md` 的属性位表（bit4 `annotate`）与 `SPEC-type-system.md` 的

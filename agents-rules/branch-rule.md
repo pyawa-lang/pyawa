@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 分支与历史
 
 > 涉及分支、合并、历史时才查阅；每次任务都要守的边界见 `AGENTS.md`。

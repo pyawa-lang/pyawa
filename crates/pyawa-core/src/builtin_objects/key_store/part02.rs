@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **A-4 P5b-2b**：SortState＋剩余 KeyStore 的唯一所有权包（GC/清理只有这一处）。
 pub(crate) struct SortJob {

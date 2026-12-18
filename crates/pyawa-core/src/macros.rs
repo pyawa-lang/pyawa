@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `py_object!`：声明"以头部开头"的对象类型（`docs/SPEC-object-model.md` **OM-5**）。
 
 /// 定义一个对象类型。

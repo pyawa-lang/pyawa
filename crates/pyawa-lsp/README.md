@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # `pyawa-lsp` —— Pyawa 的 LSP 服务（PLAN §11 梯②：诊断 ＋ hover）
 
 `Content-Length` 帧与 JSON-RPC 2.0 分派手写；**JSON 编解码用 `serde_json`**（`CX-27`：第三方只许在本 crate）。

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`br'…'`／`rb'…'`（原始 bytes）**（第 291 轮）：反斜杠原样留下、**不解码**。
 # `Lib/glob.py:283` 的 `magic_check_bytes.sub(br'[\1]', pathname)` 就是它 ——
 # 先前 `br` 被当成**名字**、后面那个字符串落进实参表 ⇒ 报"实参表里出现 `Some(Str(…))`"

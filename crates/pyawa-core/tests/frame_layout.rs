@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 帧布局的可测性质（`docs/SPEC-bytecode.md` §9：**BC-42**…**BC-48**，以及 **BC-54** 的存储侧）。
 //!
 //! 本层只验**布局与托管**（值栈进出、局部槽与 cell 槽、可挂起状态、引用归属）；

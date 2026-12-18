@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `BC-59` 的 oracle 对拍：语料里出现的**每一条**指令，`argval`／`argrepr` 都要与 `dis` 逐条一致
 //! （`T-BC-19`／`T-BC-20`／`T-BC-21`）。
 //!

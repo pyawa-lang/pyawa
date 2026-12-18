@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **UTF-8 解码**（P3-38 S3a）：返回 **WTF-8 字节**与**消耗的字节数**。
 ///

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """tests/ci 的自检——证明每条检查**会红**。
 
 `CONSTRAINTS.md` 的 `CX-15` 禁止用空实现充数。本脚本把仓库里的人读文档与 crate 源码

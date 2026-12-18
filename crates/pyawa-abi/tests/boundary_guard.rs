@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`CX-11`（panic 不跨 FFI 边界）的机械化守卫**：枚举 `crates/pyawa-abi/src/` 里**每一个**
 //! `#[unsafe(no_mangle)]` 导出，断言它要么在**自己的函数体**里走 `boundary(`／`boundary_ptr(`／
 //! `boundary_ty(`（`*mut c_void` 版，`AB-69` 的 `pa_type_expr` 构造用；同一 `catch_unwind` 口径），

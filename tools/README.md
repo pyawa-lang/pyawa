@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # tools — 工具链
 
 `DESIGN.md` §10：REPL、调试器、profiler、LSP／类型检查器。

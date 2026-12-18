@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测** errno 的平台数据与异常映射，生成：
 
 - `crates/pyawa-abi/src/platform_errno.rs`：**宿主平台**的 errno 数字（名字 → 值）
