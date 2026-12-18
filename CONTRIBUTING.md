@@ -9,7 +9,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 Every commit submitted to this project must include a
 `Signed-off-by` trailer certifying the
-[Developer Certificate of Origin](DCO.md) (DCO 1.1).
+[Developer Certificate of Origin](DCO.md) (DCO 1.1). The DCO text itself is
+provided under [`LicenseRef-DCO-1.1`](LICENSES/LicenseRef-DCO-1.1.txt).
 
 Use Git's sign-off option when creating commits:
 
