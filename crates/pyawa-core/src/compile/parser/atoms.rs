@@ -5,6 +5,6 @@
 use super::*;
 
 mod part01;
-mod part02;
 pub(crate) use part01::*;
+mod part02;
 pub(crate) use part02::*;

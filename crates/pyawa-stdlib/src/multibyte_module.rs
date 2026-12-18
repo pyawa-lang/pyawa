@@ -67,6 +67,8 @@ use std::sync::OnceLock;
 use pyawa_core::{ExecError, Header, Instance, NativeFn};
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{NAME};
 mod part02;
-pub use part01::*;
-pub use part02::*;
+pub(crate) use part02::*;
+pub use part02::{build, supported_codecs};

@@ -2,8 +2,16 @@
 //!
 //! 从单文件 `parser.rs` **原样搬来**；父模块 `pub(crate) use` 再导出。
 
-include!("statements.rs.part01.rs");
-include!("statements.rs.part02.rs");
-include!("statements.rs.part03.rs");
-include!("statements.rs.part04.rs");
-include!("statements.rs.part05.rs");
+use super::*;
+
+mod part01;
+pub(crate) use part01::*;
+mod part02;
+pub(crate) use part02::*;
+mod part03;
+pub(crate) use part03::*;
+mod part04;
+pub(crate) use part04::*;
+mod part05;
+pub(crate) use part05::*;
+

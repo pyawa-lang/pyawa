@@ -12,6 +12,7 @@ use crate::instance::Instance;
 use crate::builtin_objects::{bound_dict, container_receiver};
 
 mod part01;
-mod part02;
 pub(crate) use part01::*;
-pub use part02::*;
+mod part02;
+pub(crate) use part02::*;
+pub use part02::{dict_getitem_native, dict_delitem_native, dict_eq_native, dict_setitem_native, dict_init_native, dict_fromkeys_native};

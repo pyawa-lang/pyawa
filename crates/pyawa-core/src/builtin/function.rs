@@ -12,6 +12,7 @@ use crate::header::Header;
 use crate::instance::Instance;
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{function_code_native, function_descriptor_get, function_globals_native, function_annotations, function_getattr, function_repr};
 mod part02;
-pub use part01::*;
 pub(crate) use part02::*;

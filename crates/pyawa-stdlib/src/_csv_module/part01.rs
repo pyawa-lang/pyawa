@@ -243,8 +243,8 @@ pub(crate) fn registry_delete(instance: &Instance, name: NonNull<Header>) -> Res
 
 /// 一批**本函数持有**的新引用，出错时统一归还。
 pub(crate) struct RefGuard<'a> {
-    instance: &'a Instance,
-    refs: Vec<NonNull<Header>>,
+    pub(crate) instance: &'a Instance,
+    pub(crate) refs: Vec<NonNull<Header>>,
 }
 
 impl<'a> RefGuard<'a> {

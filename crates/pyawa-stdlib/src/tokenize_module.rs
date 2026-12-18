@@ -33,6 +33,7 @@ use pyawa_core::{
 };
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{NAME};
 mod part02;
-pub use part01::*;
-pub use part02::*;
+pub use part02::{build};

@@ -25,6 +25,15 @@
 //! - 收窄只有 `TS-50` 明列的两种：`if x is None:`（该支必然走掉 ⇒ 其后收窄）与
 //!   `if x is not None:`（分支内收窄；`else` 同理）。`isinstance`／`match`／`assert` 一律不窄化。
 
-include!("typecheck.rs.part01.rs");
-include!("typecheck.rs.part02.rs");
-include!("typecheck.rs.part03.rs");
+use super::symbols::block_terminates;
+use super::*;
+use crate::builtin_types::builtin_type;
+use std::collections::{HashMap, HashSet};
+
+mod part01;
+pub(crate) use part01::*;
+mod part02;
+pub(crate) use part02::*;
+mod part03;
+pub(crate) use part03::*;
+

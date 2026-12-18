@@ -1,7 +1,15 @@
 //! `compile` 的子模块（拆分自单文件时期，见 `AGENTS.md`）。
 
-include!("symbols.rs.part01.rs");
-include!("symbols.rs.part02.rs");
-include!("symbols.rs.part03.rs");
-include!("symbols.rs.part04.rs");
-include!("symbols.rs.part05.rs");
+use super::*;
+
+mod part01;
+pub(crate) use part01::*;
+mod part02;
+pub(crate) use part02::*;
+mod part03;
+pub(crate) use part03::*;
+mod part04;
+pub(crate) use part04::*;
+mod part05;
+pub(crate) use part05::*;
+

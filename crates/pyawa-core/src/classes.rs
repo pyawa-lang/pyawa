@@ -23,6 +23,8 @@ use crate::type_object::TypeObject;
 use crate::{Frame, Header, NativeFn};
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{build_class_native, resolve_bases};
 mod part02;
-pub use part01::*;
-pub use part02::*;
+pub(crate) use part02::*;
+pub use part02::{build_class_from_parts, build_class_from_parts_with_keywords};

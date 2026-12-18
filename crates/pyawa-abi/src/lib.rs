@@ -148,10 +148,51 @@ pub mod capability {
     }
 }
 
-include!("lib.rs.part01.rs");
-include!("lib.rs.part02.rs");
-include!("lib.rs.part03.rs");
-include!("lib.rs.part04.rs");
-include!("lib.rs.part05.rs");
-include!("lib.rs.part06.rs");
-include!("lib.rs.part07.rs");
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr::NonNull;
+use std::ffi::CString;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use pyawa_core::compile::{
+    compile_with_host_functions, instantiate, CheckTier, CompileError, HostFunctionSignature,
+    Mode,
+};
+use pyawa_core::{
+    AttributeObject, DictObject, ExecError, FloatObject, Frame, Header, Instance, IntObject,
+    ListObject, StrObject,
+};
+use stack::{tag_of, truthy, VirtualStack};
+
+macro_rules! state_or {
+    ($state:expr) => {{
+        let Some(state) = (unsafe { $state.as_mut() }) else {
+            return status::PA_ERR_INVALID;
+        };
+        if state.diagnostic {
+            return status::PA_ERR_ABI;
+        }
+        state
+    }};
+}
+
+pub use stack::tag;
+mod part01;
+pub(crate) use part01::*;
+pub use part01::{PA_ABI_MAJOR, PA_ABI_MINOR, PA_ABI_VERSION, version_string, version_compatible, PA_CAPABILITY_HEADER_SIZE, PA_CAPABILITY_MAX_SIZE, capability_version_compatible, VersionMismatch, pa_host, PA_ABI_SIZE, HostView, view_host, boundary, boundary_ptr, pa_state, pa_create, pa_setpath};
+mod part02;
+pub use part02::{pa_add_host_module, pa_module_setconst, pa_module_addfunction, pa_pushmodule, pa_module_addsubmodule, pa_type_expr_runtime_tag, pa_type_expr_named, pa_type_expr_list_of, pa_type_expr_dict_of, pa_type_expr_optional, pa_type_expr_union, pa_type_expr_callable, pa_type_expr_var, pa_type_expr_apply, pa_func_set_signature};
+mod part03;
+pub(crate) use part03::*;
+pub use part03::{pa_set_object_ops, pa_set_type_ops, pa_raise_host_exception, pa_destroy, pa_interrupt, pa_clear_interrupt, pa_options};
+mod part04;
+pub use part04::{pa_exec_string, pa_exec_file, pa_set_program_filename, pa_set_memory_limit, pa_memory_used, pa_exec_bytecode, pa_errmsg, pa_version, pa_abi_version, pa_abi_size, pa_gettop, pa_settop, pa_pushvalue, pa_pop, pa_type, pa_typeid, pa_isnil, pa_isboolean, pa_isinteger, pa_isnumber, pa_isstring, pa_istable, pa_isfunction, pa_pushnil, pa_pushboolean, pa_pushinteger};
+mod part05;
+pub(crate) use part05::*;
+pub use part05::{pa_pushnumber, pa_pushstring, pa_pushbytes, pa_pushintstring, pa_pushhandle, pa_toboolean, pa_tointeger, pa_tonumber, pa_tostring, pa_tointstring, pa_tobytes, pa_writetobytes, pa_newtable, pa_newlist, pa_tohandle, pa_retain, pa_release, pa_getglobal, pa_setglobal, pa_call, pa_pcall, pa_resume, pa_throw};
+mod part06;
+pub(crate) use part06::*;
+pub use part06::{pa_error, pa_register, pa_newtype};
+mod part07;
+pub(crate) use part07::*;
+pub use part07::{pa_newhandle, pa_getfield, pa_setfield, pa_gettable, pa_settable, pa_rawget, pa_rawset, CapabilitySlot, pa_setcapability_async, pa_setcapability};
+

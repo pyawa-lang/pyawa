@@ -358,6 +358,7 @@ use core::ptr::NonNull;
 use pyawa_core::{BuiltinFunctionObject, ExecError, Header, Instance, MethodObject};
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{NAME, DOC, build, build_underscore};
 mod part02;
-pub use part01::*;
 pub(crate) use part02::*;

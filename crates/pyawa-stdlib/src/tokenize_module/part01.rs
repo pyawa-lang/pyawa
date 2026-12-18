@@ -178,17 +178,17 @@ pub(crate) fn trailing_comment(chars: &[Vec<char>], token_end: (u32, u32), lines
 /// - 收尾 `END` ＝**闭引号** ✓。
 pub(crate) struct FStringScanner<'a> {
     /// 内容字符（开引号之后、闭引号之前 ✓）。
-    content: Vec<char>,
+    pub(crate) content: Vec<char>,
     /// 每个内容字符的**绝对位置** ✓（行 1 起、列 0 起 ✓）。
-    positions: Vec<(i64, i64)>,
+    pub(crate) positions: Vec<(i64, i64)>,
     /// 物理行（`line` 字段用 ✓）。
-    lines: &'a [&'a str],
+    pub(crate) lines: &'a [&'a str],
     /// 产出 ✓。
-    out: Vec<Row>,
+    pub(crate) out: Vec<Row>,
     /// 当前 `MIDDLE` 缓冲 ✓（起位置 ＋ 文本 ✓）。
-    middle: Option<(i64, i64, String)>,
+    pub(crate) middle: Option<(i64, i64, String)>,
     /// 光标 ✓。
-    cursor: usize,
+    pub(crate) cursor: usize,
 }
 
 impl<'a> FStringScanner<'a> {

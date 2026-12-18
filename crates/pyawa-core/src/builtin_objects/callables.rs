@@ -7,6 +7,8 @@ use crate::HotId;
 use super::prelude::*;
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{NativeFn, BuiltinFunctionObject, MethodObject, AttributeObject, FunctionObject, classmethod_new, new_classmethod, staticmethod_descriptor_get, classmethod_descriptor_get, builtin_function_getattr, free_fixed_layout, python_level_finalize, ClassMethodObject, classmethod_getattr, method_getattr, staticmethod_getattr, WeakTarget, WeakRefObject};
 mod part02;
-pub use part01::*;
-pub use part02::*;
+pub(crate) use part02::*;
+pub use part02::{weakref_target, weakref_hash_state, weakref_store_hash, weakref_key_hash_state, weakref_store_key_hash, weakref_state, type_call, weakref_new, weakref_dunder_new, PropertyObject, StaticMethodObject, staticmethod_new, NullObject};

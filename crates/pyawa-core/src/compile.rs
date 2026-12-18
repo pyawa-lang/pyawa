@@ -102,8 +102,24 @@ mod coverage;
 mod typecheck;
 
 pub(crate) mod lexer;
-include!("compile.rs.part01.rs");
-include!("compile.rs.part02.rs");
-include!("compile.rs.part03.rs");
-include!("compile.rs.part04.rs");
-include!("compile.rs.part05.rs");
+use crate::HotId;
+use crate::opcode;
+use self::symbols::*;
+use self::emitter::*;
+use self::parser::*;
+use self::lexer::*;
+
+pub use coverage::{AnnotationCoverage, AnnotationTally};
+mod part01;
+pub(crate) use part01::*;
+pub use part01::{Mode, CheckTier, Constant, CompiledUnit, CompileError, INTERACTIVE_DISPLAY_HOOK, compile_interactive, compile, Diagnostic, check_source, HostFunctionSignature, compile_with_host_functions, parse_type_expression, annotation_coverage};
+mod part02;
+pub(crate) use part02::*;
+mod part03;
+pub(crate) use part03::*;
+mod part04;
+pub(crate) use part04::*;
+mod part05;
+pub(crate) use part05::*;
+pub use part05::{instantiate, instantiate_named};
+

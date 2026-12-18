@@ -9,7 +9,21 @@
 //! [`next_value`] —— 耗尽时把 `__next__` 抛的 `StopIteration` **原样**抛回（生成器 `return x`
 //! 的 `.value` 就是 `x`），而 `for` 循环仍走 [`advance_iterator`]（不需要结束值，行为不变）。
 
-include!("iter_advance.rs.part01.rs");
-include!("iter_advance.rs.part02.rs");
-include!("iter_advance.rs.part03.rs");
-include!("iter_advance.rs.part04.rs");
+use crate::executor::*;
+use crate::HotId;
+use crate::header::Header;
+use crate::instance::Instance;
+use crate::IteratorObject;
+use crate::TupleObject;
+use core::ptr::NonNull;
+
+mod part01;
+pub(crate) use part01::*;
+mod part02;
+pub(crate) use part02::*;
+pub use part02::{next_value};
+mod part03;
+pub(crate) use part03::*;
+mod part04;
+pub(crate) use part04::*;
+

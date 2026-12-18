@@ -153,8 +153,8 @@ pub(crate) enum ParserState {
 
 /// 读侧的字段列表（**持有**一批新引用；出错时统一归还）。
 pub(crate) struct FieldList<'a> {
-    instance: &'a Instance,
-    items: Vec<NonNull<Header>>,
+    pub(crate) instance: &'a Instance,
+    pub(crate) items: Vec<NonNull<Header>>,
 }
 
 impl<'a> FieldList<'a> {
@@ -188,13 +188,13 @@ impl Drop for FieldList<'_> {
 
 /// 一次 `__next__` 的解析机器（状态在**本函数内**；参照也是 `parse_reset` 每次重来）。
 pub(crate) struct Parser<'a, 'b> {
-    instance: &'a Instance,
-    spec: &'b DialectSpec,
-    field_limit: i64,
-    fields: FieldList<'a>,
-    field: String,
-    state: ParserState,
-    unquoted: bool,
+    pub(crate) instance: &'a Instance,
+    pub(crate) spec: &'b DialectSpec,
+    pub(crate) field_limit: i64,
+    pub(crate) fields: FieldList<'a>,
+    pub(crate) field: String,
+    pub(crate) state: ParserState,
+    pub(crate) unquoted: bool,
 }
 
 impl<'a, 'b> Parser<'a, 'b> {

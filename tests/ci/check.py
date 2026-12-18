@@ -197,12 +197,12 @@ RESULT_DISCARD_ALLOWED: tuple[tuple[str, str, str], ...] = (
         '`FrameError`（无引用载荷：只表槽越界）',
     ),
     (
-        'crates/pyawa-core/src/executor.rs.part01.rs',
+        'crates/pyawa-core/src/executor/part01.rs',
         'Err(_) => {',
         '`CapabilityCallError`／`Utf8Error`（无引用载荷）',
     ),
     (
-        'crates/pyawa-core/src/executor.rs.part02.rs',
+        'crates/pyawa-core/src/executor/part02.rs',
         'Err(_) => crate::wtf8::to_string_lossy(bytes),',
         '`CapabilityCallError`／`Utf8Error`（无引用载荷）',
     ),
@@ -242,7 +242,7 @@ RESULT_DISCARD_ALLOWED: tuple[tuple[str, str, str], ...] = (
         '`FromUtf8Error`（无引用载荷）',
     ),
     (
-        'crates/pyawa-core/src/builtin/str.rs.part03.rs',
+        'crates/pyawa-core/src/builtin/str/part03.rs',
         'Err(_) => {',
         '`ParseIntError`（无引用载荷）',
     ),

@@ -237,11 +237,12 @@ use pyawa_capabilities::net::family;
 use pyawa_core::{BuiltinFunctionObject, ExecError, Header, Instance};
 
 mod part01;
-pub use part01::*;
+pub(crate) use part01::*;
 mod part02;
-pub use part02::*;
+pub(crate) use part02::*;
 mod part03;
-pub use part03::*;
+pub(crate) use part03::*;
 mod part04;
-pub use part04::*;
+pub(crate) use part04::*;
+pub use part04::{install, install_cli_msvcrt_compat, install_proactor_signal_compat};
 

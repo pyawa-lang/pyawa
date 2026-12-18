@@ -16,6 +16,7 @@ use core::ptr::NonNull;
 use crate::builtin_objects::TupleObject;
 
 mod part01;
-mod part02;
 pub(crate) use part01::*;
-pub use part02::*;
+mod part02;
+pub(crate) use part02::*;
+pub use part02::{subscript_del, subscript_del_inner, subscript_read, subscript_write};

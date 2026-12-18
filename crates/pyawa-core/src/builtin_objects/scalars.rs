@@ -8,6 +8,8 @@ use super::prelude::*;
 use super::*;
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{NoneObject, BoolObject, IntObject, PlainObject, FloatObject, StrRepr, StrObject, BytesObject, bytes_repr, bytes_str, bytes_new, bytes_getattr, BytearrayObject, bytearray_new, bytearray_repr, bytearray_getattr, str_method_native};
 mod part02;
-pub use part01::*;
-pub use part02::*;
+pub(crate) use part02::*;
+pub use part02::{str_getattr};

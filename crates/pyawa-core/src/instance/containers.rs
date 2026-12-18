@@ -2,7 +2,9 @@
 //!
 //! 子模块看得见父模块的私有字段 ⇒ `use super::*;` 即可 ✓。
 
-include!("containers.rs.part01.rs");
-include!("containers.rs.part02.rs");
-include!("containers.rs.part03.impl01.rs");
-include!("containers.rs.part03.impl02.rs");
+use crate::HotId;
+use super::*;
+
+mod part03_impl01;
+mod part03_impl02;
+

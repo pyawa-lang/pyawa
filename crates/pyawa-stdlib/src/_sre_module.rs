@@ -16,9 +16,11 @@ use core::ptr::NonNull;
 use pyawa_core::{ExecError, Header, Instance, NativeFn};
 
 mod part01;
-pub use part01::*;
+pub(crate) use part01::*;
+pub use part01::{NAME, DOC, MAGIC, CODESIZE, MAXREPEAT, MAXGROUPS};
 mod part02;
 pub(crate) use part02::*;
 mod part03;
-pub use part03::*;
+pub(crate) use part03::*;
+pub use part03::{build};
 

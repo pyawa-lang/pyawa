@@ -27,6 +27,8 @@ use crate::executor::raise_builtin;
 use crate::executor::release;
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{iter_value};
 mod part02;
-pub use part01::*;
-pub use part02::*;
+pub(crate) use part02::*;
+pub use part02::{concat_public};

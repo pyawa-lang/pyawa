@@ -9,6 +9,7 @@ use crate::header::Header;
 use crate::instance::Instance;
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{bytes_fromhex_native, bytes_maketrans_native};
 mod part02;
-pub use part01::*;
 pub(crate) use part02::*;

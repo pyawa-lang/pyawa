@@ -14,6 +14,7 @@ use crate::builtin_objects::MethodObject;
 use core::ptr::NonNull;
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{attribute_read, attribute_optional, attribute_write};
 mod part02;
-pub use part01::*;
 pub(crate) use part02::*;

@@ -68,7 +68,8 @@ use core::ptr::NonNull;
 use pyawa_core::{build_class_from_parts, Header, Instance, NativeFn};
 
 mod part01;
-pub use part01::*;
+pub(crate) use part01::*;
+pub use part01::{NAME, DOC, build};
 mod part02;
 pub(crate) use part02::*;
 mod part03;

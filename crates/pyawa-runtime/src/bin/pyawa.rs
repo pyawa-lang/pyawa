@@ -24,6 +24,18 @@
 // `pyawa_runtime::{PlatformFs, PlatformClock, PlatformNet}` 类型别名做到**一份源码跨平台**
 // （Unix ⇒ POSIX provider；Windows ⇒ Win32 provider）。wasm 不用 CLI（宿主入口是 ABI 导出，
 // `§12.21` E3）⇒ 仍只对 wasm 目标隐藏。
-include!("pyawa_parts/pyawa.rs.part01.rs");
-include!("pyawa_parts/pyawa.rs.part02.rs");
-include!("pyawa_parts/pyawa.rs.part03.rs");
+#[cfg(not(target_family = "wasm"))]
+#[path = "pyawa/host_cli.rs"]
+mod host_cli;
+
+/// **wasm 不用 CLI**：宿主入口是 ABI 导出（`PLAN §12.21` E3）；空 `main` 只为让 workspace 的
+/// wasm 构建通过。
+#[cfg(target_family = "wasm")]
+fn main() {}
+
+
+/// Unix 与 Windows 跑同一份 CLI（provider 由 `Platform*` 别名选平台实现，`PLAN §12.23`）。
+#[cfg(not(target_family = "wasm"))]
+fn main() {
+    host_cli::run();
+}

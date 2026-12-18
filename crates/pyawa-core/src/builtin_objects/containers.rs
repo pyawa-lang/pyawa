@@ -78,6 +78,7 @@ use super::prelude::*;
 use super::*;
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{dict_getattr, TupleObject, ListObject, SetObject, DequeObject, DictObject};
 mod part02;
-pub use part01::*;
 pub(crate) use part02::*;

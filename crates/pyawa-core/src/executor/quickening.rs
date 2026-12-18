@@ -17,6 +17,15 @@ mod tests {
         }
     }
 }
-include!("quickening.rs.part01.rs");
-include!("quickening.rs.part02.rs");
-include!("quickening.rs.part03.rs");
+use crate::code::{BlockBody, BlockIterator, CodeObject, QuickBlock, QuickFused, QuickPlan};
+use crate::instance::Instance;
+use crate::{ExecError, Frame, Header, HotId};
+use core::ptr::NonNull;
+
+mod part01;
+pub(crate) use part01::*;
+mod part02;
+pub(crate) use part02::*;
+mod part03;
+pub(crate) use part03::*;
+

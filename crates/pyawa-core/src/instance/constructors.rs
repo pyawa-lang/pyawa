@@ -8,6 +8,6 @@ use crate::HotId;
 use super::*;
 
 mod part01;
+pub use part01::{mappingproxy_new};
 mod part02;
-pub use part01::*;
-pub use part02::*;
+pub use part02::{mappingproxy_repr, mappingproxy_getattr};

@@ -14,6 +14,8 @@ use crate::instance::Instance;
 use crate::builtin_objects::{bound_list, container_contains_native};
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{list_method_handler, LIST_TYPE_DIR_NAMES, list_getattr};
 mod part02;
-pub use part01::*;
-pub use part02::*;
+pub(crate) use part02::*;
+pub use part02::{list_new, list_repr};

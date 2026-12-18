@@ -9,6 +9,8 @@ use super::prelude::*;
 use super::*;
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{ExceptionObject};
 mod part02;
-pub use part01::*;
-pub use part02::*;
+pub(crate) use part02::*;
+pub use part02::{exception_getattr};

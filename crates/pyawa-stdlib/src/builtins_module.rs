@@ -35,7 +35,8 @@ use pyawa_core::bigint::BigInt;
 use pyawa_core::{ExecError, Header, Instance};
 
 mod part01;
-pub use part01::*;
+pub(crate) use part01::*;
+pub use part01::{NAME, IMPLEMENTED, build};
 mod part02;
 pub(crate) use part02::*;
 mod part03;

@@ -4,6 +4,20 @@
 //! * 依赖的 `bound_text`／`text_argument`／`text_prefixes` 仍留在 `builtin_objects.rs`（已放宽到 `pub(crate)` ✓）；
 //! * `NativeFn` 的定义也在 `builtin_objects.rs:49` ✓（`pub type` ✓）⇒ 这里 import ✓。
 
-include!("str.rs.part01.rs");
-include!("str.rs.part02.rs");
-include!("str.rs.part03.rs");
+use crate::HotId;
+use core::ptr::NonNull;
+use crate::builtin_objects::{bound_text, text_argument, text_prefixes, MethodObject};
+use crate::executor::{
+    attribute_lookup_with_getattr, format_value_with_spec, subscript_read, Attribute,
+};
+use crate::header::Header;
+use crate::instance::Instance;
+
+mod part01;
+pub(crate) use part01::*;
+mod part02;
+pub(crate) use part02::*;
+pub use part02::{str_maketrans_native};
+mod part03;
+pub(crate) use part03::*;
+

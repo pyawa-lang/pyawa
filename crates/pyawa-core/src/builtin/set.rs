@@ -14,6 +14,7 @@ use crate::instance::Instance;
 use crate::builtin_objects::{bound_set, container_contains_native};
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{SET_TYPE_DIR_NAMES, FROZENSET_TYPE_DIR_NAMES, set_getattr, set_new, set_repr};
 mod part02;
-pub use part01::*;
 pub(crate) use part02::*;

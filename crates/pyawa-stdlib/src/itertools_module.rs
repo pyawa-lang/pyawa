@@ -14,6 +14,7 @@ use core::ptr::NonNull;
 use pyawa_core::{ExecError, Header, Instance};
 
 mod part01;
+pub(crate) use part01::*;
+pub use part01::{NAME, DOC};
 mod part02;
-pub use part01::*;
-pub use part02::*;
+pub use part02::{build};

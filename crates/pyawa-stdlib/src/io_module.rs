@@ -24,11 +24,13 @@ use pyawa_capabilities::fs::open_flag;
 use crate::_io_module::TEXT_WRAPPER;
 
 mod part01;
-pub use part01::*;
+pub(crate) use part01::*;
+pub use part01::{NAME, DOC, build};
 mod part02;
 pub(crate) use part02::*;
 mod part03;
-pub use part03::*;
+pub(crate) use part03::*;
+pub use part03::{open_native};
 mod part04;
 pub(crate) use part04::*;
 mod part05;
