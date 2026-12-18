@@ -5,7 +5,7 @@
 //! * `use` 块照抄原文件 ✓（`cargo fix` 随后删多余的 ✓），缺失项由自愈循环补 ✓。
 
 use crate::HotId;
-use crate::executor::{attribute::attribute_lookup_swallowing, attribute_lookup, bind_arguments, builtin_type, execute, own_code, raise_builtin, release, value_into_raw};
+use crate::executor::{attribute::attribute_lookup_swallowing, attribute_lookup, bind_arguments, builtin_type, execute, execute_with_jit_runner, own_code, raise_builtin, release, value_into_raw};
 use crate::executor::Attribute;
 use crate::builtin_objects::BuiltinFunctionObject;
 use core::cell::Cell;
@@ -593,7 +593,7 @@ pub(crate) fn call_from_bytecode(
 fn try_plain_function_deferred(
     instance: &Instance,
     _caller: &Frame,
-    _callable: NonNull<Header>,
+    callable: NonNull<Header>,
     function_object: &FunctionObject,
     code: &CodeObject,
     bound_self: Option<NonNull<Header>>,
@@ -664,6 +664,7 @@ fn try_plain_function_deferred(
                 FrameCallCompletion::Text(label) => text_label = Some(label),
                 FrameCallCompletion::NativeChild => native_child = true,
             }
+            instance.set_pending_function(Some(callable));
             let raw = frame.as_ptr().cast::<Header>();
             core::mem::forget(frame);
             return Some(Err(ExecError::DeferredScriptCall {
@@ -676,6 +677,34 @@ fn try_plain_function_deferred(
         }
     }
 
+    // JIT 自调用：已经拿到快速帧，直接跑 runner，不再绕 DeferredScriptCall/execute_stack。
+    if let Some(runner) = instance.take_jit_self_runner() {
+        let previous_function = instance.current_function();
+        let held_function = instance.retain(callable);
+        instance.set_current_function(Some(held_function));
+        let outcome = match execute_with_jit_runner(instance, &frame, runner) {
+            Ok(Some(value)) => Ok(ExecOutcome::Returned(value)),
+            Ok(None) => execute(instance, &frame),
+            Err(error) => Err(error),
+        };
+        instance.set_current_function(previous_function);
+        // SAFETY: held_function 是本次 retain 的引用。
+        unsafe { instance.release_object(held_function.as_ptr()) };
+        instance.leave_call();
+        return Some(match outcome {
+            Ok(ExecOutcome::Returned(value)) => Ok(value_into_raw(instance, value)),
+            Ok(ExecOutcome::Yielded(_)) => Err(ExecError::Unsupported {
+                opcode: 0,
+                what: "非生成器函数不该让出（码元被改坏了？）",
+            }),
+            Err(ExecError::Raised { exception }) => {
+                crate::executor::runtime::attach_traceback(instance, exception.get());
+                Err(ExecError::Raised { exception })
+            }
+            Err(other) => Err(other),
+        });
+    }
+    instance.set_pending_function(Some(callable));
     let raw = frame.as_ptr().cast::<Header>();
     core::mem::forget(frame);
     Some(Err(ExecError::DeferredScriptCall {
@@ -1579,6 +1608,7 @@ pub(crate) fn call_callable(
                 FrameCallCompletion::Text(label) => text_label = Some(label),
                 FrameCallCompletion::NativeChild => native_child = true,
             }
+            instance.set_pending_function(Some(callable));
             let raw = frame.as_ptr().cast::<Header>();
             // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
             core::mem::forget(frame);
@@ -1592,6 +1622,7 @@ pub(crate) fn call_callable(
         }
         if caller.deferred_target() == Some(callable) {
             caller.set_deferred_target(None);
+            instance.set_pending_function(Some(callable));
             let raw = frame.as_ptr().cast::<Header>();
             // **转移**这份帧引用给驱动（`Owned` 的 Drop 会释放；这里刻意不让它跑）。
             core::mem::forget(frame);
@@ -1617,7 +1648,23 @@ pub(crate) fn call_callable(
             frame.get().header.refcount()
         );
     }
-    let outcome = execute(instance, &frame);
+    // JIT 自调用 ABI：当前函数对象在函数体执行期间可见；保留一份引用防被调用者提前释放。
+    let previous_function = instance.current_function();
+    let held_function = instance.retain(callable);
+    instance.set_current_function(Some(held_function));
+    let self_runner = instance.take_jit_self_runner();
+    let outcome = if let Some(runner) = self_runner {
+        match execute_with_jit_runner(instance, &frame, runner) {
+            Ok(Some(value)) => Ok(ExecOutcome::Returned(value)),
+            Ok(None) => execute(instance, &frame),
+            Err(error) => Err(error),
+        }
+    } else {
+        execute(instance, &frame)
+    };
+    instance.set_current_function(previous_function);
+    // SAFETY: held_function 是本次 retain 的引用；当前帧已返回。
+    unsafe { instance.release_object(held_function.as_ptr()) };
     instance.leave_call();
     if frame_debug {
         // SAFETY: frame 仍由本函数持有。
@@ -1659,6 +1706,89 @@ pub(crate) fn call_callable(
     // **显式落域**（round 196 诊断）：正常作用域结束也该落域；显式 `drop` 便于确认。
     drop(frame);
     result
+}
+
+/// **JIT 自调用直接路径**：调用方已确认是当前函数自调用，直接用快速帧路径并交给 runner，
+/// 不经过 `call_for_jit`/`call_callable`/`DeferredScriptCall`/`execute_stack`。
+///
+/// 只接受无默认值、无闭包、精确位置参数、非生成器的普通函数；形状不符返回 `None`，
+/// 调用方走原来的通用路径（此时没有任何调用发生，安全）。
+pub fn call_function_direct<'a>(
+    instance: &'a Instance,
+    function: NonNull<Header>,
+    args: &[crate::Value<'a>],
+    runner: crate::JitEntryFn,
+) -> Result<Option<crate::Value<'a>>, ExecError> {
+    // SAFETY: JIT 自调用检测保证 function 是存活函数对象。
+    let function_object = unsafe { &*function.as_ptr().cast::<FunctionObject>() };
+    let code_header = function_object.code();
+    // SAFETY: 函数对象持有 code 引用。
+    let code = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
+    let positional = args.len();
+    if !function_object.defaults().is_empty()
+        || function_object.kwdefaults().is_some()
+        || !function_object.closure_slice().is_empty()
+        || code.has_varargs()
+        || code.has_varkeywords()
+        || code.kwonlyargcount() != 0
+        || positional != code.argcount()
+        || code.nlocals() < code.argcount()
+        || code.flags() & 0x2a0 != 0
+    {
+        return Ok(None);
+    }
+
+    let mut locals = code.take_frame_locals(code.nlocals());
+    for (index, value) in args.iter().enumerate() {
+        let raw = match value {
+            crate::Value::None => instance.retain(instance.singletons().none()),
+            crate::Value::Bool(flag) => instance.retain(instance.singletons().boolean(*flag)),
+            crate::Value::Int(number) => instance.retain(
+                instance
+                    .singletons()
+                    .small_int(*number)
+                    .expect("Value::Int 一定在小整数表内"),
+            ),
+            crate::Value::Object(reference) => instance.retain(reference.as_ptr()),
+        };
+        locals[index] = Some(raw);
+    }
+    let frame = instance.alloc_frame_reinit(code_header, locals);
+    if let Some(mapping) = function_object.globals() {
+        // SAFETY: 映射由函数对象持有。
+        unsafe { instance.incref_object(mapping.as_ptr()) };
+        frame.get().set_globals(mapping);
+    }
+    if instance.enter_call().is_err() {
+        return Err(instance.raise_builtin_error(
+            "RecursionError",
+            "maximum recursion depth exceeded",
+        ));
+    }
+    let previous_function = instance.current_function();
+    let held_function = instance.retain(function);
+    instance.set_current_function(Some(held_function));
+    let outcome = match execute_with_jit_runner(instance, &frame, runner) {
+        Ok(Some(value)) => Ok(ExecOutcome::Returned(value)),
+        Ok(None) => execute(instance, &frame),
+        Err(error) => Err(error),
+    };
+    instance.set_current_function(previous_function);
+    // SAFETY: held_function 是本次 retain 的引用。
+    unsafe { instance.release_object(held_function.as_ptr()) };
+    instance.leave_call();
+    match outcome {
+        Ok(ExecOutcome::Returned(value)) => Ok(Some(value)),
+        Ok(ExecOutcome::Yielded(_)) => Err(ExecError::Unsupported {
+            opcode: 0,
+            what: "非生成器函数不该让出（码元被改坏了？）",
+        }),
+        Err(ExecError::Raised { exception }) => {
+            crate::executor::runtime::attach_traceback(instance, exception.get());
+            Err(ExecError::Raised { exception })
+        }
+        Err(other) => Err(other),
+    }
 }
 
 // 极简体分类用到的码元（数值以 `opcode_metadata` 表为准）。

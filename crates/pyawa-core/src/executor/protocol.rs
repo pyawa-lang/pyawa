@@ -1415,6 +1415,15 @@ fn equality_public_at(
     }
     let left_ty = instance.type_of(left);
     let right_ty = instance.type_of(right);
+    // **精确 `int`** 的两侧都没有可覆写的 `__eq__` ⇒ 直接比值，跳过下面两条 MRO 解析
+    //（`d[k]` 每探一个键位都会走到这里；超出 `i64` 的大整数落回通用路，语义不变）。
+    if instance.hot_type_is(HotId::Int, left_ty) && instance.hot_type_is(HotId::Int, right_ty) {
+        if let (Some(left_value), Some(right_value)) =
+            (instance.int_value(left), instance.int_value(right))
+        {
+            return Ok(left_value == right_value);
+        }
+    }
     let subtype = |ty: NonNull<TypeObject>, name: &str| {
         instance
             .type_named(name)

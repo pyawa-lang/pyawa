@@ -14,6 +14,10 @@ pyawa-abi = { path = "../pyawa-abi" }
 pyawa-capabilities = { path = "../pyawa-capabilities" }
 pyawa-core = { path = "../pyawa-core" }
 
+# **`ADR-006`／`U6`**：JIT 是可选加速器。native 用 Cranelift（依赖锁在 `pyawa-jit` 的 cfg 表里）；
+# wasm 用 JS 源码后端（`DESIGN-JIT` §11）⇒ 两个目标都要链本 crate，所以依赖边**不再**加 wasm 条件。
+pyawa-jit = { path = "../pyawa-jit" }
+
 [lib]
 # **§12.13 #1（路线 A）**：组合根产物——C 宿主链**这一个**库就拿到 `paL_*` ＋ 完整 `pa_*`
 # （`staticlib` 必含依赖 rlib 的 `#[no_mangle]` 符号；`cdylib` 另行实测再定）。

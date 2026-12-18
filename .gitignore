@@ -17,3 +17,7 @@ venv/
 
 # 官方测试在仓库根跑出来的临时工作目录（test.support 的 temp_cwd 一族）
 tempcwd/
+
+# 浏览器宿主旁的构建副本（examples/browser/copy-wasm.sh 每次重拷；不入库）
+examples/browser/pyawa_runtime.wasm
+examples/browser/pyawa-jit.js

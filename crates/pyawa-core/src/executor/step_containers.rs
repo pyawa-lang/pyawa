@@ -488,7 +488,8 @@ pub(super) fn step_containers<'a>(instance: &'a Instance, frame: &Owned<'a, Fram
                     let key = frame.get().pop(instance)?;
                     let container = frame.get().pop(instance)?;
                     let value = frame.get().pop(instance)?;
-                    let outcome = subscript_set(instance, container, key, value, opcode_number);
+                    // **阶段 0 形状 IC**：容器类型没变就跳过整条分派判定链。
+                    let outcome = subscript_set_cached(instance, frame.get(), container, key, value, opcode_number);
                     release(instance, container);
                     release(instance, key);
                     outcome?;

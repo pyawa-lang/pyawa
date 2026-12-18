@@ -29,6 +29,9 @@ function main() {
 
   const imports = {
     pyawa_host: {
+      // JIT 未启用（真宿主见 E10 `e10_js_jit.js`）：编译一律拒绝、执行一律回落。
+      pa_host_jit_compile: () => 1,
+      pa_host_jit_run: () => 0,
       pa_host_slot_call: (slot, state) => {
         if (slot !== 0) return 7; // 非本脚本注册的槽位：如实报错（不静默成功）
         const out = wasm.pyawa_wasm_alloc(8);

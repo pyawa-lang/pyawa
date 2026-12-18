@@ -131,7 +131,7 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                     }
                     // **W3a**：全局字典位置缓存（结构版本＋键位置；值替换仍读当前项）。
                     let offset = frame.get().instruction_pointer();
-                    let cached = frame.get().attr_cache_entry(offset);
+                    let cached = frame.get().shape_cache_entry(offset);
                     if cached.kind == 3 {
                         if let Some(mapping) = frame.get().effective_globals() {
                             if mapping.as_ptr() as usize == cached.mapping_address {
@@ -157,7 +157,7 @@ pub(super) fn step_names<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, c
                         if found.is_some() {
                             if let Some(position) = instance.dict_position_by_name_public(mapping, &name) {
                                 let dict = unsafe { &*mapping.as_ptr().cast::<DictObject>() };
-                                frame.get().set_attr_cache_entry(offset, crate::frame::AttrCacheEntry {
+                                frame.get().set_shape_cache_entry(offset, crate::frame::ShapeCacheEntry {
                                     kind: 3,
                                     mapping_address: mapping.as_ptr() as usize,
                                     mapping_version: dict.version(),

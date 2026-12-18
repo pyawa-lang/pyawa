@@ -6,6 +6,119 @@ use crate::HotId;
 use super::*;
 
 impl Instance {
+    /// **JIT 调用桥**：把一个 callable 和一组 JIT 影子参数按解释器同口径调用。
+    ///
+    /// `args` 只在这调用期间借用；返回**新引用**。异常原样返回（异常对象由实例 pending 保活）。
+    pub fn call_for_jit<'a>(
+        &'a self,
+        callable: NonNull<Header>,
+        args: Vec<crate::Value<'a>>,
+    ) -> Result<crate::Value<'a>, ExecError> {
+        // `call_callable` 接管实参那份引用（它在返回前会 release）⇒ 这里必须**交出所有权**，
+        // 不能传借用后再让 `Value` 的 Drop 释放一次。
+        let raw: Vec<NonNull<Header>> = args
+            .into_iter()
+            .map(|value| match value {
+                crate::Value::None => self.retain(self.singletons().none()),
+                crate::Value::Bool(flag) => self.retain(self.singletons().boolean(flag)),
+                crate::Value::Int(number) => self.retain(
+                    self.singletons()
+                        .small_int(number)
+                        .expect("Value::Int 一定在小整数表内"),
+                ),
+                crate::Value::Object(reference) => reference.into_raw(),
+            })
+            .collect();
+        let result = crate::executor::call::call_callable(
+            self,
+            callable,
+            None,
+            raw,
+            Vec::new(),
+            0,
+        )?;
+        // SAFETY: `call_callable` 返回新引用（OM-16）。
+        Ok(crate::Value::Object(unsafe {
+            crate::PyRef::from_raw(result, self)
+        }))
+    }
+
+    /// **`len(obj.m())`**：绑定并调用无参方法，只取结果长度（结果对象随即释放）。
+    pub fn call_method_len_for_jit(
+        &self,
+        object: NonNull<Header>,
+        name: &str,
+    ) -> Result<i64, ExecError> {
+        let value = self.call_method_for_jit(object, name, Vec::new())?;
+        let length = match &value {
+            crate::Value::Object(reference) => {
+                let pointer = reference.as_ptr();
+                let ty = self.type_of(pointer);
+                let supported = [
+                    "list",
+                    "tuple",
+                    "str",
+                    "dict",
+                    "set",
+                    "frozenset",
+                ]
+                .iter()
+                .any(|name| self.type_named(name) == Some(ty));
+                if supported {
+                    self.length_of(pointer)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        match length {
+            Some(length) => {
+                drop(value);
+                i64::try_from(length)
+                    .map_err(|_| self.raise_builtin_error("OverflowError", "len() 溢出"))
+            }
+            None => {
+                drop(value);
+                Err(self.raise_builtin_error("TypeError", "object has no len()"))
+            }
+        }
+    }
+
+    /// **JIT 方法调用**（tail/discard）：按名字绑定方法（函数＋self）或普通可调用属性。
+    ///
+    /// 参数 `args` 是**所有权**（与 [`Self::call_for_jit`] 同契约）；`Attribute::Owned` 的
+    /// 新引用在调用后释放。
+    pub fn call_method_for_jit<'a>(
+        &'a self,
+        object: NonNull<Header>,
+        name: &str,
+        args: Vec<crate::Value<'a>>,
+    ) -> Result<crate::Value<'a>, ExecError> {
+        use crate::executor::Attribute;
+        let attribute =
+            crate::executor::attribute::attribute_lookup(self, object, name)?;
+        match attribute {
+            Attribute::Method { function, this } => {
+                // `this` 是借用；call_for_jit 会为 Object 参数接管所有权 ⇒ 先 retain 一份。
+                let this = self.retain(this);
+                let mut values = Vec::with_capacity(args.len() + 1);
+                values.push(crate::Value::Object(unsafe {
+                    crate::PyRef::from_raw(this, self)
+                }));
+                values.extend(args);
+                self.call_for_jit(function, values)
+            }
+            Attribute::Owned(value) => {
+                let result = self.call_for_jit(value, args);
+                // SAFETY: `Owned` 是 lookup 交出的新引用，调用期间已经用完。
+                unsafe { self.release_object(value.as_ptr()) };
+                result
+            }
+            Attribute::Value(value) => self.call_for_jit(value, args),
+        }
+    }
+
     /// 装/取**模块表**（与 `sys.modules` 同一份 ✓；返回旧的，调用方负责释放）。
     pub fn set_modules(&self, mapping: Option<NonNull<Header>>) -> Option<NonNull<Header>> {
         // **本方法自己 `retain` 新的那一份** ✓（第 199 轮**真 bug 修复** ✗）：模块表有**两处**持有者 ✓
@@ -245,5 +358,95 @@ impl Instance {
 
     pub(crate) fn bump_type_version(&self) {
         self.type_version.set(self.type_version.get().wrapping_add(1));
+    }
+
+    /// **ADR-006**／`DESIGN-JIT` §4.2（接缝槽 1）：当前的 JIT 入口（只借用函数指针本身）。
+    pub fn jit_entry(&self) -> Option<crate::JitEntryFn> {
+        self.jit_entry.get()
+    }
+
+    /// 装／卸 JIT 入口。core 只存这个指针，**不关心**它是谁、做了什么 ——
+    /// 返回 `Fallback` 还是 `Compiled` 由 JIT 自己决定（两态见 [`crate::JitOutcome`]）。
+    pub fn set_jit_entry(&self, entry: Option<crate::JitEntryFn>) {
+        self.jit_entry.set(entry);
+    }
+
+    /// 第二层 loop-region 入口。
+    pub fn jit_region_entry(&self) -> Option<crate::JitRegionFn> {
+        self.jit_region_entry.get()
+    }
+
+    pub fn set_jit_region_entry(&self, entry: Option<crate::JitRegionFn>) {
+        self.jit_region_entry.set(entry);
+    }
+
+    /// 当前正在执行的 Python 函数对象（JIT 自调用/直接帧接口用）。
+    pub fn current_function(&self) -> Option<NonNull<Header>> {
+        self.current_function.get()
+    }
+
+    /// 只由函数调用路径设置；调用方负责该对象在调用期间存活。
+    pub(crate) fn set_current_function(&self, function: Option<NonNull<Header>>) {
+        self.current_function.set(function);
+    }
+
+    /// 自递归直接调用：在本次函数调用上挂一个 runner，函数路径消费一次。
+    pub fn call_function_with_runner<'a>(
+        &'a self,
+        function: NonNull<Header>,
+        args: Vec<crate::Value<'a>>,
+        runner: crate::JitEntryFn,
+    ) -> Result<crate::Value<'a>, crate::ExecError> {
+        let previous = self.jit_self_runner.replace(Some(runner));
+        let result = self.call_for_jit(function, args);
+        self.jit_self_runner.set(previous);
+        result
+    }
+
+    pub(crate) fn take_jit_self_runner(&self) -> Option<crate::JitEntryFn> {
+        self.jit_self_runner.take()
+    }
+
+    /// deferred frame 即将执行时携带的函数对象。
+    pub(crate) fn set_pending_function(&self, function: Option<NonNull<Header>>) {
+        self.pending_function.set(function);
+    }
+
+    pub(crate) fn take_pending_function(&self) -> Option<NonNull<Header>> {
+        self.pending_function.take()
+    }
+
+    /// 无回边递归 JIT 的总开关；wasm 宿主可显式 opt-in。
+    pub fn set_jit_recursion(&self, enabled: bool) {
+        self.jit_recursion_enabled.set(enabled);
+    }
+
+    pub fn jit_recursion_enabled(&self) -> bool {
+        self.jit_recursion_enabled.get()
+    }
+
+    /// JIT 值调用把对象结果交给本帧持有。
+    pub fn jit_own_object(&self, object: NonNull<Header>) {
+        self.jit_owned_objects.borrow_mut().push(object);
+    }
+
+    /// 返回值接管一个 owned 对象；返回是否确实在列表中。
+    pub fn jit_take_owned(&self, object: NonNull<Header>) -> bool {
+        let mut owned = self.jit_owned_objects.borrow_mut();
+        if let Some(index) = owned.iter().position(|candidate| *candidate == object) {
+            owned.swap_remove(index);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// 释放本帧所有未被返回值接管的对象结果。
+    pub fn jit_release_owned(&self) {
+        let owned: Vec<NonNull<Header>> = self.jit_owned_objects.borrow_mut().drain(..).collect();
+        for object in owned {
+            // SAFETY: 这些是 JIT 值调用交出的新引用，尚未被接管。
+            unsafe { self.release_object(object.as_ptr()) };
+        }
     }
 }

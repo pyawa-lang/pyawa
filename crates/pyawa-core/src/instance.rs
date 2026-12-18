@@ -143,6 +143,23 @@ pub struct Instance {
     current_frame: core::cell::Cell<Option<NonNull<Header>>>,
     /// **W3a**：任何类型字典变更递增；属性形状缓存据此失效。
     type_version: core::cell::Cell<u64>,
+    /// **ADR-006**／`DESIGN-JIT` §4.2（接缝槽 1）：JIT 入口。`None` ＝ 纯解释器。
+    ///
+    /// core **不解释**这个函数指针：装／卸由宿主（`pyawa-runtime`）决定，
+    /// 调用点在阶段 2 才接（那时它只在帧起始、且没有挂起时被问一次）。
+    jit_entry: core::cell::Cell<Option<crate::JitEntryFn>>,
+    /// 第二层（loop-region）入口；None 时解释器在回边处零额外分支。
+    jit_region_entry: core::cell::Cell<Option<crate::JitRegionFn>>,
+    /// **JIT 自调用 ABI**：当前正在执行的 Python 函数对象（只在本帧有效，调用方持有引用）。
+    current_function: core::cell::Cell<Option<NonNull<Header>>>,
+    /// 自递归直接调用：仅本轮 call_callable 函数路径消费一次。
+    jit_self_runner: core::cell::Cell<Option<crate::JitEntryFn>>,
+    /// 即将由显式帧栈执行的函数对象（deferred frame 的当前函数）。
+    pending_function: core::cell::Cell<Option<NonNull<Header>>>,
+    /// 无回边递归函数是否允许进入 JIT（wasm B 默认关闭，native 默认开启）。
+    jit_recursion_enabled: core::cell::Cell<bool>,
+    /// JIT 值栈对象结果：由 JIT 持有，fallback/异常/未使用结果时统一释放。
+    jit_owned_objects: core::cell::RefCell<Vec<NonNull<Header>>>,
     /// **`NotImplemented` 单例**（第 215 轮）。
     not_implemented_singleton: core::cell::Cell<Option<NonNull<Header>>>,
     /// **`AB-75`**：宿主对象协议钩子（键＝对象地址；类型/实例/模块同一张表，每对象一份）。

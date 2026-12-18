@@ -470,6 +470,13 @@ fn real_main() {
     // SAFETY: `state` 由 `pa_create` 交回，活到本函数末尾 ✓。
     let state_ref = unsafe { &*state };
     let instance = state_ref.instance();
+    // **JIT（`ADR-006`／`DESIGN-JIT` §8 阶段 2）**：默认不装；`PYAWA_JIT=1` 才装入口，
+    // `PYAWA_NO_JIT=1` 压过它（`G6`）。阶段 2 只计数与判谓词、入口恒 `Fallback`
+    // ⇒ 装了也与纯解释器逐字节相同。
+    #[cfg(not(target_arch = "wasm32"))]
+    let jit_installed = pyawa_jit::install(instance);
+    #[cfg(target_arch = "wasm32")]
+    let jit_installed = false;
     // **`sys.argv` 走字节**（PEP 383）：参数从 `OsString` 取原始字节，稍后按
     // utf-8＋surrogateescape 解成 WTF-8 `str`；`program_name` 只作为**编译期 chunk 名**
     // （编译器收 `&str`，非 UTF-8 时如实 lossy，见报告）。
@@ -721,6 +728,15 @@ fn real_main() {
             }
         }
     };
+    // **JIT 台账**（`PYAWA_JIT_TRACE=1`）：必须在 `pa_destroy` 之前（台账与实例同寿命）。
+    // 写 `stderr`：不污染被测程序的 stdout（`G1` 的逐字节口径）。
+    #[cfg(not(target_arch = "wasm32"))]
+    if jit_installed && pyawa_jit::trace_requested() {
+        let mut stderr = std::io::stderr();
+        if let Err(error) = pyawa_jit::write_report(&mut stderr) {
+            eprintln!("pyawa: 写 JIT 台账失败：{error}");
+        }
+    }
     // 实参已经装进 `sys.argv` ✓（第 97 轮起不再是「收了没用」✓；`argv[0]` 是脚本路径 ✓）
     unsafe { pa_destroy(state) };
     std::process::exit(exit);

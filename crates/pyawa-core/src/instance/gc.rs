@@ -502,6 +502,13 @@ impl Instance {
                 break;
             }
         }
+        // JIT 值栈上由当前帧持有的对象结果也是 GC 根。
+        roots.extend(
+            self.jit_owned_objects
+                .borrow()
+                .iter()
+                .map(|object| object.as_ptr() as usize),
+        );
         roots
     }
 

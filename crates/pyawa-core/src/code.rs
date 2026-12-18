@@ -256,6 +256,13 @@ py_object! {
             frame_buffers: RefCell<FrameBuffers>,
             /// **B**：极简体分类缓存。低 8 位 kind（0 未知／1 无／2 AttrGet／3 AttrSet／4 GlobalAdd1），高 16 位 name_index。
             inline_body: core::cell::Cell<u32>,
+            /// **ADR-006**／`DESIGN-JIT` §4.3（接缝槽 2）：JIT 私有的**不透明令牌**（0 ＝ 未分配）。
+            ///
+            /// core 只存取，**不解释**：令牌 → 编译单元的映射完全归 `pyawa-jit`（它自己那张表），
+            /// 这样 `pyawa-core` 既不必知道 Cranelift，也不必持有 JIT 的任何结构。
+            jit_token: core::cell::Cell<u32>,
+            /// 该 code 的无回边递归已被 JIT 收益门永久退回（core 不再问入口）。
+            jit_skip: core::cell::Cell<bool>,
         }
     }
 }
@@ -534,6 +541,25 @@ impl CodeObject {
             InlineBody::GlobalAdd1 { name_index } => 4 | ((name_index as u32) << 8),
         };
         self.inline_body.set(packed);
+    }
+
+    /// **ADR-006**／`DESIGN-JIT` §4.3：JIT 私有的不透明令牌（0 ＝ 未分配）。
+    pub fn jit_token(&self) -> u32 {
+        self.jit_token.get()
+    }
+
+    /// 写 JIT 令牌。**只有 JIT 该调**；core 不校验语义，0 表示"没有对应的编译单元"。
+    pub fn set_jit_token(&self, token: u32) {
+        self.jit_token.set(token);
+    }
+
+    /// 该 code 是否已由 JIT 收益门永久跳过入口（wasm 递归默认退回）。
+    pub fn jit_skip(&self) -> bool {
+        self.jit_skip.get()
+    }
+
+    pub fn set_jit_skip(&self, skip: bool) {
+        self.jit_skip.set(skip);
     }
 
     /// `BC-4`：常量表条数（`co_consts` 的长度）。

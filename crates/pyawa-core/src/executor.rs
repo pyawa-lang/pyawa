@@ -2666,6 +2666,18 @@ struct DelegateSlot {
     mode: DelegateMode,
 }
 
+/// 显式帧栈：进入子帧时接管当前函数对象，出帧时恢复。
+struct CurrentFunctionGuard<'a> {
+    instance: &'a Instance,
+    previous: Option<NonNull<Header>>,
+}
+
+impl Drop for CurrentFunctionGuard<'_> {
+    fn drop(&mut self) {
+        self.instance.set_current_function(self.previous);
+    }
+}
+
 struct FrameSlot<'a> {
     /// 本帧的全局映射守卫（`globals()`；`Drop` 恢复调用者那份）。同 globals 时省略（B Phase2）。
     _globals_guard: Option<CurrentGlobalsGuard<'a>>,
@@ -2699,6 +2711,8 @@ struct FrameSlot<'a> {
     text_label: Option<crate::frame::TextProtocol>,
     /// **A-4 P4b-2**：本槽是 A-1 worklist 的元素 `__repr__` 子帧（返回后续跑 worklist）。
     native_child: bool,
+    /// 本槽执行期间的当前函数（deferred frame）。
+    function_guard: Option<CurrentFunctionGuard<'a>>,
 }
 
 impl<'a> FrameSlot<'a> {
@@ -2756,6 +2770,7 @@ impl<'a> FrameSlot<'a> {
             next_default: None,
             text_label: None,
             native_child: false,
+            function_guard: None,
         })
     }
 
@@ -2842,6 +2857,20 @@ fn run_frame<'a>(
     // SAFETY: 帧存活，code object 由其持有。
     let code: &'a CodeObject = unsafe { &*code_header.as_ptr().cast::<CodeObject>() };
     let frame = &slot.frame;
+    // **ADR-006／`DESIGN-JIT` §4.3**：JIT 接缝**只在帧起点**问一次（`ip == 0` 且未挂起）。
+    // 关态（默认）这里只多一次 `Cell::get()`（`G9` 的 off-path 成本）；`Compiled` 的返回值
+    // 与解释器自己跑完 `RETURN_VALUE` 走**同一条**收编路径（下面的 `FrameEvent::Return` 消费方）。
+    if let Some(entry) = instance.jit_entry() {
+        let current = frame.get();
+        if !code.jit_skip() && current.instruction_pointer() == 0 && !current.is_suspended() {
+            match entry(instance, code, current) {
+                crate::JitOutcome::Compiled(value) => return Ok(FrameEvent::Return(value)),
+                // 异常已由 JIT 的调用 helper 保活 ⇒ 直接交给上层，**不再回落重跑**。
+                crate::JitOutcome::Raised(error) => return Err(error),
+                crate::JitOutcome::Fallback => {}
+            }
+        }
+    }
     crate::executor::quickening::ensure(instance, code);
     // **W4b-1**：计划建好后不可变；无融合的 code 完全跳过 `try_execute`。
     let quick_plan = code.quick_plan_ptr();
@@ -3050,6 +3079,32 @@ pub fn execute<'a>(
     let result = execute_stack(instance, frame);
     instance.leave_native_execute();
     result
+}
+
+/// **JIT 帧 runner 接缝**（第二层/自调用）：调用方已完成参数绑定与帧创建，
+/// 这里安装当前帧并交给 JIT 入口；`Fallback` 返回 `Ok(None)`，由调用方再走解释器。
+///
+/// 不负责 native 深度记账（那是 `execute` 的职责）；调用方必须已经做完递归深度守卫。
+/// 这是把 `call_callable` 的函数执行尾段抽成 runner 的核心接口，后续 native self-call 使用。
+pub fn execute_with_jit_runner<'a>(
+    instance: &'a Instance,
+    frame: &Owned<'a, Frame>,
+    runner: crate::JitEntryFn,
+) -> Result<Option<crate::Value<'a>>, ExecError> {
+    let Some(code_header) = frame.get().code() else {
+        return Ok(None);
+    };
+    // SAFETY: 帧持有 code object 的引用，存活到本次调用返回。
+    let code = unsafe { &*code_header.as_ptr().cast::<crate::CodeObject>() };
+    // 直接自调用走轻量帧链（与 execute_stack 的普通脚本帧一致），仍接 f_back/current_frame。
+    let guard = FrameChainGuard::light(instance, Some(frame.as_ptr().cast::<crate::Header>()));
+    let outcome = runner(instance, code, frame.get());
+    drop(guard);
+    match outcome {
+        crate::JitOutcome::Compiled(value) => Ok(Some(value)),
+        crate::JitOutcome::Raised(error) => Err(error),
+        crate::JitOutcome::Fallback => Ok(None),
+    }
 }
 
 /// **显式帧栈驱动**（`PLAN §12.22` S2）：单次 `execute` 里脚本→脚本调用不再递归——
@@ -3847,6 +3902,11 @@ fn execute_stack<'a>(
                 slot.next_default = next_default;
                 slot.text_label = text_label;
                 slot.native_child = native_child;
+                if let Some(function) = instance.take_pending_function() {
+                    let previous = instance.current_function();
+                    instance.set_current_function(Some(function));
+                    slot.function_guard = Some(CurrentFunctionGuard { instance, previous });
+                }
                 stack.push(slot);
                 continue;
             }

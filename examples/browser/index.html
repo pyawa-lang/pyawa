@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pyawa 浏览器宿主</title>
+</head>
+<body>
+  <p id="status">正在加载 pyawa_runtime.wasm</p>
+  <pre id="out"></pre>
+  <p id="pick-row" hidden>
+    <label>选择旁边的 pyawa_runtime.wasm
+      <input id="wasm-file" type="file" accept=".wasm,application/wasm">
+    </label>
+  </p>
+  <script src="pyawa-jit.js"></script>
+  <script src="host.js"></script>
+</body>
+</html>

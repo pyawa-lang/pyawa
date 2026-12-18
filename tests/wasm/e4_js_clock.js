@@ -33,6 +33,9 @@ function main() {
   const sleepCalls = [];
   const imports = {
     pyawa_host: {
+      // JIT 未启用（真宿主见 E10 `e10_js_jit.js`）：编译一律拒绝、执行一律回落。
+      pa_host_jit_compile: () => 1,
+      pa_host_jit_run: () => 0,
       pa_host_slot_call: () => 6,
       clock_now_ns: () => WALL_NS,
       clock_monotonic_ns: () => monotonic,
