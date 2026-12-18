@@ -1,27 +1,20 @@
-use core::cell::Cell;
-use core::ptr::NonNull;
-
-use pyawa_core::{
-    BuiltinFunctionObject, ExecError, Header, Instance, NativeFn, PythonTokenKind,
-};
-
-/// 模块名（`_tokenize`）。
+use super::*;
 pub const NAME: &str = "_tokenize";
 
 /// 类名（`type(it).__name__` 照参照 ✓）。
-const ITER_CLASS: &str = "_tokenize.TokenizerIter";
+pub(crate) const ITER_CLASS: &str = "_tokenize.TokenizerIter";
 
 /// 一个待产出的参照 token（**五元组**的原料 ✓）。
-struct Row {
-    kind: i64,
-    text: String,
-    start: (i64, i64),
-    end: (i64, i64),
-    line: String,
+pub(crate) struct Row {
+    pub(crate) kind: i64,
+    pub(crate) text: String,
+    pub(crate) start: (i64, i64),
+    pub(crate) end: (i64, i64),
+    pub(crate) line: String,
 }
 
 /// 造一个原生可调用对象（**新引用** ✓）。
-fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<Header> {
+pub(crate) fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<Header> {
     let ty = instance
         .type_named("builtin_function_or_method")
         .expect("builtin_function_or_method 在引导期已登记");
@@ -34,7 +27,7 @@ fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<He
 }
 
 /// 物理行切分（**行含结尾 `\n`** ✓；最后一行可能没有 ✓）。
-fn split_physical_lines(source: &str) -> Vec<&str> {
+pub(crate) fn split_physical_lines(source: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     let mut start = 0usize;
     for (index, ch) in source.char_indices() {
@@ -50,7 +43,7 @@ fn split_physical_lines(source: &str) -> Vec<&str> {
 }
 
 /// 某一物理行的 `NL`（行尾有 `\n` 才发 ✓，与参照同口径 ✓）。
-fn push_nl(out: &mut Vec<Row>, lines: &[&str], row: usize) {
+pub(crate) fn push_nl(out: &mut Vec<Row>, lines: &[&str], row: usize) {
     let Some(text) = lines.get(row - 1).copied() else {
         return;
     };
@@ -68,7 +61,7 @@ fn push_nl(out: &mut Vec<Row>, lines: &[&str], row: usize) {
 }
 
 /// 把 `(covered, up_to]` 之间**没有代码 token** 的物理行补成 `NL`／`COMMENT` ✓。
-fn synth_lines(out: &mut Vec<Row>, covered: &mut usize, lines: &[&str], up_to: usize) {
+pub(crate) fn synth_lines(out: &mut Vec<Row>, covered: &mut usize, lines: &[&str], up_to: usize) {
     while *covered < up_to {
         let row = *covered + 1;
         *covered = row;
@@ -127,7 +120,7 @@ fn synth_lines(out: &mut Vec<Row>, covered: &mut usize, lines: &[&str], up_to: u
 }
 
 /// 取 span 的**源文本** ✓（`(行,列)` 都按**字符**下标 ✓）。
-fn slice_span(chars: &[Vec<char>], start: (u32, u32), end: (u32, u32)) -> String {
+pub(crate) fn slice_span(chars: &[Vec<char>], start: (u32, u32), end: (u32, u32)) -> String {
     let (start_row, start_col) = (start.0 as usize, start.1 as usize);
     let (end_row, end_col) = (end.0 as usize, end.1 as usize);
     let empty = Vec::new();
@@ -146,7 +139,7 @@ fn slice_span(chars: &[Vec<char>], start: (u32, u32), end: (u32, u32)) -> String
 }
 
 /// 行尾注释：`token_end` 之后到行尾之间第一个 `#` ✓（**本行**才算 ✓）。
-fn trailing_comment(chars: &[Vec<char>], token_end: (u32, u32), lines: &[&str]) -> Option<Row> {
+pub(crate) fn trailing_comment(chars: &[Vec<char>], token_end: (u32, u32), lines: &[&str]) -> Option<Row> {
     let row = token_end.0 as usize;
     if row == 0 {
         return None;
@@ -183,7 +176,7 @@ fn trailing_comment(chars: &[Vec<char>], token_end: (u32, u32), lines: &[&str]) 
 ///   **说明段结束处一定再发一个 `MIDDLE`** ✓ —— 空串也算 ✓：`f"{x:{w}}"` ⇒ `MIDDLE ''` (12,12) ✓）
 ///   ＋ `OP '}'` ✓；
 /// - 收尾 `END` ＝**闭引号** ✓。
-struct FStringScanner<'a> {
+pub(crate) struct FStringScanner<'a> {
     /// 内容字符（开引号之后、闭引号之前 ✓）。
     content: Vec<char>,
     /// 每个内容字符的**绝对位置** ✓（行 1 起、列 0 起 ✓）。
@@ -199,7 +192,7 @@ struct FStringScanner<'a> {
 }
 
 impl<'a> FStringScanner<'a> {
-    fn line_of(&self, row: i64) -> String {
+    pub(crate) fn  line_of(&self, row: i64) -> String {
         self.lines
             .get((row - 1).max(0) as usize)
             .copied()
@@ -207,7 +200,7 @@ impl<'a> FStringScanner<'a> {
             .to_owned()
     }
 
-    fn flush_middle(&mut self) {
+    pub(crate) fn  flush_middle(&mut self) {
         if let Some((row, column, text)) = self.middle.take() {
             let end_column = column + text.chars().count() as i64;
             self.out.push(Row {
@@ -221,7 +214,7 @@ impl<'a> FStringScanner<'a> {
     }
 
     /// **空 `MIDDLE`** ✓（格式说明段收尾那一条 ✓）。
-    fn push_empty_middle(&mut self) {
+    pub(crate) fn  push_empty_middle(&mut self) {
         let (row, column) = self
             .positions
             .get(self.cursor)
@@ -237,7 +230,7 @@ impl<'a> FStringScanner<'a> {
         });
     }
 
-    fn push_text(&mut self, character: char) {
+    pub(crate) fn  push_text(&mut self, character: char) {
         match &mut self.middle {
             Some((_, _, text)) => text.push(character),
             None => {
@@ -248,7 +241,7 @@ impl<'a> FStringScanner<'a> {
     }
 
     /// 吃一个普通字面字符 ✓。
-    fn take_literal(&mut self) {
+    pub(crate) fn  take_literal(&mut self) {
         let character = self.content[self.cursor];
         self.push_text(character);
         self.cursor += 1;
@@ -256,14 +249,14 @@ impl<'a> FStringScanner<'a> {
 
     /// **花括号转义** ✓（`{{`／`}}`）：只把一个花括号写进 `MIDDLE` ✓、第二个**不占 span** ✓、
     /// 并且**把当前 `MIDDLE` 段断开** ✓（参照实测：`f"a{{b}}c"` ⇒ 三段 `'a{'`／`'b}'`／`'c'` ✓）。
-    fn take_escape(&mut self, character: char) {
+    pub(crate) fn  take_escape(&mut self, character: char) {
         self.push_text(character);
         self.cursor += 2;
         self.flush_middle();
     }
 
     /// 位置按子源偏移平移的 token ✓（子源第 1 行从 `col0` 起算 ✓，其余行从 0 ✓）。
-    fn push_shifted(
+    pub(crate) fn  push_shifted(
         &mut self,
         kind: i64,
         text: String,
@@ -291,7 +284,7 @@ impl<'a> FStringScanner<'a> {
     /// **找字段表达式的终点** ✓：字面文本里**先扫**出 `!`／`:`／`=`／`}` ✓
     /// （不能把带 `!` 的整段丢给词法器 ✗ —— `!` 不是合法算符 ⇒ 词法直接失败 ✓）。
     /// 跳过字符串字面量与括号内部 ✓（`f"{d['}']}"` 那种 ✓）。
-    fn scan_expression(&self) -> (usize, Option<char>) {
+    pub(crate) fn  scan_expression(&self) -> (usize, Option<char>) {
         let mut index = self.cursor;
         let mut depth: i64 = 0;
         while index < self.content.len() {
@@ -378,7 +371,7 @@ impl<'a> FStringScanner<'a> {
     }
 
     /// 一个**替换字段** ✓：光标在 `{` 上 ✓。
-    fn take_field(&mut self) {
+    pub(crate) fn  take_field(&mut self) {
         self.flush_middle();
         let (row, column) = self.positions[self.cursor];
         self.out.push(Row {
@@ -507,7 +500,7 @@ impl<'a> FStringScanner<'a> {
     }
 
     /// **格式说明** ✓：到匹配的外层 `}` 之前 ✓（`MIDDLE` 段 ＋ 嵌套字段 ✓，`{{`／`}}` 只算一个 ✓）。
-    fn take_format_spec(&mut self) {
+    pub(crate) fn  take_format_spec(&mut self) {
         while self.cursor < self.content.len() {
             let character = self.content[self.cursor];
             match character {
@@ -532,7 +525,7 @@ impl<'a> FStringScanner<'a> {
 }
 
 /// **一个 f-string 词法单元 ⇒ 参照的三段／字段 token** ✓。
-fn emit_fstring(out: &mut Vec<Row>, chars: &[Vec<char>], lines: &[&str], start: (u32, u32), end: (u32, u32)) {
+pub(crate) fn emit_fstring(out: &mut Vec<Row>, chars: &[Vec<char>], lines: &[&str], start: (u32, u32), end: (u32, u32)) {
     let text = slice_span(chars, start, end);
     let characters: Vec<char> = text.chars().collect();
     // 前缀字母 ＋ 引号 ✓
@@ -616,7 +609,7 @@ fn emit_fstring(out: &mut Vec<Row>, chars: &[Vec<char>], lines: &[&str], start: 
 }
 
 /// **源码 ⇒ 参照的 token 流** ✓（`generate_tokens` 的口径 ✓）。
-fn tokenize_source(source: &str) -> Result<Vec<Row>, String> {
+pub(crate) fn tokenize_source(source: &str) -> Result<Vec<Row>, String> {
     let lines: Vec<&str> = split_physical_lines(source);
     // 每行的**字符**数组（列＝字符下标 ✓，与参照同口径 ✓ —— 全角也按 1 列 ✓）。
     let chars: Vec<Vec<char>> = lines.iter().map(|line| line.chars().collect()).collect();

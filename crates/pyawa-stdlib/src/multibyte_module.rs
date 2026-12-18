@@ -61,5 +61,12 @@
 //! - 编码入口对**任意对象**先 `str(obj)` 再编码（照参照 ✓）；解码入口要求 bytes-like
 //!   （照参照报 `TypeError: a bytes-like object is required, not '...'` ✓）。
 
-include!("multibyte_module.rs.part01.rs");
-include!("multibyte_module.rs.part02.rs");
+use core::ptr::NonNull;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+use pyawa_core::{ExecError, Header, Instance, NativeFn};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

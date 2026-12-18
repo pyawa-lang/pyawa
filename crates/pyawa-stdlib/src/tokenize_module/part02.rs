@@ -1,5 +1,6 @@
+use super::*;
 /// 逐行读 `readline`（`str` 或 `bytes` ✓）拼成源码 ✓。
-fn read_source(instance: &Instance, reader: NonNull<Header>, encoding: &str) -> Result<String, ExecError> {
+pub(crate) fn read_source(instance: &Instance, reader: NonNull<Header>, encoding: &str) -> Result<String, ExecError> {
     let mut text = String::new();
     loop {
         let line = match pyawa_core::executor::call::call_value(instance, reader, &[], &[]) {
@@ -35,7 +36,7 @@ fn read_source(instance: &Instance, reader: NonNull<Header>, encoding: &str) -> 
 }
 
 /// 把 token 行装成 `list[tuple]` ✓（**五元组** ✓：`(type, string, start, end, line)` ✓）。
-fn rows_to_list(instance: &Instance, rows: Vec<Row>) -> NonNull<Header> {
+pub(crate) fn rows_to_list(instance: &Instance, rows: Vec<Row>) -> NonNull<Header> {
     let mut items: Vec<NonNull<Header>> = Vec::with_capacity(rows.len());
     for row in rows {
         let kind = instance.new_int(row.kind);
@@ -50,7 +51,7 @@ fn rows_to_list(instance: &Instance, rows: Vec<Row>) -> NonNull<Header> {
 
 /// 取 `self` ✓：**绑定形态**（`bound` ✓）与**位置形态**（`args[0]` ✓）都要认 ——
 /// 类调用协议在两条路上都会出现 ✓。回 `(self, 其余实参)` ✓。
-fn split_self<'a>(
+pub(crate) fn split_self<'a>(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &'a [NonNull<Header>],
@@ -66,7 +67,7 @@ fn split_self<'a>(
 
 /// **`TokenizerIter(source, encoding=None, extra_tokens=False)`** ✓：`source` 是**readline 可调用** ✓
 /// （`generate_tokens` 给 `str` 行 ✓、`tokenize()` 给 `bytes` 行 ＋ `encoding` ✓）。
-fn tokenizer_iter_init(
+pub(crate) fn tokenizer_iter_init(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -95,7 +96,7 @@ fn tokenizer_iter_init(
 }
 
 /// `TokenizerIter.__iter__` ✓（迭代器就是自己 ✓）。
-fn tokenizer_iter_self(
+pub(crate) fn tokenizer_iter_self(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -106,7 +107,7 @@ fn tokenizer_iter_self(
 }
 
 /// `TokenizerIter.__next__` ✓：给下一个五元组 ✓，完事按参照报 `StopIteration` ✓。
-fn tokenizer_next(
+pub(crate) fn tokenizer_next(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],

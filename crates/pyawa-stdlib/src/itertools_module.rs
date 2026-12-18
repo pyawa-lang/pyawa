@@ -10,5 +10,10 @@
 //!   （参照实现是任意精度，口径未裁）；②起始值／步长只收整数，`count(0.5)` 那种浮点情形
 //!   参照实现接受 ⇒ 本层**如实报未接线**，不静默按整数处理
 
-include!("itertools_module.rs.part01.rs");
-include!("itertools_module.rs.part02.rs");
+use core::ptr::NonNull;
+use pyawa_core::{ExecError, Header, Instance};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

@@ -100,5 +100,9 @@ pub mod _csv_module;
 /// **`unicodedata`**（round 19）：最小诚实面；数据复用 `unicode_tables`（pdb/doctest 的闸）。
 pub mod unicodedata_module;
 
-include!("lib.rs.part01.rs");
-include!("lib.rs.part02.rs");
+use pyawa_core::AttributeObject;
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

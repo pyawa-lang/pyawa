@@ -23,5 +23,11 @@
 //! `dir()`／`getattr` 会看到 —— 如实登记，不做隐藏）；④ 长度计数用 `i64`（> 2^63 字节的输入
 //! 不现实，超出部分未定义）。
 
-include!("_hashlib_module.rs.part01.rs");
-include!("_hashlib_module.rs.part02.rs");
+use core::cell::RefCell;
+use core::ptr::NonNull;
+use pyawa_core::{AttributeObject, ExecError, Header, Instance, NativeFn};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

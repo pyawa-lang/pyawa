@@ -1,9 +1,4 @@
-use core::cell::RefCell;
-use core::ptr::NonNull;
-
-use pyawa_core::{AttributeObject, ExecError, Header, Instance};
-
-/// 按**真实入口**改写 `sys.argv`（`["<程序名>", <参数>…]` ✓；组合根调用 ✓）。
+use super::*;
 pub fn set_argv(
     instance: &Instance,
     namespace: NonNull<Header>,
@@ -78,7 +73,7 @@ pub fn version_string() -> String {
 
 /// 发布级 → `hexversion` 里的那一段（照参照实现的编码：`alpha` `0xA`、`beta` `0xB`、
 /// `candidate` `0xC`、`final` `0xF`）。
-fn release_level_code(release_level: &str) -> Option<i64> {
+pub(crate) fn release_level_code(release_level: &str) -> Option<i64> {
     match release_level {
         "alpha" => Some(0xA),
         "beta" => Some(0xB),
@@ -114,10 +109,10 @@ pub const fn byteorder() -> &'static str {
 /// `"lib"`（`Lib/sysconfig/__init__.py:581` 读它拼 `stdlib`／`platlib` 路径）。判据用 `cfg!`
 /// （不是平台接口，`CX-4` ✓；同 [`byteorder`] 的既有手法 ✓）；非 Windows 逐字节不变。
 #[cfg(windows)]
-const PLATLIBDIR: &str = "DLLs";
+pub(crate) const PLATLIBDIR: &str = "DLLs";
 /// 非 Windows 的 `sys.platlibdir`（参照给 `"lib"`）。
 #[cfg(not(windows))]
-const PLATLIBDIR: &str = "lib";
+pub(crate) const PLATLIBDIR: &str = "lib";
 
 /// **`sys.implementation._multiarch`** ✓（task-9）：**构建目标（宿主平台）的 Debian/Ubuntu
 /// multiarch 三元组** —— 不是语言版本、也不是本实现自报的版本号。
@@ -145,7 +140,7 @@ pub fn multiarch() -> &'static str {
 }
 
 /// 造一个原生可调用对象（**新引用**；与 `builtins_module` 同一做法）。
-fn make_native(instance: &Instance, name: &str, handler: pyawa_core::NativeFn) -> NonNull<Header> {
+pub(crate) fn make_native(instance: &Instance, name: &str, handler: pyawa_core::NativeFn) -> NonNull<Header> {
     let ty = instance
         .type_named("builtin_function_or_method")
         .expect("builtin_function_or_method 在引导期已登记");
@@ -167,7 +162,7 @@ fn make_native(instance: &Instance, name: &str, handler: pyawa_core::NativeFn) -
 // `requires_jit_*` 的 skip，False 的语义正确。
 
 /// `sys._jit` 的三个查询口的共用实现：**无参**，恒 `False`（本层没有 JIT 后端）。
-fn jit_query(
+pub(crate) fn jit_query(
     instance: &Instance,
     args: &[NonNull<Header>],
     kwargs: &[(NonNull<Header>, NonNull<Header>)],
@@ -188,7 +183,7 @@ fn jit_query(
     Ok(instance.new_bool(false))
 }
 
-fn jit_is_available_native(
+pub(crate) fn jit_is_available_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -197,7 +192,7 @@ fn jit_is_available_native(
     jit_query(instance, args, kwargs, "sys._jit.is_available")
 }
 
-fn jit_is_enabled_native(
+pub(crate) fn jit_is_enabled_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -206,7 +201,7 @@ fn jit_is_enabled_native(
     jit_query(instance, args, kwargs, "sys._jit.is_enabled")
 }
 
-fn jit_is_active_native(
+pub(crate) fn jit_is_active_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -230,7 +225,7 @@ fn jit_is_active_native(
 /// （两者互不相同）。走真正的 `object()` 构造（`attribute_read` 那条 `call_value` 公开面 ✅）；
 /// `object` 类型在引导期已带 `new` 槽 ⇒ 不会抛。`build` 无返回值通道，构造失败说明引导期坏了 ⇒
 /// 与文件里 `expect("… 已登记")` 同一口径直接 panic（不拿别的对象冒充）。
-fn monitoring_sentinel(instance: &Instance) -> NonNull<Header> {
+pub(crate) fn monitoring_sentinel(instance: &Instance) -> NonNull<Header> {
     let object_type = instance
         .type_named("object")
         .expect("object 在引导期已登记（OM-13）");
@@ -241,7 +236,7 @@ fn monitoring_sentinel(instance: &Instance) -> NonNull<Header> {
 /// 生成 `sys.monitoring` 的"未接线工具 API"原生：真调用一律如实 `NotImplementedError`。
 macro_rules! monitoring_unimplemented_native {
     ($function:ident => $name:literal $(,)?) => {
-        fn $function(
+        pub(crate) fn $function(
             instance: &Instance,
             _bound: Option<NonNull<Header>>,
             _args: &[NonNull<Header>],
@@ -275,7 +270,7 @@ monitoring_unimplemented_native!(monitoring_clear_tool_id_native => "clear_tool_
 /// **如实登记的偏差** ✗：本层**没有驻留池**（intern 表）——直接返回**同一个实参对象** ✓
 /// （不去重、不新建 ✓）。对"把 `Lib/` 跑起来"这一步够用 ✓（调用点几乎都是 `intern` 一个刚生成的
 /// 字面量 ✓），但参照保证的 `sys.intern(a) is sys.intern(b)` 同一性本层**不保证** ✗。
-fn intern_native(
+pub(crate) fn intern_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -307,7 +302,7 @@ fn intern_native(
 /// 0 个位置实参 ⇒ `audit expected at least 1 argument, got 0`；`event` 不是 `str`（`str` 子类
 /// 参照**接受** ⇒ 这里按子类型判）⇒ `audit() argument 1 must be str, not <类型>`——`None` 在
 /// 参照的这条消息里渲染成 `None`（**不是** `NoneType` ✓）。其余位置实参**任意**、一律忽略。
-fn audit_native(
+pub(crate) fn audit_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -349,7 +344,7 @@ fn audit_native(
 /// 签名／命令行文案照参照：0／2 参 ⇒ `takes exactly one argument (N given)`；
 /// 关键字 ⇒ `takes no keyword arguments`；非 type ⇒ `argument must be type, not <类型>`。
 /// （参照对"不可变内建类型"另报 `TypeError: argument is immutable` —— 本层**无该标志位** ⇒ 已登记偏差 ✗。）
-fn clear_type_descriptors_native(
+pub(crate) fn clear_type_descriptors_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -385,7 +380,7 @@ fn clear_type_descriptors_native(
 /// **`sys.get_asyncgen_hooks()`**（C2 冷门语义）：本层没有异步生成器终结钩子 ⇒ 恒 `(None, None)` ✓
 /// `Lib/asyncio/base_events.py` 在 `_run_forever_setup` 里取旧钩子、结束再 `set_asyncgen_hooks(*old)`
 /// ⇒ 只要形状是**二元可解包**就行 ✓（参照给的是 `AsyncGenHooks` 具名元组）。
-fn get_asyncgen_hooks_native(
+pub(crate) fn get_asyncgen_hooks_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -398,7 +393,7 @@ fn get_asyncgen_hooks_native(
 
 /// **`sys.set_asyncgen_hooks(firstiter=None, finalizer=None)`**：只收形状、**不接线** ✓
 /// （本层没有异步生成器终结阶段 ⇒ 钩子无处触发；照 `CM-6` 如实登记为"形状面"✓）。
-fn set_asyncgen_hooks_native(
+pub(crate) fn set_asyncgen_hooks_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -426,7 +421,7 @@ fn set_asyncgen_hooks_native(
 
 /// **`sys.is_finalizing()`**（C2 冷门语义）：解释器销毁期尚未接线 ⇒ 一律 `False` ✓
 /// （`Lib/asyncio/base_events.py` 导入期就问它 ⇒ 缺了 `asyncio.run()` 直接 AttributeError ✗）。
-fn is_finalizing_native(
+pub(crate) fn is_finalizing_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -436,7 +431,7 @@ fn is_finalizing_native(
 }
 
 /// **`sys.getrecursionlimit()`**：给当前**有效**上限（默认 1000，`PLAN §12.22` S3 口径）。
-fn getrecursionlimit_native(
+pub(crate) fn getrecursionlimit_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -501,7 +496,7 @@ pub(crate) fn displayhook_native(
 /// `sys.gettrace()`／`sys.getprofile()` ⇒ `None`（本层没有调试通道，如实 ✓）。
 /// `sys.gettrace()`（round 183）：**存取语义照参照**（`settrace(f)` 后 `gettrace() is f` ✓）；
 /// **如实登记**：事件驱动只有"帧本地 `f_trace` 的 `'line'`"那半（全局 `'call'`/`'return'` 下一轮）✓。
-fn trace_get_none_native(
+pub(crate) fn trace_get_none_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -510,7 +505,7 @@ fn trace_get_none_native(
     Ok(instance.global_trace().unwrap_or_else(|| instance.singletons().none()))
 }
 
-fn profile_get_none_native(
+pub(crate) fn profile_get_none_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -520,7 +515,7 @@ fn profile_get_none_native(
 }
 
 /// `sys.settrace(f)`（round 183）：**存下来**（值要新引用交给实例 ✓；`None` ⇒ 清）✓。
-fn trace_set_native(
+pub(crate) fn trace_set_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -539,7 +534,7 @@ fn trace_set_native(
 }
 
 /// `sys.setprofile(f)`（同 `settrace` 口径）。
-fn profile_set_native(
+pub(crate) fn profile_set_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -558,7 +553,7 @@ fn profile_set_native(
 
 /// **`sys.unraisablehook` 的默认实现**（round 183）：把"被忽略的异常"打一行到 stderr ✓
 /// （参照默认 hook 打 `Exception ignored in: …`；完整回溯下一轮）。
-fn unraisablehook_native(
+pub(crate) fn unraisablehook_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -569,7 +564,7 @@ fn unraisablehook_native(
     Ok(instance.singletons().none())
 }
 
-fn setrecursionlimit_native(
+pub(crate) fn setrecursionlimit_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -597,7 +592,7 @@ fn setrecursionlimit_native(
 /// (0 given)`；带关键字 ⇒ `sys.getrefcount() takes no keyword arguments`（**关键字先判**，
 /// 与参照一致）。返回的数字是本实现的**真实计数**（`§13-5`：不实现 immortal）⇒ 具体数字
 /// **不进**严格对照（`MS-18`／差异清单口径），只保证"计数加一"这条语义。
-fn getrefcount_native(
+pub(crate) fn getrefcount_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -627,7 +622,7 @@ fn getrefcount_native(
 ///
 /// 消息照参照**实测**：这一条带 `sys.` 前缀、且**不收实参**
 /// （`sys.get_int_max_str_digits() takes no arguments (1 given)`）。
-fn get_int_max_str_digits_native(
+pub(crate) fn get_int_max_str_digits_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -649,7 +644,7 @@ fn get_int_max_str_digits_native(
 ///
 /// 四种非法形态与参数个数都照参照**实测**的消息（`tools/gen_int_fixture.py` 的 `sys_limits`）：
 /// 少给／多给实参、给的不是整数、取值落在 `(0, 640)`、以及超出 `u32` 的取值。
-fn set_int_max_str_digits_native(
+pub(crate) fn set_int_max_str_digits_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -705,7 +700,7 @@ fn set_int_max_str_digits_native(
 
 /// `sys.excepthook(type, value, traceback)` ✓（第 724 轮）：**简化实现** ✗ —— 只打
 /// `类型: 消息` 到 `stderr` ✓（完整回溯需要 `traceback`，它被 `textwrap` 的 look-around 挡着 ✓）。
-fn excepthook_native(
+pub(crate) fn excepthook_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -734,7 +729,7 @@ fn excepthook_native(
 ///
 /// `traceback` 取异常实例的 `__traceback__`（`raise` 时挂上的**最小起步对象** ✓；
 /// 未抛过的异常给 `None` ✓）—— 与 `exception_getattr` 的 `"__traceback__"` 臂读**同一格** ✓。
-fn exc_info_native(
+pub(crate) fn exc_info_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -765,7 +760,7 @@ fn exc_info_native(
 
 /// **`sys.exception()`**（3.11+；task-26）：当前**处理中**的异常**值**；没有 ⇒ `None` ✓
 /// （参照实测：`except` 块里给那个异常实例 ✓、块外给 `None` ✓）。
-fn exception_native(
+pub(crate) fn exception_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],

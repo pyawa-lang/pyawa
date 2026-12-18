@@ -1,12 +1,8 @@
-use core::ptr::NonNull;
-
-use pyawa_core::{ExecError, Header, Instance, NativeFn};
-
-/// 模块名（`time`）。
+use super::*;
 pub const NAME: &str = "time";
 
 /// 造一个原生可调用对象（**新引用**；与其它模块同一做法）。
-fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<Header> {
+pub(crate) fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<Header> {
     let ty = instance
         .type_named("builtin_function_or_method")
         .expect("builtin_function_or_method 在引导期已登记");
@@ -19,7 +15,7 @@ fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<He
 }
 
 /// 取一次 `clock` 域，失败时按三态分别报错（`CP-5`：未注册 ⇒ `NotImplementedError` 带上原因 ✓）。
-fn clock_value(
+pub(crate) fn clock_value(
     instance: &Instance,
     result: Result<i64, pyawa_core::CapabilityCallError>,
     what: &str,
@@ -42,7 +38,7 @@ fn clock_value(
 }
 
 /// `time.time()` ⇒ **浮点秒**（挂钟；参照给的也是浮点 ✓）。
-fn time_native(
+pub(crate) fn time_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -53,7 +49,7 @@ fn time_native(
 }
 
 /// `time.time_ns()` ⇒ **整数纳秒** ✓。
-fn time_ns_native(
+pub(crate) fn time_ns_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -64,7 +60,7 @@ fn time_ns_native(
 }
 
 /// `time.monotonic()` ⇒ 浮点秒（单调 ✓）。
-fn monotonic_native(
+pub(crate) fn monotonic_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -75,7 +71,7 @@ fn monotonic_native(
 }
 
 /// `time.monotonic_ns()` ⇒ 整数纳秒 ✓。
-fn monotonic_ns_native(
+pub(crate) fn monotonic_ns_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -87,7 +83,7 @@ fn monotonic_ns_native(
 
 /// `time.perf_counter()`：本轮**照参照的"高分辨率单调钟"语义**，先用单调钟顶上 ✓
 /// （**如实登记**：与 `monotonic` 同源，不是独立的计数器 ✓）。
-fn perf_counter_native(
+pub(crate) fn perf_counter_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -98,7 +94,7 @@ fn perf_counter_native(
 }
 
 /// `time.perf_counter_ns()`（同上 ✓）。
-fn perf_counter_ns_native(
+pub(crate) fn perf_counter_ns_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -117,7 +113,7 @@ fn perf_counter_ns_native(
 ///   `ExecError::Interrupted` ⇒ `pa_exec_*` 返回 `PA_ERR_INTERRUPT`（既有中断口径；参照是
 ///   Python 层 `KeyboardInterrupt`，此为如实差异）；
 /// - `clock` 域/槽位未提供 ⇒ `NotImplementedError`（`CP-5` 的三态，与其它 `time` 函数同一口径）。
-fn sleep_native(
+pub(crate) fn sleep_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -181,7 +177,7 @@ fn sleep_native(
 /// 动因：`Lib/asyncio/base_events.py` 导入期就调 `time.get_clock_info('monotonic')` ✗
 /// ⇒ 先前 `asyncio.run(...)`（异步推导式的唯一跑法）当场 `AttributeError` ✗。
 /// 值照参照 3.14.4 的 Linux 口径（**过程内时钟都单调、不可调**；分辨率按 `clock_getres` 量级给 1 ns）✓。
-fn get_clock_info_native(
+pub(crate) fn get_clock_info_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -339,7 +335,7 @@ pub fn build(instance: &Instance) -> NonNull<Header> {
 // --------------------------------------------------------------------------- #
 
 /// 取**当前 Unix 秒**（`clock.now_ns` 折秒；宿主路径在 `clock` 域未注册时退回宿主 `SystemTime`）。
-fn now_seconds(instance: &Instance) -> Result<i64, ExecError> {
+pub(crate) fn now_seconds(instance: &Instance) -> Result<i64, ExecError> {
     match instance.clock_now_ns() {
         Ok(nanoseconds) => Ok(nanoseconds.div_euclid(1_000_000_000)),
         Err(error) => {
@@ -368,14 +364,14 @@ fn now_seconds(instance: &Instance) -> Result<i64, ExecError> {
 /// 机器错误 ⇒ `OSError`（带 `[Errno N] <strerror>` 文案；`strerror` 取宿主 std 的同一张表）。
 ///
 /// 参照实测：`time.localtime(2**62)` ⇒ `OSError: [Errno 75] Value too large for defined data type`。
-fn machine_os_error(instance: &Instance, errno: i32) -> ExecError {
+pub(crate) fn machine_os_error(instance: &Instance, errno: i32) -> ExecError {
     let text = std::io::Error::from_raw_os_error(errno).to_string();
     let text = text.split(" (os error").next().unwrap_or(&text).to_owned();
     instance.raise_builtin_error("OSError", &format!("[Errno {errno}] {text}"))
 }
 
 /// `clock` 槽的三态错误 ⇒ 脚本异常（照 [`clock_value`] 的既有映射，机器错误带 errno 文案）。
-fn clock_slot_error(
+pub(crate) fn clock_slot_error(
     instance: &Instance,
     error: pyawa_core::CapabilityCallError,
     what: &str,
@@ -399,7 +395,7 @@ fn clock_slot_error(
 /// `localtime("x")` ⇒ `TypeError: 'str' object cannot be interpreted as an integer`；
 /// `localtime(float('nan'))` ⇒ `ValueError: Invalid value NaN (not a number)`；
 /// 超大（`2**63`／`inf`）⇒ `OverflowError: timestamp out of range for platform time_t`。
-fn seconds_argument(
+pub(crate) fn seconds_argument(
     instance: &Instance,
     value: NonNull<Header>,
 ) -> Result<i64, ExecError> {
@@ -434,7 +430,7 @@ fn seconds_argument(
 ///
 /// 这是 `gmtime` 与 `localtime` 的**回退路径**（`clock` 域没提供 `localtime` 槽时）；
 /// 1970-01-01 是周四 ⇒ 周一为 0 的 `tm_wday` 是 3 ✓。
-fn utc_fields(seconds: i64) -> [i64; 8] {
+pub(crate) fn utc_fields(seconds: i64) -> [i64; 8] {
     let days = seconds.div_euclid(86_400);
     let rest = seconds.rem_euclid(86_400);
     let z = days + 719_468;
@@ -464,7 +460,7 @@ fn utc_fields(seconds: i64) -> [i64; 8] {
 }
 
 /// 天数 ← 年月日（Hinnant 口径的逆 ✓）。
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = if year >= 0 { year } else { year - 399 } / 400;
     let yoe = year - era * 400;
@@ -478,7 +474,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 ///
 /// **`tm_wday` 用 C 的约定**（周日起 0）：CpTm 对齐 C 的 `struct tm`，所以 Python 的
 /// "周一为 0"要转成 `(w + 1) % 7`（`utc_fields` 给的是 Python 约定）。
-fn utc_tm(seconds: i64) -> pyawa_capabilities::clock::CpTm {
+pub(crate) fn utc_tm(seconds: i64) -> pyawa_capabilities::clock::CpTm {
     let fields = utc_fields(seconds);
     pyawa_capabilities::clock::CpTm {
         tm_year: (fields[0] - 1900) as i32,
@@ -497,7 +493,7 @@ fn utc_tm(seconds: i64) -> pyawa_capabilities::clock::CpTm {
 }
 
 /// Unix 秒 ⇒ 本地时间（provider `localtime` 槽；槽缺失 ⇒ 纯 UTC 回退，见段首注释）。
-fn local_tm(instance: &Instance, seconds: i64) -> Result<pyawa_capabilities::clock::CpTm, ExecError> {
+pub(crate) fn local_tm(instance: &Instance, seconds: i64) -> Result<pyawa_capabilities::clock::CpTm, ExecError> {
     match instance.clock_localtime(seconds) {
         Ok(tm) => Ok(tm),
         Err(pyawa_core::CapabilityCallError::NotRegistered)
@@ -518,7 +514,7 @@ fn local_tm(instance: &Instance, seconds: i64) -> Result<pyawa_capabilities::clo
 /// - `tm_mday`：0–31，且 **0 归一到 1**（照参照实测 `strftime("%d", …, 0)` ⇒ `01`）；
 /// - 时 0–23／分 0–59／秒 0–61（闰秒口径）／一年第几天 0–366（输入 `>0` 才减 1 转 C 的
 ///   0-based）；`tm_wday` 不校验，按 `(w+1) % 7` 从 Python 口径（周一 0）转 C 口径（周日 0）。
-fn tuple_to_tm(
+pub(crate) fn tuple_to_tm(
     instance: &Instance,
     object: NonNull<Header>,
     func: &str,
@@ -613,7 +609,7 @@ fn tuple_to_tm(
 /// （任务钉住的口径，见段首注释）。
 /// `tm` ⇒ 参照的**九字段**（`time.struct_time` 的序列前 9 项；`tm_to_tuple`／
 /// `tm_to_struct_time` 共用一处口径）。
-fn tm_fields(tm: &pyawa_capabilities::clock::CpTm) -> [i64; 9] {
+pub(crate) fn tm_fields(tm: &pyawa_capabilities::clock::CpTm) -> [i64; 9] {
     [
         i64::from(tm.tm_year) + 1900,
         i64::from(tm.tm_mon) + 1,
@@ -629,7 +625,7 @@ fn tm_fields(tm: &pyawa_capabilities::clock::CpTm) -> [i64; 9] {
     ]
 }
 
-fn tm_to_tuple(instance: &Instance, tm: &pyawa_capabilities::clock::CpTm) -> NonNull<Header> {
+pub(crate) fn tm_to_tuple(instance: &Instance, tm: &pyawa_capabilities::clock::CpTm) -> NonNull<Header> {
     let fields = tm_fields(tm);
     let values: Vec<NonNull<Header>> = fields
         .iter()
@@ -643,7 +639,7 @@ fn tm_to_tuple(instance: &Instance, tm: &pyawa_capabilities::clock::CpTm) -> Non
 /// 逐条照参照实测：星期名按 C 的周日起 0 的 `tm_wday` 转回 Python 口径（-1 ⇒ Sun、8 ⇒ Tue）、
 /// 月名按 0-based `tm_mon`、日 0 已在上游归一到 1、年份按**输入年**直接印
 /// （10000 ⇒ `10000`、-1 ⇒ `-1`）。
-fn asctime_text(tm: &pyawa_capabilities::clock::CpTm) -> String {
+pub(crate) fn asctime_text(tm: &pyawa_capabilities::clock::CpTm) -> String {
     const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -667,7 +663,7 @@ fn asctime_text(tm: &pyawa_capabilities::clock::CpTm) -> String {
 ///
 /// 参数校验照参照实测：关键字 ⇒ `localtime() takes no keyword arguments`；
 /// 多于 1 个实参 ⇒ `localtime() takes at most 1 argument (N given)`；`None` 与缺省 ⇒ 当前时刻。
-fn localtime_native(
+pub(crate) fn localtime_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -695,7 +691,7 @@ fn localtime_native(
 }
 
 /// `time.gmtime([secs])`：**纯 UTC**（不依赖 provider），返回 9 元组（参数校验同 `localtime`）。
-fn gmtime_native(
+pub(crate) fn gmtime_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -728,7 +724,7 @@ fn gmtime_native(
 /// `strftime() takes at least 1 argument (0 given)`；3 实参 ⇒ `takes at most 2 arguments (3 given)`；
 /// `format` 不是 `str` ⇒ `strftime() argument 1 must be str, not <类型>`；`t` 缺省 ⇒ `localtime(now)`，
 /// 给了就**必须是 9 元组**（`None` 也照 `Tuple or struct_time argument required` 报）。
-fn strftime_native(
+pub(crate) fn strftime_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -771,7 +767,7 @@ fn strftime_native(
 }
 
 /// `time.asctime([t])`：纯 Rust 的 C `asctime` 口径（见 [`asctime_text`]）。
-fn asctime_native(
+pub(crate) fn asctime_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],

@@ -1,15 +1,11 @@
-use core::ptr::NonNull;
-
-use pyawa_core::{ExecError, Header, Instance};
-
-/// 模块名。
+use super::*;
 pub const NAME: &str = "itertools";
 
 /// 模块的 `__doc__`——**照参照实现原文**（`tools/gen_itertools_fixture.py` 探测导出）。
-pub const DOC: &str = include_str!("itertools_doc.txt");
+pub const DOC: &str = include_str!("../itertools_doc.txt");
 
 /// 造一个原生可调用对象（**新引用**；与其它模块同一做法）。
-fn make_native(instance: &Instance, name: &str, handler: pyawa_core::NativeFn) -> NonNull<Header> {
+pub(crate) fn make_native(instance: &Instance, name: &str, handler: pyawa_core::NativeFn) -> NonNull<Header> {
     let ty = instance
         .type_named("builtin_function_or_method")
         .expect("builtin_function_or_method 在引导期已登记");
@@ -22,7 +18,7 @@ fn make_native(instance: &Instance, name: &str, handler: pyawa_core::NativeFn) -
 }
 
 /// 取一个"整数"实参；不是整数时按参照实测的消息报错（或对浮点如实报未接线）。
-fn integer_argument(
+pub(crate) fn integer_argument(
     instance: &Instance,
     name: &str,
     value: NonNull<Header>,
@@ -45,7 +41,7 @@ fn integer_argument(
 }
 
 /// `count.__next__()` ✓（第 724 轮）：与 `next(count)` 同一条实现 ✓（[`Instance::advance_iterator`] ✓）。
-fn count_next_native(
+pub(crate) fn count_next_native(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -61,7 +57,7 @@ fn count_next_native(
 }
 
 /// `itertools.count(start=0, step=1)`。
-fn count_native(
+pub(crate) fn count_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -109,7 +105,7 @@ fn count_native(
 }
 
 /// `itertools.repeat(object, times=None)`。
-fn repeat_native(
+pub(crate) fn repeat_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -159,7 +155,7 @@ fn repeat_native(
 }
 
 /// `times`：整数或 `None`（`None` ⇒ 无限）；别的按参照实测的消息报错。
-fn times_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
+pub(crate) fn times_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
     if value == instance.singletons().none() {
         // `None` 在调用处另有含义（无限），这里用 -1 代表
         return Ok(-1);
@@ -177,7 +173,7 @@ fn times_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, Ex
 
 /// **`islice` 的 `start`**：`None` ⇒ 0；非负整数；否则参照的
 /// `ValueError: Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize.`
-fn islice_start_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
+pub(crate) fn islice_start_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
     if value == instance.singletons().none() {
         return Ok(0);
     }
@@ -192,7 +188,7 @@ fn islice_start_argument(instance: &Instance, value: NonNull<Header>) -> Result<
 
 /// **`islice` 的 `stop`**：`None` ⇒ 无上界（核心状态机用 `stop < 0` 表示）；非负整数；否则参照的
 /// `ValueError: Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.`
-fn islice_stop_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
+pub(crate) fn islice_stop_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
     if value == instance.singletons().none() {
         return Ok(-1);
     }
@@ -207,7 +203,7 @@ fn islice_stop_argument(instance: &Instance, value: NonNull<Header>) -> Result<i
 
 /// **`islice` 的 `step`**：`None` ⇒ 1；正整数；否则参照的
 /// `ValueError: Step for islice() must be a positive integer or None.`
-fn islice_step_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
+pub(crate) fn islice_step_argument(instance: &Instance, value: NonNull<Header>) -> Result<i64, ExecError> {
     if value == instance.singletons().none() {
         return Ok(1);
     }
@@ -221,7 +217,7 @@ fn islice_step_argument(instance: &Instance, value: NonNull<Header>) -> Result<i
 }
 
 /// `itertools.islice(iterable, stop)` ／ `islice(iterable, start, stop[, step])`。
-fn islice_native(
+pub(crate) fn islice_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -278,7 +274,7 @@ fn islice_native(
 /// 参数收进一个 `list`，再 `iter_value` 成"逐个吐可迭代对象"的外层迭代器——于是
 /// **惰性**成立（`chain(count(5), [9])` 不会被无限的内层卡住），与参照实测一致。
 /// `chain.from_iterable(...)`（参照的类方法）由**类型字典**承担 ✓（见 `build()`）。
-fn chain_native(
+pub(crate) fn chain_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -315,7 +311,7 @@ fn chain_native(
 ///
 /// `type.__call__` 给 `__new__` 的实参是 `(cls, *用户实参)` ⇒ 跳过 `cls` 后转调原
 /// [`chain_native`] ✓（于是 `itertools.chain(a, b)` 的**调用语义与升格前完全一致** ✓）。
-fn chain_new_native(
+pub(crate) fn chain_new_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -334,7 +330,7 @@ fn chain_new_native(
 ///
 /// **如实偏差** ✗：参照把 `iterable` 的"可迭代性"检查**也推迟到第一次 `next()`**；本层在调用时
 /// 就 `iter_value`（错误类型/文案相同，只是**时机**早一步）——`asyncio` 等真实用法不受影响 ✓。
-fn chain_from_iterable_native(
+pub(crate) fn chain_from_iterable_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -363,7 +359,7 @@ fn chain_from_iterable_native(
 }
 
 /// `takewhile`／`dropwhile`／`filterfalse` 三者形状相同：`(谓词, 可迭代)`。
-fn filter_like_native(
+pub(crate) fn filter_like_native(
     instance: &Instance,
     name: &'static str,
     mode: u8,
@@ -383,7 +379,7 @@ fn filter_like_native(
     Ok(iterator)
 }
 
-fn takewhile_native(
+pub(crate) fn takewhile_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -392,7 +388,7 @@ fn takewhile_native(
     filter_like_native(instance, "takewhile", 0, args)
 }
 
-fn dropwhile_native(
+pub(crate) fn dropwhile_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -401,7 +397,7 @@ fn dropwhile_native(
     filter_like_native(instance, "dropwhile", 1, args)
 }
 
-fn filterfalse_native(
+pub(crate) fn filterfalse_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -416,7 +412,7 @@ fn filterfalse_native(
 /// **如实登记的偏差** ✗：参照返回**惰性**迭代器（`(key, 组迭代器)`，组只在前进一步内有效 ✓）；
 /// 本层返回**急求值的列表** `[(key, [元素…])]` ✓（与 `map`／`enumerate` 的急求值先例同口径 ✓）。
 /// 分组语义照参照：**相邻**且 `key` 相等才算一组 ✓；`key` 缺省按元素本身（`==`）✓。
-fn groupby_native(
+pub(crate) fn groupby_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -505,7 +501,7 @@ fn groupby_native(
 }
 
 /// `itertools.accumulate(iterable[, func])`。
-fn accumulate_native(
+pub(crate) fn accumulate_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -532,7 +528,7 @@ fn accumulate_native(
 }
 
 /// `itertools.starmap(function, iterable)`。
-fn starmap_native(
+pub(crate) fn starmap_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -552,7 +548,7 @@ fn starmap_native(
 }
 
 /// `itertools.cycle(iterable)`。
-fn cycle_native(
+pub(crate) fn cycle_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -578,7 +574,7 @@ fn cycle_native(
 }
 
 /// `itertools.pairwise(iterable)`。
-fn pairwise_native(
+pub(crate) fn pairwise_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -598,7 +594,7 @@ fn pairwise_native(
 }
 
 /// `itertools.batched(iterable, n)`。
-fn batched_native(
+pub(crate) fn batched_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -641,7 +637,7 @@ fn batched_native(
 }
 
 /// `itertools.zip_longest(*iterables, fillvalue=None)`。
-fn zip_longest_native(
+pub(crate) fn zip_longest_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -682,7 +678,7 @@ fn zip_longest_native(
 }
 
 /// `itertools.compress(data, selectors)`。
-fn compress_native(
+pub(crate) fn compress_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -716,7 +712,7 @@ fn compress_native(
 }
 
 /// `itertools.combinations(iterable, r)`：池**当场物化**（实测如此）。
-fn combinations_native(
+pub(crate) fn combinations_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],

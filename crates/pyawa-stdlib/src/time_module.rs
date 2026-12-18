@@ -17,5 +17,10 @@
 //!
 //! 动因：上限诊断里 `ModuleNotFoundError: No module named 'time'` × **54** 个模块是本层最大一族 ✓。
 
-include!("time_module.rs.part01.rs");
-include!("time_module.rs.part02.rs");
+use core::ptr::NonNull;
+use pyawa_core::{ExecError, Header, Instance, NativeFn};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub(crate) use part02::*;

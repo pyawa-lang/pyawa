@@ -17,5 +17,10 @@
 //!
 //! `CX-4`：本 crate 不碰平台 ✓。
 
-include!("codecs_module.rs.part01.rs");
-include!("codecs_module.rs.part02.rs");
+use core::ptr::NonNull;
+use pyawa_core::{ExecError, Header, Instance, NativeFn};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

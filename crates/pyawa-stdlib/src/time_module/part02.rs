@@ -1,5 +1,6 @@
+use super::*;
 /// `time.ctime([secs])`：本地时间（provider）→ `asctime` 口径字符串；`None`／缺省 ⇒ 当前时刻。
-fn ctime_native(
+pub(crate) fn ctime_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -28,7 +29,7 @@ fn ctime_native(
 }
 
 /// `time.mktime(t)`：本地 9 元组 ⇒ provider 的 libc `mktime`（C 语义：越界字段归一化）⇒ **float**。
-fn mktime_native(
+pub(crate) fn mktime_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -67,18 +68,18 @@ fn mktime_native(
 // `TypeError: got duplicate or unexpected field name(s)` ✓。
 
 /// `struct_time` 的九个字段名（顺序即序列下标 ✓）。
-const STRUCT_TIME_FIELDS: [&str; 9] = [
+pub(crate) const STRUCT_TIME_FIELDS: [&str; 9] = [
     "tm_year", "tm_mon", "tm_mday", "tm_hour", "tm_min", "tm_sec", "tm_wday", "tm_yday",
     "tm_isdst",
 ];
 
 /// 取 `struct_time` 的序列（`_items` 元组；借用视图）。
-fn struct_time_items(instance: &Instance, object: NonNull<Header>) -> Option<Vec<NonNull<Header>>> {
+pub(crate) fn struct_time_items(instance: &Instance, object: NonNull<Header>) -> Option<Vec<NonNull<Header>>> {
     let stored = instance.attribute_optional_of(object, "_items").ok().flatten()?;
     instance.tuple_items(stored)
 }
 
-fn struct_time_this(
+pub(crate) fn struct_time_this(
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
 ) -> Option<(NonNull<Header>, &[NonNull<Header>])> {
@@ -89,7 +90,7 @@ fn struct_time_this(
 }
 
 /// 把任意序列收成元素表（`str` 按码点逐个造单字符；`bytes` 同理；tuple／list 借用后再 retain ✓）。
-fn struct_time_sequence(
+pub(crate) fn struct_time_sequence(
     instance: &Instance,
     value: NonNull<Header>,
 ) -> Result<Vec<NonNull<Header>>, ExecError> {
@@ -118,12 +119,12 @@ fn struct_time_sequence(
 }
 
 /// 键的文本（非文本键 ⇒ 报参照的 duplicate/unexpected 文案 ✓）。
-fn struct_time_key(instance: &Instance, key: NonNull<Header>) -> Option<String> {
+pub(crate) fn struct_time_key(instance: &Instance, key: NonNull<Header>) -> Option<String> {
     instance.text_of(key).map(str::to_owned)
 }
 
 /// `struct_time(sequence, dict)`：构造并写状态。
-fn struct_time_init(
+pub(crate) fn struct_time_init(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -245,7 +246,7 @@ fn struct_time_init(
 }
 
 /// `struct_time.__repr__`：`time.struct_time(tm_year=…, …, tm_isdst=…)` ✓（照参照逐字）。
-fn struct_time_repr(
+pub(crate) fn struct_time_repr(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -272,7 +273,7 @@ fn struct_time_repr(
     Ok(instance.new_str(&text))
 }
 
-fn struct_time_len(
+pub(crate) fn struct_time_len(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -286,7 +287,7 @@ fn struct_time_len(
 }
 
 /// `__getitem__`：整数（含负）⇒ 一项；切片 ⇒ **普通 `tuple`** ✓（参照口径）。
-fn struct_time_getitem(
+pub(crate) fn struct_time_getitem(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -326,7 +327,7 @@ fn struct_time_getitem(
     ))
 }
 
-fn struct_time_iter(
+pub(crate) fn struct_time_iter(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -340,7 +341,7 @@ fn struct_time_iter(
     instance.iter_object(tuple)
 }
 
-fn struct_time_eq(
+pub(crate) fn struct_time_eq(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -374,7 +375,7 @@ fn struct_time_eq(
     Ok(instance.new_bool(true))
 }
 
-fn struct_time_hash(
+pub(crate) fn struct_time_hash(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -390,7 +391,7 @@ fn struct_time_hash(
     Ok(instance.new_int(outcome))
 }
 
-fn struct_time_contains(
+pub(crate) fn struct_time_contains(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -415,7 +416,7 @@ fn struct_time_contains(
 }
 
 /// `t + other`：返回**普通 tuple**（`tuple(t) + other`，照参照 ✓）。
-fn struct_time_add(
+pub(crate) fn struct_time_add(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -438,7 +439,7 @@ fn struct_time_add(
 }
 
 /// `t * n`（以及 `n * t` 的 `__rmul__`）：返回**普通 tuple** ✓。
-fn struct_time_repeat(
+pub(crate) fn struct_time_repeat(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -469,7 +470,7 @@ fn struct_time_repeat(
 }
 
 /// 建 `time.struct_time`（`build_class_from_parts`；`P3-42`）。
-fn build_struct_time(instance: &Instance) -> Option<NonNull<Header>> {
+pub(crate) fn build_struct_time(instance: &Instance) -> Option<NonNull<Header>> {
     let base = instance
         .type_named("object")
         .expect("`object` 已登记");
@@ -517,7 +518,7 @@ fn build_struct_time(instance: &Instance) -> Option<NonNull<Header>> {
 /// **参照 11 元面**（`tm_zone` 第 10 项 ＋ `tm_gmtoff` 经可选字典）：C 的 `struct tm` 有这两格，
 /// 参照的 `time.struct_time` 一定挂它们 ⇒ 这里按 `struct_time_init` 的既有入口（序列第 10 项＝
 /// `tm_zone`、字典 `{"tm_gmtoff": n}`）如实装载（provider 没给名字时按"UTC"——`gmtime` 就是这种）。
-fn tm_to_struct_time(instance: &Instance, tm: &pyawa_capabilities::clock::CpTm) -> Option<NonNull<Header>> {
+pub(crate) fn tm_to_struct_time(instance: &Instance, tm: &pyawa_capabilities::clock::CpTm) -> Option<NonNull<Header>> {
     let fields = tm_fields(tm);
     let zone_length = (tm.tm_zone_len as usize).min(tm.tm_zone.len());
     let zone_name = if zone_length == 0 {

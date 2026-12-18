@@ -1,16 +1,12 @@
-use core::ptr::NonNull;
-
-use pyawa_core::{ExecError, Header, Instance, NativeFn};
-
-/// 模块名（`_codecs`）。
+use super::*;
 pub const NAME: &str = "_codecs";
 
 /// 注册表的两格状态（`_codecs` 是 C 模块 ⇒ 状态得有个落点 ✓；`Instance` 没有通用槽位 ✓）。
-const SEARCH_FUNCTIONS: &str = "__pyawa_search_functions__";
-const ERROR_HANDLERS: &str = "__pyawa_error_handlers__";
+pub(crate) const SEARCH_FUNCTIONS: &str = "__pyawa_search_functions__";
+pub(crate) const ERROR_HANDLERS: &str = "__pyawa_error_handlers__";
 
 /// 造一个原生可调用对象（**新引用**；与其它模块同一做法）。
-fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<Header> {
+pub(crate) fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<Header> {
     let ty = instance
         .type_named("builtin_function_or_method")
         .expect("builtin_function_or_method 在引导期已登记");
@@ -23,7 +19,7 @@ fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<He
 }
 
 /// 取本模块命名空间里的一格私有状态（借用 ✓）。
-fn module_state(instance: &Instance, key: &str) -> Option<NonNull<Header>> {
+pub(crate) fn module_state(instance: &Instance, key: &str) -> Option<NonNull<Header>> {
     let modules = instance.modules()?;
     let module = instance.dict_get(modules, NAME)?;
     let namespace = pyawa_core::mounted_instance_dict(instance, module)?;
@@ -31,7 +27,7 @@ fn module_state(instance: &Instance, key: &str) -> Option<NonNull<Header>> {
 }
 
 /// 把一格私有状态写回去（`dict_set` **接管**一份引用 ⇒ 传进来的必须是新引用 ✓）。
-fn set_module_state(instance: &Instance, key: &str, value: NonNull<Header>) {
+pub(crate) fn set_module_state(instance: &Instance, key: &str, value: NonNull<Header>) {
     let Some(modules) = instance.modules() else { return };
     let Some(module) = instance.dict_get(modules, NAME) else {
         return;
@@ -43,7 +39,7 @@ fn set_module_state(instance: &Instance, key: &str, value: NonNull<Header>) {
 }
 
 /// 往一格**列表**状态里追加一项（列表是"接管"语义 ⇒ 读写都要自己 retain ✓）。
-fn push_state(instance: &Instance, key: &str, item: NonNull<Header>) {
+pub(crate) fn push_state(instance: &Instance, key: &str, item: NonNull<Header>) {
     let mut items: Vec<NonNull<Header>> = Vec::new();
     if let Some(list) = module_state(instance, key) {
         if let Some(existing) = instance.list_items(list) {
@@ -57,7 +53,7 @@ fn push_state(instance: &Instance, key: &str, item: NonNull<Header>) {
 }
 
 /// 第一实参必须是一段文本（消息照参照的 `argument must be str` 家族 ✓）。
-fn text_argument(
+pub(crate) fn text_argument(
     instance: &Instance,
     args: &[NonNull<Header>],
     index: usize,
@@ -81,7 +77,7 @@ fn text_argument(
 }
 
 /// 第一实参必须是一段**字节**。
-fn bytes_argument(
+pub(crate) fn bytes_argument(
     instance: &Instance,
     args: &[NonNull<Header>],
     index: usize,
@@ -105,20 +101,20 @@ fn bytes_argument(
 }
 
 /// `errors` 实参（缺省 `"strict"` ✓）。
-fn errors_argument(instance: &Instance, args: &[NonNull<Header>], index: usize) -> String {
+pub(crate) fn errors_argument(instance: &Instance, args: &[NonNull<Header>], index: usize) -> String {
     args.get(index)
         .and_then(|value| instance.text_value(*value))
         .unwrap_or_else(|| "strict".to_owned())
 }
 
 /// 建一个 `(结果, 消耗数)` 二元组（**新引用** ✓）。
-fn pair(instance: &Instance, first: NonNull<Header>, consumed: usize) -> NonNull<Header> {
+pub(crate) fn pair(instance: &Instance, first: NonNull<Header>, consumed: usize) -> NonNull<Header> {
     instance.new_tuple(vec![first, instance.new_int(consumed as i64)])
 }
 
 /// 取 **`str` 实参的 WTF-8 字节**（P3-38 S3a）：`text_argument` 用 `text_value`，对含孤立代理的
 /// 表示取不到 ✗；`_codecs.*_encode` 的输入要走字节视图 ✓（消息与 `text_argument` 同形 ✓）。
-fn wtf8_argument(
+pub(crate) fn wtf8_argument(
     instance: &Instance,
     args: &[NonNull<Header>],
     index: usize,
@@ -142,19 +138,19 @@ fn wtf8_argument(
 }
 
 /// **WTF-8 字节 ⇒ `str` 对象**（S3a：解码结果可能含孤立代理 ✓）。
-fn str_from_wtf8(instance: &Instance, bytes: &[u8]) -> NonNull<Header> {
+pub(crate) fn str_from_wtf8(instance: &Instance, bytes: &[u8]) -> NonNull<Header> {
     instance
         .new_str_wtf8(bytes)
         .expect("解码产物必须是合法 WTF-8")
 }
 
 /// **码点个数**（`_codecs.*_encode` 的"消耗码位数"口径 ✓：代理各算 1 ✓）。
-fn code_point_count(bytes: &[u8]) -> usize {
+pub(crate) fn code_point_count(bytes: &[u8]) -> usize {
     pyawa_core::wtf8::code_points(bytes).count()
 }
 
 /// 自定义错误处理器（`errors` 不是那三个内建的）—— 本层**如实报未实现** ✓。
-fn custom_handler_error(instance: &Instance, errors: &str, encoding: &str) -> ExecError {
+pub(crate) fn custom_handler_error(instance: &Instance, errors: &str, encoding: &str) -> ExecError {
     // **已注册**的自定义处理器：契约要吃 `UnicodeEncodeError` 的结构化字段（object／start／end），
     // 本层异常对象还没接 ⇒ 如实 `NotImplementedError` ✓；**没注册的**照参照 `LookupError` ✓。
     let registered = module_state(instance, ERROR_HANDLERS)
@@ -177,7 +173,7 @@ fn custom_handler_error(instance: &Instance, errors: &str, encoding: &str) -> Ex
 // ---- 注册表 -----------------------------------------------------------------------------------
 
 /// **`register(search_function)`**：把查找函数收进本模块的注册表 ✓（每实例一份 ✓）。
-fn register_native(
+pub(crate) fn register_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -199,7 +195,7 @@ fn register_native(
 /// 动因（`P3-40` 顺带；分诊里的 `'module' object has no attribute 'unregister'` 实际是
 /// **`codecs.unregister`**，不是 `os.unregister` —— CPython 的 `os` 没有这个名字）：
 /// `test_charmapcodec`／`test_str` 都在 `addCleanup(codecs.unregister, …)` 上要它。
-fn unregister_native(
+pub(crate) fn unregister_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -230,7 +226,7 @@ fn unregister_native(
 /// **按注册顺序问一遍 search function**：都没有 ⇒ `None`（`codecs.register` 的注册表）。
 ///
 /// 直接转发调用方那个**对象**（借用 ⇒ `call_value` 自己 retain ✓）；返回的是**新引用**。
-fn ask_search_functions(
+pub(crate) fn ask_search_functions(
     instance: &Instance,
     query: NonNull<Header>,
 ) -> Result<Option<NonNull<Header>>, ExecError> {
@@ -289,7 +285,7 @@ fn ask_search_functions(
 /// （`encodings/__init__.py:161` 在导入期 `codecs.register(search_function)` ✓）⇒
 /// `import codecs; codecs.lookup('cp932')` **不需要**调用方先 `import encodings` ✓。先前本层要求
 /// 先导入 ⇒ 与参照不符 ✗。导入失败（找不到包）就照旧报 `LookupError`，不把"没这个包"当异常抛 ✓。
-fn lookup_native(
+pub(crate) fn lookup_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -317,7 +313,7 @@ fn lookup_native(
 }
 
 /// `lookup` 的后半：问注册的 search function（没有就**懒导入 `encodings`** 再问一遍）。
-fn lookup_through_search_functions(
+pub(crate) fn lookup_through_search_functions(
     instance: &Instance,
     query: NonNull<Header>,
 ) -> Result<Option<NonNull<Header>>, ExecError> {
@@ -339,7 +335,7 @@ fn lookup_through_search_functions(
 }
 
 /// **`register_error(name, handler)`** ✓。
-fn register_error_native(
+pub(crate) fn register_error_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -360,7 +356,7 @@ fn register_error_native(
 }
 
 /// **`lookup_error(name)`** ✓；没有 ⇒ `LookupError: unknown error handler name 'X'` ✓。
-fn lookup_error_native(
+pub(crate) fn lookup_error_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -394,7 +390,7 @@ fn lookup_error_native(
 // ---- 编解码族 ---------------------------------------------------------------------------------
 
 /// `ascii_encode(input, errors='strict')` ✓。
-fn ascii_encode_native(
+pub(crate) fn ascii_encode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -410,7 +406,7 @@ fn ascii_encode_native(
 }
 
 /// `ascii_decode(input, errors='strict')` ✓。
-fn ascii_decode_native(
+pub(crate) fn ascii_decode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -424,7 +420,7 @@ fn ascii_decode_native(
 }
 
 /// `latin_1_encode(input, errors='strict')` ✓（**不可能失败** ✓）。
-fn latin_1_encode_native(
+pub(crate) fn latin_1_encode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -439,7 +435,7 @@ fn latin_1_encode_native(
 }
 
 /// `latin_1_decode(input, errors='strict')` ✓（**不可能失败** ✓）。
-fn latin_1_decode_native(
+pub(crate) fn latin_1_decode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -452,7 +448,7 @@ fn latin_1_decode_native(
 }
 
 /// `utf_8_encode(input, errors='strict')` ✓（Rust 的 `String` 本来就是 UTF-8 ✓）。
-fn utf_8_encode_native(
+pub(crate) fn utf_8_encode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -467,7 +463,7 @@ fn utf_8_encode_native(
 }
 
 /// `utf_8_decode(input, errors='strict', final=False)` ✓（`final` 只影响**截断的序列**那一档 ✓）。
-fn utf_8_decode_native(
+pub(crate) fn utf_8_decode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -489,7 +485,7 @@ fn utf_8_decode_native(
 }
 
 /// `charmap_build(decoding_table)` ⇒ `{码点: 字节}`（跳过 `\uFFFE` 那些**未用**位 ✓）。
-fn charmap_build_native(
+pub(crate) fn charmap_build_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -510,7 +506,7 @@ fn charmap_build_native(
 /// 从 `mapping`（`str` 表 或 `dict`）里取"字节 → 码点"的映射 ✓。
 /// **解码表**（round 98 升级）：值可以是**整数码点**、**字符串**（1-n 映射，如
 /// `test_charmapcodec` 的 `0x78: "abc"` ✓）或 `None`（未定义 ✓）⇒ 每格存 **WTF-8 字节** ✓。
-fn decode_table(instance: &Instance, mapping: Option<NonNull<Header>>) -> Option<Vec<Option<Vec<u8>>>> {
+pub(crate) fn decode_table(instance: &Instance, mapping: Option<NonNull<Header>>) -> Option<Vec<Option<Vec<u8>>>> {
     let mapping = mapping?;
     if let Some(text) = instance.text_value(mapping) {
         let mut table: Vec<Option<Vec<u8>>> = vec![None; 256];
@@ -547,7 +543,7 @@ fn decode_table(instance: &Instance, mapping: Option<NonNull<Header>>) -> Option
 }
 
 /// `charmap_decode(input, errors='strict', mapping=None)` ✓。
-fn charmap_decode_native(
+pub(crate) fn charmap_decode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -598,7 +594,7 @@ fn charmap_decode_native(
 /// 从 `mapping`（`dict`：码点 → 字节）里取映射 ✓。
 /// **编码表**（round 98 升级）：值可以是**字节整数**、`bytes` 或 `str`（1-n 输出的反向映射 ✓）；
 /// 键是**码点整数** ✓（`test_charmapcodec` 的 `encoding_map[0x78] = b"abc"` 形态 ✓）。
-fn encode_table(instance: &Instance, mapping: Option<NonNull<Header>>) -> Option<Vec<Option<Vec<u8>>>> {
+pub(crate) fn encode_table(instance: &Instance, mapping: Option<NonNull<Header>>) -> Option<Vec<Option<Vec<u8>>>> {
     let entries = instance.dict_entries(mapping?)?;
     let mut table: Vec<Option<Vec<u8>>> = vec![None; 0x110000];
     for (key, value) in entries {
@@ -625,7 +621,7 @@ fn encode_table(instance: &Instance, mapping: Option<NonNull<Header>>) -> Option
 }
 
 /// `charmap_encode(input, errors='strict', mapping=None)` ✓。
-fn charmap_encode_native(
+pub(crate) fn charmap_encode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -676,7 +672,7 @@ fn charmap_encode_native(
 }
 
 /// **`strict_errors(exception)`** ✓：原样再抛（真实现 ✓ —— `_codecs` 里它就是 `raise exception` ✓）。
-fn strict_errors_native(
+pub(crate) fn strict_errors_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -696,7 +692,7 @@ fn strict_errors_native(
 /// 其余五个内建处理器：**照 `lookup_error` 的名字要存在** ✓（`codecs.py:1114-1119` ✓），
 /// 但它们的契约要吃 `UnicodeEncodeError` 的**结构化字段**（`object`／`start`／`end` ✓），
 /// 而本层的异常对象目前只带消息 ✗ ⇒ 调用时**如实报未实现** ✓（不假装返回一个错的位置 ✗）。
-fn not_implemented_handler_native(
+pub(crate) fn not_implemented_handler_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -711,7 +707,7 @@ fn not_implemented_handler_native(
 /// **`_codecs.encode(obj, encoding='utf-8', errors='strict')`**（P3-38 S3a）：`str` 输入走
 /// 核心编码器（含 `surrogateescape`／`surrogatepass`；非内置编码经 `_codecs.lookup` 委派 ✓）。
 /// **如实范围**：任意对象编解码器（`rot13`／`base64` 等）与 bytes 输入未接 ⇒ `NotImplementedError`。
-fn encode_native(
+pub(crate) fn encode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -742,7 +738,7 @@ fn encode_native(
 
 /// **`_codecs.decode(obj, encoding='utf-8', errors='strict')`**（P3-38 S3a）：bytes 输入走
 /// 核心解码器（含 `surrogateescape`／`surrogatepass` ✓）；其余对象形态如实未接。
-fn decode_native(
+pub(crate) fn decode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],

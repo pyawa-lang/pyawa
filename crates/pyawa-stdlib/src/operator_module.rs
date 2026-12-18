@@ -354,5 +354,10 @@ mod tests {
         }
     }
 }
-include!("operator_module.rs.part01.rs");
-include!("operator_module.rs.part02.rs");
+use core::ptr::NonNull;
+use pyawa_core::{BuiltinFunctionObject, ExecError, Header, Instance, MethodObject};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub(crate) use part02::*;

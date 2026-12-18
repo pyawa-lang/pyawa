@@ -17,5 +17,11 @@
 //! 本模块**不碰**平台（`CX-4`：stdlib 在静态扫描范围内 ⇒ `#![forbid(unsafe_code)]`）：
 //! 字节序用 `cfg!(target_endian)`，不调任何平台接口。
 
-include!("sys_module.rs.part01.rs");
-include!("sys_module.rs.part02.rs");
+use core::cell::RefCell;
+use core::ptr::NonNull;
+use pyawa_core::{AttributeObject, ExecError, Header, Instance};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

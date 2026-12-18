@@ -26,5 +26,13 @@ mod tok {
     pub const NL: i64 = 66;
 }
 
-include!("tokenize_module.rs.part01.rs");
-include!("tokenize_module.rs.part02.rs");
+use core::cell::Cell;
+use core::ptr::NonNull;
+use pyawa_core::{
+    BuiltinFunctionObject, ExecError, Header, Instance, NativeFn, PythonTokenKind,
+};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

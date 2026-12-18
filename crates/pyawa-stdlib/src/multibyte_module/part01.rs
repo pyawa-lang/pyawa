@@ -1,57 +1,51 @@
-use core::ptr::NonNull;
-use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
-
-use pyawa_core::{ExecError, Header, Instance, NativeFn};
-
-/// 模块名（`_multibytecodec`）。
+use super::*;
 pub const NAME: &str = "_multibytecodec";
 
 /// 编码名存在实例的**私有**属性里（参照的 codec 对象**没有**公开 `name` 属性 ✓ —— 别造一个）。
-const CODEC_NAME_ATTRIBUTE: &str = "__pyawa_codec_name__";
+pub(crate) const CODEC_NAME_ATTRIBUTE: &str = "__pyawa_codec_name__";
 
 /// 增量编解码器的缓冲（`getstate`／`setstate` 的载荷；编码侧是 `str`、解码侧是 `bytes`）。
-const BUFFER_ATTRIBUTE: &str = "buffer";
+pub(crate) const BUFFER_ATTRIBUTE: &str = "buffer";
 
 /// 「没有第二个码位」的哨兵（解码结果最多 2 个码位：JIS X 0213 的组合字符）。
-const NO_SECOND: u32 = u32::MAX;
+pub(crate) const NO_SECOND: u32 = u32::MAX;
 
 /// 各族的生成表（生成路径见模块头）：`jp`＝JIS 族、`cn`＝GB 族、`tw`＝Big5 族、`kr`＝韩文族。
-const JP_SOURCE: &str = include_str!("codec_tables/jp.txt");
-const CN_SOURCE: &str = include_str!("codec_tables/cn.txt");
-const TW_SOURCE: &str = include_str!("codec_tables/tw.txt");
-const KR_SOURCE: &str = include_str!("codec_tables/kr.txt");
+pub(crate) const JP_SOURCE: &str = include_str!("../codec_tables/jp.txt");
+pub(crate) const CN_SOURCE: &str = include_str!("../codec_tables/cn.txt");
+pub(crate) const TW_SOURCE: &str = include_str!("../codec_tables/tw.txt");
+pub(crate) const KR_SOURCE: &str = include_str!("../codec_tables/kr.txt");
 
-static JP_TABLES: OnceLock<Vec<CodecTable>> = OnceLock::new();
-static CN_TABLES: OnceLock<Vec<CodecTable>> = OnceLock::new();
-static TW_TABLES: OnceLock<Vec<CodecTable>> = OnceLock::new();
-static KR_TABLES: OnceLock<Vec<CodecTable>> = OnceLock::new();
+pub(crate) static JP_TABLES: OnceLock<Vec<CodecTable>> = OnceLock::new();
+pub(crate) static CN_TABLES: OnceLock<Vec<CodecTable>> = OnceLock::new();
+pub(crate) static TW_TABLES: OnceLock<Vec<CodecTable>> = OnceLock::new();
+pub(crate) static KR_TABLES: OnceLock<Vec<CodecTable>> = OnceLock::new();
 
 // ---- 表结构 -----------------------------------------------------------------------------------
 
 /// 一个多字节编码的两张表（都从参照 dump；**不做反向推导**）。
-struct CodecTable {
+pub(crate) struct CodecTable {
     /// 参照里的编码名（`cp932` 一族；错误文案与 `getcodec` 都用它）。
-    name: &'static str,
+    pub(crate) name: &'static str,
     /// 编码方向：`(码位, 打包字节序列)`，按码位升序（二分查找）。
-    encode: Vec<(u32, u128)>,
+    pub(crate) encode: Vec<(u32, u128)>,
     /// 解码方向：`(打包字节序列, [码位1, 码位2])`，按键升序（二分查找）；`NO_SECOND` = 单码位。
-    decode: Vec<(u128, [u32; 2])>,
+    pub(crate) decode: Vec<(u128, [u32; 2])>,
     /// **两码位组合字符**的编码方向：键 `(码位1 << 32) | 码位2`，值同 `encode` 的打包（JIS X 0213）。
-    encode_pairs: Vec<(u64, u128)>,
+    pub(crate) encode_pairs: Vec<(u64, u128)>,
     /// 组合字符的**首码位**集合（增量编码器要把末尾这种字符留到下一段 ✓）。
-    pair_starts: HashSet<u32>,
+    pub(crate) pair_starts: HashSet<u32>,
     /// **前缀状态 → 期望总字节数**（区分 `incomplete` 与 `illegal` 的结构信息；见生成脚本的 `X` 行）。
-    expectations: HashMap<u128, usize>,
+    pub(crate) expectations: HashMap<u128, usize>,
     /// **吸收态长前缀 → 期望总字节数**（`L` 行；`euc_kr` 的谚文 8 字节分解）：命中时引擎
     /// **一步跳到总长**再查表（不逐层展开 —— 那会指数爆炸 ✓）。
-    long_prefixes: HashMap<u128, usize>,
+    pub(crate) long_prefixes: HashMap<u128, usize>,
     /// 最长字节序列长度。
-    max_sequence: usize,
+    pub(crate) max_sequence: usize,
 }
 
 /// 打包一条字节序列成**带长度标记**的 `u128`（长度在最高 8 位 ⇒ 字典序 = 先长度后字节序 ✓）。
-fn pack_key(sequence: &[u8]) -> u128 {
+pub(crate) fn pack_key(sequence: &[u8]) -> u128 {
     let mut bytes: u128 = 0;
     for byte in sequence {
         bytes = (bytes << 8) | u128::from(*byte);
@@ -60,7 +54,7 @@ fn pack_key(sequence: &[u8]) -> u128 {
 }
 
 /// 打包编码方向的值（`(长度 << 120) | 字节`；`euc_kr` 最长 **8** 字节 ⇒ 用 `u128` ✓）。
-fn pack_encoded(sequence: &[u8]) -> u128 {
+pub(crate) fn pack_encoded(sequence: &[u8]) -> u128 {
     let mut bytes: u128 = 0;
     for byte in sequence {
         bytes = (bytes << 8) | u128::from(*byte);
@@ -69,7 +63,7 @@ fn pack_encoded(sequence: &[u8]) -> u128 {
 }
 
 /// 解开编码方向的值（**新分配**；`Vec` 只为返回形态统一，长度 ≤ 14）。
-fn unpack_encoded(value: u128) -> Vec<u8> {
+pub(crate) fn unpack_encoded(value: u128) -> Vec<u8> {
     let length = (value >> 120) as usize;
     let mut out = Vec::with_capacity(length);
     for position in (0..length).rev() {
@@ -78,11 +72,11 @@ fn unpack_encoded(value: u128) -> Vec<u8> {
     out
 }
 
-fn parse_hex(text: &str) -> Option<u64> {
+pub(crate) fn parse_hex(text: &str) -> Option<u64> {
     u64::from_str_radix(text, 16).ok()
 }
 
-fn parse_hex_bytes(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn parse_hex_bytes(text: &str) -> Option<Vec<u8>> {
     if text.len() % 2 != 0 {
         return None;
     }
@@ -94,7 +88,7 @@ fn parse_hex_bytes(text: &str) -> Option<Vec<u8>> {
 }
 
 /// 收尾一张表（算前缀集合与最大长度）。
-fn finish_table(
+pub(crate) fn finish_table(
     name: &'static str,
     encode: Vec<(u32, u128)>,
     decode: Vec<(u128, [u32; 2])>,
@@ -125,7 +119,7 @@ fn finish_table(
 /// 解析生成的数据文件（格式见 `tools/gen_codec_tables.py` 模块 doc）。
 ///
 /// 生成物**不可能**有语法错 ⇒ 这里的 `expect` 是"生成物与解析器版本一致"的自检（改格式必须两边一起改）。
-fn parse_tables(source: &'static str) -> Vec<CodecTable> {
+pub(crate) fn parse_tables(source: &'static str) -> Vec<CodecTable> {
     let mut tables: Vec<CodecTable> = Vec::new();
     let mut encode: Vec<(u32, u128)> = Vec::new();
     let mut decode: Vec<(u128, [u32; 2])> = Vec::new();
@@ -236,27 +230,27 @@ fn parse_tables(source: &'static str) -> Vec<CodecTable> {
 }
 
 /// `_codecs_jp` 族的表（首次用到时解析一次）。
-fn jp_tables() -> &'static Vec<CodecTable> {
+pub(crate) fn jp_tables() -> &'static Vec<CodecTable> {
     JP_TABLES.get_or_init(|| parse_tables(JP_SOURCE))
 }
 
 /// `_codecs_cn` 族的表（同上）。
-fn cn_tables() -> &'static Vec<CodecTable> {
+pub(crate) fn cn_tables() -> &'static Vec<CodecTable> {
     CN_TABLES.get_or_init(|| parse_tables(CN_SOURCE))
 }
 
 /// `_codecs_tw` 族的表（同上）。
-fn tw_tables() -> &'static Vec<CodecTable> {
+pub(crate) fn tw_tables() -> &'static Vec<CodecTable> {
     TW_TABLES.get_or_init(|| parse_tables(TW_SOURCE))
 }
 
 /// `_codecs_kr` 族的表（同上）。
-fn kr_tables() -> &'static Vec<CodecTable> {
+pub(crate) fn kr_tables() -> &'static Vec<CodecTable> {
     KR_TABLES.get_or_init(|| parse_tables(KR_SOURCE))
 }
 
 /// 已落地**全部族**的表（跨族查；各族编码名不重名 ✓）。
-fn all_tables() -> impl Iterator<Item = &'static CodecTable> {
+pub(crate) fn all_tables() -> impl Iterator<Item = &'static CodecTable> {
     jp_tables()
         .iter()
         .chain(cn_tables().iter())
@@ -265,13 +259,13 @@ fn all_tables() -> impl Iterator<Item = &'static CodecTable> {
 }
 
 /// 按编码名取表：**跨族**查（各族的编码名不重名 ✓）；都没有 ⇒ `None`。
-fn table_for(name: &str) -> Option<&'static CodecTable> {
+pub(crate) fn table_for(name: &str) -> Option<&'static CodecTable> {
     all_tables().find(|table| table.name == name)
 }
 
 /// 按**族**取表：照参照，`_codecs_tw.getcodec('gbk')` 必须报 `LookupError: no such codec is
 /// supported.`（**不跨族** ✓ —— 参照每个 `_codecs_*` 只认自己那几张表）。
-fn table_for_family(family: &str, name: &str) -> Option<&'static CodecTable> {
+pub(crate) fn table_for_family(family: &str, name: &str) -> Option<&'static CodecTable> {
     let tables: &'static [CodecTable] = match family {
         "jp" => jp_tables(),
         "cn" => cn_tables(),
@@ -285,7 +279,7 @@ fn table_for_family(family: &str, name: &str) -> Option<&'static CodecTable> {
 // ---- 编解码循环（状态机） ---------------------------------------------------------------------
 
 /// 一个解码单元的判定结果。
-enum DecodeStep {
+pub(crate) enum DecodeStep {
     /// 命中一条映射（1~2 个码位）。
     Text { cps: [u32; 2], used: usize },
     /// 合法前缀但输入不够：`incomplete multibyte sequence`。
@@ -299,7 +293,7 @@ enum DecodeStep {
 /// `expectations` 给"这个前缀状态总共还要几个字节"：字节不够 ⇒ `incomplete`（`end` = 输入末尾），
 /// 够但配不上 ⇒ `illegal`。只靠前缀集合会把 `euc_jp` 的 `b'\x8f\xa1'`（结构上要第 3 字节）
 /// 错报成 `illegal` ✗ —— 所以由生成脚本探出 `X` 行，这里按它分型。
-fn decode_step(table: &CodecTable, input: &[u8], position: usize) -> DecodeStep {
+pub(crate) fn decode_step(table: &CodecTable, input: &[u8], position: usize) -> DecodeStep {
     let mut bytes: u128 = 0;
     for depth in 1..=table.max_sequence {
         if position + depth > input.len() {
@@ -346,7 +340,7 @@ fn decode_step(table: &CodecTable, input: &[u8], position: usize) -> DecodeStep 
 }
 
 /// 解码错误的对象（**文案照参照**：单字节用 `byte 0x.. in position N`，多字节用 `bytes in position N-M`）。
-fn decode_error(instance: &Instance, name: &str, input: &[u8], start: usize, end: usize, reason: &str) -> ExecError {
+pub(crate) fn decode_error(instance: &Instance, name: &str, input: &[u8], start: usize, end: usize, reason: &str) -> ExecError {
     let byte = input.get(start).copied().unwrap_or(0);
     let message = if end.saturating_sub(start) == 1 {
         format!("'{name}' codec can't decode byte 0x{byte:02x} in position {start}: {reason}")
@@ -360,7 +354,7 @@ fn decode_error(instance: &Instance, name: &str, input: &[u8], start: usize, end
 }
 
 /// 编码错误的对象（字符字面量照参照：BMP 用 `\uXXXX`、增补面用 `\UXXXXXXXX`，小写十六进制 ✓）。
-fn encode_error(instance: &Instance, name: &str, codepoint: u32, position: usize) -> ExecError {
+pub(crate) fn encode_error(instance: &Instance, name: &str, codepoint: u32, position: usize) -> ExecError {
     // 参照的字符字面量分型（实测 ✓）：≤ 0xFF 用 `\xNN`（所以 `'¥'` 报 `'\xa5'`，不是 `'\u00a5'`）、
     // BMP 用 `\uNNNN`、增补面用 `\UNNNNNNNN`，全小写十六进制。
     let literal = if codepoint <= 0xFF {
@@ -379,7 +373,7 @@ fn encode_error(instance: &Instance, name: &str, codepoint: u32, position: usize
 }
 
 /// `errors` 不是内建三条时：已注册的处理器如实报未接线，未注册的照参照报 `LookupError`。
-fn error_handler_failure(instance: &Instance, codec: &str, handler: &str) -> ExecError {
+pub(crate) fn error_handler_failure(instance: &Instance, codec: &str, handler: &str) -> ExecError {
     if known_error_handler(instance, handler) {
         instance.raise_builtin_error(
             "NotImplementedError",
@@ -397,7 +391,7 @@ fn error_handler_failure(instance: &Instance, codec: &str, handler: &str) -> Exe
 }
 
 /// `_codecs` 模块的注册表里有没有这个错误处理器名（`codecs.register_error` 注册的都在那）。
-fn known_error_handler(instance: &Instance, handler: &str) -> bool {
+pub(crate) fn known_error_handler(instance: &Instance, handler: &str) -> bool {
     let Some(modules) = instance.modules() else {
         return false;
     };
@@ -419,7 +413,7 @@ fn known_error_handler(instance: &Instance, handler: &str) -> bool {
 /// - `surrogateescape`：非法／未完成的**每个字节**映射成 `U+DC00+byte`（`b'\\x81'` 截断 ⇒ `'\\udc81'`）✓；
 /// - `surrogatepass`：多字节编解码器**不支持**该处理器 ⇒ 与 strict 同报 `UnicodeDecodeError` ✓；
 /// - `ignore`／`replace` 不变（替换成一个 `U+FFFD`）✓。
-fn decode_text(
+pub(crate) fn decode_text(
     instance: &Instance,
     table: &CodecTable,
     input: &[u8],
@@ -509,7 +503,7 @@ fn decode_text(
 
 /// 编码整段文本（P3-38 S3a：输入是 **WTF-8 字节**；`surrogateescape` 把 `U+DC80..=U+DCFF`
 /// 还原成单字节；`surrogatepass` 对多字节编解码器**不支持** ⇒ 与 strict 同报 ✓）。
-fn encode_text(
+pub(crate) fn encode_text(
     instance: &Instance,
     table: &CodecTable,
     text: &[u8],
@@ -563,7 +557,7 @@ fn encode_text(
 
 // ---- 小工具（与其它模块同一做法） -------------------------------------------------------------
 
-fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<Header> {
+pub(crate) fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<Header> {
     let ty = instance
         .type_named("builtin_function_or_method")
         .expect("builtin_function_or_method 在引导期已登记");
@@ -576,7 +570,7 @@ fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<He
 }
 
 /// `self` 可能在 `bound`（属性通道）或 `args[0]`（建实例的隐式调用）——两条都接。
-fn this_of<'a>(
+pub(crate) fn this_of<'a>(
     bound: Option<NonNull<Header>>,
     args: &'a [NonNull<Header>],
 ) -> Option<(NonNull<Header>, &'a [NonNull<Header>])> {
@@ -587,7 +581,7 @@ fn this_of<'a>(
 }
 
 /// 取实例上的私有编码名（MultibyteCodec 实例）。
-fn codec_name_of(instance: &Instance, this: NonNull<Header>) -> Option<String> {
+pub(crate) fn codec_name_of(instance: &Instance, this: NonNull<Header>) -> Option<String> {
     instance
         .attribute_optional_of(this, CODEC_NAME_ATTRIBUTE)
         .ok()
@@ -596,12 +590,12 @@ fn codec_name_of(instance: &Instance, this: NonNull<Header>) -> Option<String> {
 }
 
 /// 取实例上的表（MultibyteCodec 实例 ⇒ 按私有编码名查表）。
-fn codec_table_of(instance: &Instance, this: NonNull<Header>) -> Option<&'static CodecTable> {
+pub(crate) fn codec_table_of(instance: &Instance, this: NonNull<Header>) -> Option<&'static CodecTable> {
     codec_name_of(instance, this).and_then(|name| table_for(&name))
 }
 
 /// `errors` 实参（位置或关键字；缺省／`None` ⇒ `"strict"`；照参照的类型文案 ✓）。
-fn codec_errors_argument(
+pub(crate) fn codec_errors_argument(
     instance: &Instance,
     positional: &[NonNull<Header>],
     kwargs: &[(NonNull<Header>, NonNull<Header>)],
@@ -656,7 +650,7 @@ fn codec_errors_argument(
 ///
 /// **P3-38 S3a**：`str` 输入走 **WTF-8 字节**（可能含孤立代理；`text_value` 会取不到 ✗）；
 /// 非 str 对象仍走 `str(obj)`（结果是合法 UTF-8）✓。
-fn encode_input_bytes(instance: &Instance, value: NonNull<Header>) -> Result<Vec<u8>, ExecError> {
+pub(crate) fn encode_input_bytes(instance: &Instance, value: NonNull<Header>) -> Result<Vec<u8>, ExecError> {
     if let Some(bytes) = instance.wtf8_of(value) {
         return Ok(bytes.to_vec());
     }
@@ -664,7 +658,7 @@ fn encode_input_bytes(instance: &Instance, value: NonNull<Header>) -> Result<Vec
 }
 
 /// 解码实参：必须是 bytes-like（照参照 `TypeError: a bytes-like object is required, not '...'`）。
-fn decode_input_bytes(instance: &Instance, value: NonNull<Header>) -> Result<Vec<u8>, ExecError> {
+pub(crate) fn decode_input_bytes(instance: &Instance, value: NonNull<Header>) -> Result<Vec<u8>, ExecError> {
     instance.bytes_value(value).map(<[u8]>::to_vec).ok_or_else(|| {
         instance.raise_builtin_error(
             "TypeError",
@@ -679,7 +673,7 @@ fn decode_input_bytes(instance: &Instance, value: NonNull<Header>) -> Result<Vec
 // ---- `MultibyteCodec`（`_codecs_jp.getcodec(...)` 交回的类型） ---------------------------------
 
 /// `codec.encode(input, errors='strict')` ⇒ `(bytes, 消耗码位数)` ✓。
-fn multibyte_encode_native(
+pub(crate) fn multibyte_encode_native(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -705,7 +699,7 @@ fn multibyte_encode_native(
 }
 
 /// `codec.decode(input, errors='strict')` ⇒ `(str, 消耗字节数)` ✓。
-fn multibyte_decode_native(
+pub(crate) fn multibyte_decode_native(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -733,7 +727,7 @@ fn multibyte_decode_native(
 }
 
 /// 建 `MultibyteCodec` 类（照 `_sre`／`_random` 的 `build_class_from_parts` 手法 ✓）。
-fn build_multibyte_codec_class(instance: &Instance) -> Result<NonNull<Header>, ExecError> {
+pub(crate) fn build_multibyte_codec_class(instance: &Instance) -> Result<NonNull<Header>, ExecError> {
     let base = instance
         .type_named("object")
         .expect("object 在引导期已登记")
@@ -757,7 +751,7 @@ fn build_multibyte_codec_class(instance: &Instance) -> Result<NonNull<Header>, E
 
 /// **`getcodec(name)`** 的公共实现（各族入口见下面的 `getcodec_{jp,cn,tw,kr}_native`）✓。
 /// `getcodec` 的**按族**实现（`family` 为 `""` ⇒ 跨族，仅供内部/诊断；各族模块走下面的包装）。
-fn getcodec_in_family(
+pub(crate) fn getcodec_in_family(
     instance: &Instance,
     family: &str,
     args: &[NonNull<Header>],

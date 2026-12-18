@@ -1,6 +1,7 @@
+use super::*;
 /// `itertools.combinations_with_replacement(iterable, r)`：与 `combinations` 同族，但下标
 /// **可重复且非降序**（实测 `([1, 2], 3)` 有 4 个结果）。
-fn combinations_with_replacement_native(
+pub(crate) fn combinations_with_replacement_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -54,7 +55,7 @@ fn combinations_with_replacement_native(
 }
 
 /// `itertools.permutations(iterable, r=None)`：池**当场物化**；`r` 缺省是池长。
-fn permutations_native(
+pub(crate) fn permutations_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -108,7 +109,7 @@ fn permutations_native(
 }
 
 /// `itertools.product(*iterables, repeat=1)`：每个输入**当场物化**（`repeat` 时**复用同一份池**）。
-fn product_native(
+pub(crate) fn product_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],

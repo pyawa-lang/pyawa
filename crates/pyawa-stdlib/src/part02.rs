@@ -1,5 +1,6 @@
+use super::*;
 /// loader 的 `exec_module`：把源码装进 `_bootstrap` 给的那个模块的名字空间 ✓（`IM-31` 的 loader 半 ✓）。
-fn loader_exec(
+pub(crate) fn loader_exec(
     instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     args: &[core::ptr::NonNull<pyawa_core::Header>],
@@ -53,7 +54,7 @@ fn loader_exec(
 
 /// finder 的 `find_spec`：**只定位** ✓（`IM-31` 的 finder 半 ✓ —— 第 216／217 轮证明：把"装"放进来
 /// 会让嵌套导入**重入**导入机制 ✗），命中就给 spec ✓，否则 `None` ✓。
-fn finder_find_spec(
+pub(crate) fn finder_find_spec(
     instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     args: &[core::ptr::NonNull<pyawa_core::Header>],

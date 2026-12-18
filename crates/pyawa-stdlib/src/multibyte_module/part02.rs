@@ -1,3 +1,4 @@
+use super::*;
 /// 四个族的 `getcodec` **NativeFn 包装**（参照每个 `_codecs_*` 只认自己那几张表 ✓）。
 pub(crate) fn getcodec_jp_native(
     instance: &Instance,
@@ -38,7 +39,7 @@ pub(crate) fn getcodec_kr_native(
 // ---- 增量编解码器 -----------------------------------------------------------------------------
 
 /// 取实例属性里的文本（缺省 `fallback`）。
-fn instance_text(instance: &Instance, this: NonNull<Header>, name: &str, fallback: &str) -> String {
+pub(crate) fn instance_text(instance: &Instance, this: NonNull<Header>, name: &str, fallback: &str) -> String {
     instance
         .attribute_optional_of(this, name)
         .ok()
@@ -48,13 +49,13 @@ fn instance_text(instance: &Instance, this: NonNull<Header>, name: &str, fallbac
 }
 
 /// 原样设置实例属性（`instance.set_attribute_value` 自己 retain ⇒ 这里传借用值即可）。
-fn set_instance_text(instance: &Instance, this: NonNull<Header>, name: &str, text: &str) -> Result<(), ExecError> {
+pub(crate) fn set_instance_text(instance: &Instance, this: NonNull<Header>, name: &str, text: &str) -> Result<(), ExecError> {
     let value = instance.new_str(text);
     instance.set_attribute_value(this, name, value)
 }
 
 /// 增量类的 `__init__(self, errors='strict')`：只记 `errors` 并给缓冲一个空初值。
-fn incremental_init(instance: &Instance, bound: Option<NonNull<Header>>, args: &[NonNull<Header>], kwargs: &[(NonNull<Header>, NonNull<Header>)]) -> Result<(NonNull<Header>, String), ExecError> {
+pub(crate) fn incremental_init(instance: &Instance, bound: Option<NonNull<Header>>, args: &[NonNull<Header>], kwargs: &[(NonNull<Header>, NonNull<Header>)]) -> Result<(NonNull<Header>, String), ExecError> {
     let Some((this, positional)) = this_of(bound, args) else {
         return Err(instance.raise_builtin_error("TypeError", "增量编解码器缺少 self"));
     };
@@ -64,7 +65,7 @@ fn incremental_init(instance: &Instance, bound: Option<NonNull<Header>>, args: &
     Ok((this, errors))
 }
 
-fn incremental_encoder_init(
+pub(crate) fn incremental_encoder_init(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -75,7 +76,7 @@ fn incremental_encoder_init(
     Ok(instance.new_none())
 }
 
-fn incremental_decoder_init(
+pub(crate) fn incremental_decoder_init(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -88,7 +89,7 @@ fn incremental_decoder_init(
 }
 
 /// 增量编码器实例的 `codec`／`errors`／`buffer` 三格（都从实例或类属性上取）。
-fn incremental_parts(
+pub(crate) fn incremental_parts(
     instance: &Instance,
     this: NonNull<Header>,
 ) -> Result<(&'static CodecTable, String, String), ExecError> {
@@ -107,7 +108,7 @@ fn incremental_parts(
 }
 
 /// `IncrementalEncoder.encode(input, final=False)` ⇒ `bytes`（**不带元组** ✓）。
-fn incremental_encoder_encode(
+pub(crate) fn incremental_encoder_encode(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -166,7 +167,7 @@ fn incremental_encoder_encode(
 }
 
 /// `IncrementalEncoder.reset()`。
-fn incremental_encoder_reset(
+pub(crate) fn incremental_encoder_reset(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -181,7 +182,7 @@ fn incremental_encoder_reset(
 
 /// `IncrementalEncoder.getstate()` ⇒ `int`（照参照：`_multibytecodec` 的 C 实现**返回 int 0** ——
 /// 它**不暴露**内部留着的组合字符首码位；本层保持同一形态 ✓）。
-fn incremental_encoder_getstate(
+pub(crate) fn incremental_encoder_getstate(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -194,7 +195,7 @@ fn incremental_encoder_getstate(
 }
 
 /// `IncrementalEncoder.setstate(state)`。
-fn incremental_encoder_setstate(
+pub(crate) fn incremental_encoder_setstate(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -224,7 +225,7 @@ fn incremental_encoder_setstate(
 }
 
 /// 增量解码器实例的 `codec`／`errors`／缓冲（缓冲是 `bytes`）。
-fn incremental_decoder_parts(
+pub(crate) fn incremental_decoder_parts(
     instance: &Instance,
     this: NonNull<Header>,
 ) -> Result<(&'static CodecTable, String, Vec<u8>), ExecError> {
@@ -238,13 +239,13 @@ fn incremental_decoder_parts(
     Ok((table, errors, buffer))
 }
 
-fn set_instance_bytes(instance: &Instance, this: NonNull<Header>, name: &str, bytes: &[u8]) -> Result<(), ExecError> {
+pub(crate) fn set_instance_bytes(instance: &Instance, this: NonNull<Header>, name: &str, bytes: &[u8]) -> Result<(), ExecError> {
     let value = instance.new_bytes(bytes);
     instance.set_attribute_value(this, name, value)
 }
 
 /// `IncrementalDecoder.decode(input, final=False)` ⇒ `str`（尾部截断前缀留到下一段 ✓）。
-fn incremental_decoder_decode(
+pub(crate) fn incremental_decoder_decode(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -278,7 +279,7 @@ fn incremental_decoder_decode(
 }
 
 /// `IncrementalDecoder.reset()`。
-fn incremental_decoder_reset(
+pub(crate) fn incremental_decoder_reset(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -292,7 +293,7 @@ fn incremental_decoder_reset(
 }
 
 /// `IncrementalDecoder.getstate()` ⇒ `(缓冲字节, 0)`（照参照的二元组形态 ✓）。
-fn incremental_decoder_getstate(
+pub(crate) fn incremental_decoder_getstate(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -308,7 +309,7 @@ fn incremental_decoder_getstate(
 }
 
 /// `IncrementalDecoder.setstate(state)`。
-fn incremental_decoder_setstate(
+pub(crate) fn incremental_decoder_setstate(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -346,7 +347,7 @@ fn incremental_decoder_setstate(
 // ---- 模块装配 ---------------------------------------------------------------------------------
 
 /// 建一个"只有方法面"的类（Rust 造类，照 `_socket`／`_random` ✓）。
-fn build_method_class(
+pub(crate) fn build_method_class(
     instance: &Instance,
     name: &str,
     methods: &[(&str, NativeFn)],

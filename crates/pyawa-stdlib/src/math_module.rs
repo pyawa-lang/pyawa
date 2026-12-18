@@ -14,5 +14,11 @@
 //!
 //! **本模块不做哈希／分类**：`isnan`／`isinf`／`isfinite` 按 `f64` 自带方法 ✓。
 
-include!("math_module.rs.part01.rs");
-include!("math_module.rs.part02.rs");
+use std::cell::Cell;
+use core::ptr::NonNull;
+use pyawa_core::{ExecError, Header, Instance, NativeFn};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

@@ -1,11 +1,4 @@
-use pyawa_core::AttributeObject;
-
-/// **`sys.platform` 的值** ✓（第 194 轮）：本 crate 不碰平台（`CX-4` ✓）⇒ 先给常量 ✓，
-/// 真值应由平台集中点（`pyawa-runtime` ✓）注入 ✓ —— 已登记 ✓。
-///
-/// **Windows（`PLAN §12.20` W5）**：CPython 在 Windows 上报 `"win32"` ✓（`Lib/os.py` 与
-/// `Lib/importlib` 一族按它选分支）⇒ 同一判据 `cfg!(windows)`（**不是**平台接口，`CX-4` ✓；
-/// 同 [`sys_module::byteorder`] 的既有手法 ✓）。非 Windows 逐字节不变（仍是 `"linux"`）。
+use super::*;
 #[cfg(not(windows))]
 pub const PLATFORM: &str = "linux";
 /// Windows 上 `sys.platform` 是 **`"win32"`**（见上一条）。
@@ -19,10 +12,10 @@ pub const PLATFORM: &str = "win32";
 /// （`os.name == 'nt'`、`os.path is ntpath`、`sep == '\\'`）；**不注册 `posix`**
 /// （参照 Windows 上也没有 `posix`）。非 Windows **逐字节不变**（仍注册 `posix`）。
 #[cfg(not(windows))]
-const PLATFORM_MODULE: (&str, ModuleBuilder) = (posix_module::NAME, posix_module::build);
+pub(crate) const PLATFORM_MODULE: (&str, ModuleBuilder) = (posix_module::NAME, posix_module::build);
 /// Windows 版：模块名 `"nt"`，实现仍是 `posix_module::build`（见上一条与 [`build_nt`]）。
 #[cfg(windows)]
-const PLATFORM_MODULE: (&str, ModuleBuilder) = ("nt", build_nt);
+pub(crate) const PLATFORM_MODULE: (&str, ModuleBuilder) = ("nt", build_nt);
 
 /// **Windows 的 `nt` 模块**（`PLAN §12.20` W5）：`posix_module::build` 的同一份实现，只补
 /// **`environ` 的 str 形状**（以及如实的 `__name__`）。
@@ -34,7 +27,7 @@ const PLATFORM_MODULE: (&str, ModuleBuilder) = ("nt", build_nt);
 /// 参照 Windows 的 `nt.environ` 因此是 **str→str** ⇒ 这里只做**形状**转换，数据源仍是同一份
 /// （`posix_module` 刚建好的那个 dict），不另读一次进程环境。
 #[cfg(windows)]
-fn build_nt(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
+pub(crate) fn build_nt(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
     let namespace = posix_module::build(instance);
     let name = instance.new_str("nt");
     instance.dict_set(namespace, "__name__", name);
@@ -199,7 +192,7 @@ pub fn build_stub_module(
 }
 
 /// 占位 native：调用即**如实报未接线** ✗。
-fn stub_native(
+pub(crate) fn stub_native(
     instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     _args: &[core::ptr::NonNull<pyawa_core::Header>],
@@ -219,7 +212,7 @@ fn stub_native(
 /// （`CM-8`：不静默给假值）；真实注册表／重叠 I/O 语义另行立项（本单**不在内**）。
 /// 真实现要按能力域接，随后接。
 #[cfg(windows)]
-const WINDOWS_STUB_MODULES: &[(&str, ModuleBuilder)] = &[
+pub(crate) const WINDOWS_STUB_MODULES: &[(&str, ModuleBuilder)] = &[
     ("winreg", build_winreg_stub),
     ("_winapi", build_winapi_stub),
     ("msvcrt", build_msvcrt_stub),
@@ -228,16 +221,16 @@ const WINDOWS_STUB_MODULES: &[(&str, ModuleBuilder)] = &[
 ];
 /// 非 Windows：没有这张表（`os`／`importlib` 的行为逐字节不变）。
 #[cfg(not(windows))]
-const WINDOWS_STUB_MODULES: &[(&str, ModuleBuilder)] = &[];
+pub(crate) const WINDOWS_STUB_MODULES: &[(&str, ModuleBuilder)] = &[];
 
 /// **模块表的唯一遍历口**（`CM-14` 一处真相）：Rust 侧模块 ＋ 平台专用桩。
-fn module_builders() -> impl Iterator<Item = &'static (&'static str, ModuleBuilder)> {
+pub(crate) fn module_builders() -> impl Iterator<Item = &'static (&'static str, ModuleBuilder)> {
     RUST_MODULES.iter().chain(WINDOWS_STUB_MODULES.iter())
 }
 
 /// `winreg` 的**导入期最小面**（真语义＝注册表 API，另行立项；调用如实报未接线）。
 #[cfg(windows)]
-fn build_winreg_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
+pub(crate) fn build_winreg_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
     let namespace = build_stub_module(
         instance,
         "winreg",
@@ -300,7 +293,7 @@ fn build_winreg_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyaw
 /// `asyncio/windows_events.py` 用 `NULL`／`INFINITE`；`multiprocessing/connection.py`
 /// 用 `ERROR_BROKEN_PIPE`／`ERROR_NETNAME_DELETED`（Win32 取值，如实不编造）。
 #[cfg(windows)]
-fn build_winapi_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
+pub(crate) fn build_winapi_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
     // 名字清单来自 `Lib/` 的 **AST 全量扫描**（含导入期会求值的默认参数等；只列真实用到的）。
     // 常量取 Win32 公开值；函数一律诚实桩（调用 `NotImplementedError`）。
     // **故意不提供** `LCMapStringEx` 三件套：给了桩 `ntpath.normcase` 会走 C 路径并每次抛
@@ -414,7 +407,7 @@ fn build_winapi_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyaw
 
 /// `msvcrt` 的**导入期最小面**（C 运行时控制台／fd 函数；调用如实报未接线）。
 #[cfg(windows)]
-fn build_msvcrt_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
+pub(crate) fn build_msvcrt_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
     let namespace = build_stub_module(
         instance,
         "msvcrt",
@@ -451,7 +444,7 @@ fn build_msvcrt_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyaw
 
 /// `_overlapped` 的**导入期最小面**（重叠 I/O；调用如实报未接线）。
 #[cfg(windows)]
-fn build_overlapped_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
+pub(crate) fn build_overlapped_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
     let namespace = build_stub_module(
         instance,
         "_overlapped",
@@ -489,7 +482,7 @@ fn build_overlapped_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<
 /// `_multiprocessing` 的**导入期最小面**（AST：`SemLock`／`sem_unlink` 的 from-import，
 /// 以及 `closesocket`／`recv`／`send` 的属性访问；真语义＝Windows 上的共享内存／信号量，另行立项）。
 #[cfg(windows)]
-fn build_multiprocessing_stub(
+pub(crate) fn build_multiprocessing_stub(
     instance: &pyawa_core::Instance,
 ) -> core::ptr::NonNull<pyawa_core::Header> {
     build_stub_module(
@@ -503,7 +496,7 @@ fn build_multiprocessing_stub(
 /// **`_string` 占位**（第 722 轮 ✓）：`Lib/string/__init__.py` 导入期只 `import _string` ✓，
 /// `string.Formatter` 的方法**调用期**才用它 ✓ ⇒ 名字齐、调用**如实报未接线** ✓（不静默给假值 ✓）。
 /// 名字取自同版本参照 `dir(_string)` ✓（只有两个 ✓）。
-fn build_string_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
+pub(crate) fn build_string_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
     build_stub_module(
         instance,
         "_string",
@@ -526,7 +519,7 @@ fn build_string_stub(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyaw
 /// 口径照本机 CPython 3.14.4 实测：`0..=266` 有效，但 **121–127**（预留）与 **212–233**
 /// （do-not-use／instrumented 下界之前的一批）无效；负数／`> 266` 无效。
 /// 指令集基线归 `BC-30`（数值不在这里另立一份名单 ✓）。
-fn is_valid_native(
+pub(crate) fn is_valid_native(
     instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     args: &[core::ptr::NonNull<pyawa_core::Header>],
@@ -542,7 +535,7 @@ fn is_valid_native(
     Ok(instance.new_bool(valid))
 }
 
-fn build_opcode_module(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
+pub(crate) fn build_opcode_module(instance: &pyawa_core::Instance) -> core::ptr::NonNull<pyawa_core::Header> {
     let namespace = instance.new_dict();
     let method_type = instance
         .type_named("builtin_function_or_method")
@@ -612,7 +605,7 @@ fn build_opcode_module(instance: &pyawa_core::Instance) -> core::ptr::NonNull<py
 
 /// `_opcode.has_*(编号)` ✓：收的是 **opcode 编号**（`opcode.py:28` 迭代的是 `opmap.values()` ✓）
 /// —— 先前按**名字**查表 ⇒ 静默给 `False` ✗，这里按 `pyawa-core` 的标志表判 ✓。
-fn opcode_flag(
+pub(crate) fn opcode_flag(
     instance: &pyawa_core::Instance,
     args: &[core::ptr::NonNull<pyawa_core::Header>],
     predicate: fn(u16) -> bool,
@@ -649,14 +642,14 @@ opcode_flag_native!(has_local_native, pyawa_core::opcode::has_local);
 opcode_flag_native!(has_exc_native, pyawa_core::opcode::has_exc);
 
 /// 把一串 `&'static str` 变成 `list[str]`（**新引用** ✓）。
-fn new_str_list(
+pub(crate) fn new_str_list(
     instance: &pyawa_core::Instance,
     items: &[&'static str],
 ) -> core::ptr::NonNull<pyawa_core::Header> {
     instance.new_list(items.iter().map(|item| instance.new_str(item)).collect())
 }
 
-fn get_intrinsic1_descs_native(
+pub(crate) fn get_intrinsic1_descs_native(
     instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     _args: &[core::ptr::NonNull<pyawa_core::Header>],
@@ -665,7 +658,7 @@ fn get_intrinsic1_descs_native(
     Ok(new_str_list(instance, pyawa_core::opcode::get_intrinsic1_descs()))
 }
 
-fn get_intrinsic2_descs_native(
+pub(crate) fn get_intrinsic2_descs_native(
     instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     _args: &[core::ptr::NonNull<pyawa_core::Header>],
@@ -674,7 +667,7 @@ fn get_intrinsic2_descs_native(
     Ok(new_str_list(instance, pyawa_core::opcode::get_intrinsic2_descs()))
 }
 
-fn get_special_method_names_native(
+pub(crate) fn get_special_method_names_native(
     instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     _args: &[core::ptr::NonNull<pyawa_core::Header>],
@@ -685,7 +678,7 @@ fn get_special_method_names_native(
 
 /// `_opcode.get_nb_ops()` ⇒ `[(名字, 符号), …]` ✓（与参照实测逐项一致 ✓：
 /// `[('NB_ADD', '+'), ('NB_AND', '&')]` ✓）。
-fn get_nb_ops_native(
+pub(crate) fn get_nb_ops_native(
     instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     _args: &[core::ptr::NonNull<pyawa_core::Header>],
@@ -702,7 +695,7 @@ fn get_nb_ops_native(
 }
 
 /// `_opcode.stack_effect(op, oparg=None, jump=None)` ✓：转发到 `pyawa-core` 的同一张栈效应表 ✓。
-fn stack_effect_native(
+pub(crate) fn stack_effect_native(
     instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     args: &[core::ptr::NonNull<pyawa_core::Header>],
@@ -725,7 +718,7 @@ fn stack_effect_native(
 }
 
 /// `_opcode.get_executor(code, offset=None)` ⇒ **如实报未接线** ✓（JIT 执行器；运行期才用 ✓）。
-fn get_executor_native(
+pub(crate) fn get_executor_native(
     _instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     _args: &[core::ptr::NonNull<pyawa_core::Header>],
@@ -741,7 +734,7 @@ fn get_executor_native(
 ///
 /// 从模块表里找 `sys` **模块对象**，再取它的名字空间改 `path` ✓（与 `install` 同一条口径 ✓）。
 
-fn native_fn(
+pub(crate) fn native_fn(
     instance: &pyawa_core::Instance,
     name: &'static str,
     handler: pyawa_core::NativeFn,
@@ -759,7 +752,7 @@ fn native_fn(
 
 /// **按 Python 侧被证明干净的造法**造模块型对象 ✓（第 236 轮 ✓）：调 `module` 类型对象
 /// （`types.ModuleType("x")` 同一条路 ✓），而不是手工挂名字空间 ✗。
-fn module_like(
+pub(crate) fn module_like(
     instance: &pyawa_core::Instance,
     name: &str,
 ) -> Option<core::ptr::NonNull<pyawa_core::Header>> {
@@ -767,7 +760,7 @@ fn module_like(
     pyawa_core::call_value(instance, ty, &[instance.new_str(name)], &[]).ok()
 }
 
-fn set_field(
+pub(crate) fn set_field(
     instance: &pyawa_core::Instance,
     object: core::ptr::NonNull<pyawa_core::Header>,
     name: &str,
@@ -777,7 +770,7 @@ fn set_field(
 }
 
 /// loader 的 `create_module`：没有特别的模块类型 ⇒ 返回 `None` ✓（`_bootstrap` 自己会造 ✓）。
-fn loader_create(
+pub(crate) fn loader_create(
     instance: &pyawa_core::Instance,
     _bound: Option<core::ptr::NonNull<pyawa_core::Header>>,
     _args: &[core::ptr::NonNull<pyawa_core::Header>],

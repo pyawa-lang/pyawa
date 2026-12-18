@@ -1,11 +1,5 @@
-use std::cell::Cell;
-use core::ptr::NonNull;
-
-use pyawa_core::{ExecError, Header, Instance, NativeFn};
-
-/// **`math.isclose(a, b, *, rel_tol=1e-09, abs_tol=0.0)`**（P3-38 S3e-2，task-65）：
-/// 照参照 3.14.4 的语义（含 NaN/Inf/等价零/容差校验；位置实参恰好 2 个、容差**关键字限定**）✓。
-fn isclose_native(
+use super::*;
+pub(crate) fn isclose_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -61,7 +55,7 @@ fn isclose_native(
 
 /// 浮点的**全序键**（`nextafter` 用）：把 `f64` 位模式映射成"沿 `nextafter` 每步 ±1"的整数；
 /// `+0` 与 `-0` 都映到 `0`（零的符号由调用方按方向特判 ✓）。
-fn float_order_key(value: f64) -> i128 {
+pub(crate) fn float_order_key(value: f64) -> i128 {
     let bits = value.to_bits();
     if bits & 0x8000_0000_0000_0000 != 0 {
         -i128::from(bits & 0x7FFF_FFFF_FFFF_FFFF)
@@ -71,7 +65,7 @@ fn float_order_key(value: f64) -> i128 {
 }
 
 /// 全序键 ⇒ `f64`（`key` 超出 `±inf` 的键 ⇒ 对应方向的无穷 ✓）。
-fn float_from_order_key(key: i128) -> f64 {
+pub(crate) fn float_from_order_key(key: i128) -> f64 {
     let inf_key = i128::from(f64::INFINITY.to_bits() & 0x7FFF_FFFF_FFFF_FFFF);
     if key > inf_key {
         return f64::INFINITY;
@@ -90,7 +84,7 @@ fn float_from_order_key(key: i128) -> f64 {
 /// 朝 `y` 方向走 `steps` 个"相邻浮点"；`steps` 缺省/`None` ⇒ 1；**非负整数**（负数 ⇒
 /// `ValueError: steps must be a non-negative integer`）；NaN 传染；`x == y` ⇒ `y`；
 /// 越过 `y` 或到无穷即止（大 `steps` 用全序键**一步算到位**，不循环）✓。
-fn nextafter_native(
+pub(crate) fn nextafter_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -198,7 +192,7 @@ pub const NAME: &str = "math";
 pub const DOC: &str = "This module provides access to the mathematical functions defined by the C standard.";
 
 /// 造一个原生可调用对象（**新引用**；与其它模块同一做法）。
-fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<Header> {
+pub(crate) fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<Header> {
     let ty = instance
         .type_named("builtin_function_or_method")
         .expect("builtin_function_or_method 在引导期已登记");
@@ -211,7 +205,7 @@ fn make_native(instance: &Instance, name: &str, handler: NativeFn) -> NonNull<He
 }
 
 /// 取一个浮点实参（不够／不是数 ⇒ 照参照的消息 ✓）。
-fn float_argument(
+pub(crate) fn float_argument(
     instance: &Instance,
     args: &[NonNull<Header>],
     name: &str,
@@ -227,7 +221,7 @@ fn float_argument(
 
 /// 取一个"实数"实参（**`int` 与 `float` 都算** ✓ —— `Instance::float_value` 只认 `float` ✗，
 /// 所以这里先试 `float` ✓、再试 `int` ✓；两者都不是 ⇒ 照参照的消息 ✓）。
-fn real_argument(instance: &Instance, value: NonNull<Header>) -> Result<f64, ExecError> {
+pub(crate) fn real_argument(instance: &Instance, value: NonNull<Header>) -> Result<f64, ExecError> {
     if let Some(number) = instance.float_value(value) {
         return Ok(number);
     }
@@ -242,7 +236,7 @@ fn real_argument(instance: &Instance, value: NonNull<Header>) -> Result<f64, Exe
 }
 
 /// 取一个整数实参（`int_of` ✓）。
-fn int_argument(instance: &Instance, args: &[NonNull<Header>], name: &str) -> Result<i64, ExecError> {
+pub(crate) fn int_argument(instance: &Instance, args: &[NonNull<Header>], name: &str) -> Result<i64, ExecError> {
     let Some(value) = args.first() else {
         return Err(instance.raise_builtin_error(
             "TypeError",
@@ -265,7 +259,7 @@ fn int_argument(instance: &Instance, args: &[NonNull<Header>], name: &str) -> Re
 
 /// 取一个**任意精度整数**实参（round 67）：`math.gcd`／`lcm` 要收大整数 ✓
 /// （`fractions.Fraction.__new__` 拿 `7 * (2**61-1)` 调 `math.gcd` ✓）。
-fn big_int_argument(
+pub(crate) fn big_int_argument(
     instance: &Instance,
     value: NonNull<Header>,
     name: &str,
@@ -280,7 +274,7 @@ fn big_int_argument(
 }
 
 /// 两个 `BigInt` 的最大公约数 ✓（非负 ✓）。
-fn gcd_big(a: &pyawa_core::bigint::BigInt, b: &pyawa_core::bigint::BigInt) -> pyawa_core::bigint::BigInt {
+pub(crate) fn gcd_big(a: &pyawa_core::bigint::BigInt, b: &pyawa_core::bigint::BigInt) -> pyawa_core::bigint::BigInt {
     let mut a = a.abs();
     let mut b = b.abs();
     while !b.is_zero() {
@@ -292,14 +286,14 @@ fn gcd_big(a: &pyawa_core::bigint::BigInt, b: &pyawa_core::bigint::BigInt) -> py
 }
 
 /// 定义域错（照参照的消息 ✓）。
-fn domain(instance: &Instance) -> ExecError {
+pub(crate) fn domain(instance: &Instance) -> ExecError {
     instance.raise_builtin_error("ValueError", "math domain error")
 }
 
 /// 造一个"一元浮点函数"的处理器 ✓（**一处真相**：定义域检查由调用方给 ✓）。
 macro_rules! unary_float {
     ($name:ident, $text:literal, $body:expr) => {
-        fn $name(
+        pub(crate) fn $name(
             instance: &Instance,
             _bound: Option<NonNull<Header>>,
             args: &[NonNull<Header>],
@@ -379,7 +373,7 @@ unary_float!(expm1_native, "expm1", |value, _| Ok(value.exp_m1()));unary_float!(
 unary_float!(lgamma_native, "lgamma", |value, _| Ok(lanczos_log_gamma(value)));
 
 /// `lgamma` 的 Lanczos 实现（`g=7`，`n=9` ✓）。
-fn lanczos_log_gamma(x: f64) -> f64 {
+pub(crate) fn lanczos_log_gamma(x: f64) -> f64 {
     // 反射公式：`Γ(x)Γ(1-x) = π / sin(πx)` ✓。
     if x < 0.5 {
         let pi = core::f64::consts::PI;
@@ -411,7 +405,7 @@ unary_float!(radians_native, "radians", |value, _| Ok(value.to_radians()));
 /// 造一个"一元浮点 ⇒ 整型"的处理器 ✓（`floor`／`ceil`／`trunc` 返回 `int` ✓）。
 macro_rules! unary_int {
     ($name:ident, $text:literal, $body:expr) => {
-        fn $name(
+        pub(crate) fn $name(
             instance: &Instance,
             _bound: Option<NonNull<Header>>,
             args: &[NonNull<Header>],
@@ -437,7 +431,7 @@ unary_int!(ceil_native, "ceil", |value| value.ceil());
 unary_int!(trunc_native, "trunc", |value| value.trunc());
 
 /// `math.log(x[, base])` ✓（照参照：给了 `base` 就 `log(x, base)` ✓）。
-fn log_native(
+pub(crate) fn log_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -460,7 +454,7 @@ fn log_native(
 }
 
 /// `math.pow(x, y)` ✓。
-fn pow_native(
+pub(crate) fn pow_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -478,7 +472,7 @@ fn pow_native(
 }
 
 /// `math.fmod(x, y)` ✓（`y == 0` ⇒ `ValueError: math domain error` ✓）。
-fn fmod_native(
+pub(crate) fn fmod_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -495,7 +489,7 @@ fn fmod_native(
 }
 
 /// `math.atan2(y, x)` ✓。
-fn atan2_native(
+pub(crate) fn atan2_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -512,7 +506,7 @@ fn atan2_native(
 }
 
 /// `math.copysign(x, y)` ✓。
-fn copysign_native(
+pub(crate) fn copysign_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -526,7 +520,7 @@ fn copysign_native(
 }
 
 /// `math.hypot(*coordinates)` ✓。
-fn hypot_native(
+pub(crate) fn hypot_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -541,7 +535,7 @@ fn hypot_native(
 }
 
 /// `math.gcd(*integers)` ✓（负数取绝对值 ✓；没有实参 ⇒ 0 ✓）。
-fn gcd_native(
+pub(crate) fn gcd_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -557,7 +551,7 @@ fn gcd_native(
 }
 
 /// `math.lcm(*integers)` ✓（没有实参 ⇒ 1 ✓；任一为 0 ⇒ 0 ✓）。
-fn lcm_native(
+pub(crate) fn lcm_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -580,7 +574,7 @@ fn lcm_native(
 }
 
 /// `math.isqrt(n)` ✓（负数 ⇒ `ValueError: isqrt() argument must be nonnegative` ✓）。
-fn isqrt_native(
+pub(crate) fn isqrt_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -622,7 +616,7 @@ fn isqrt_native(
 }
 
 /// `math.factorial(n)` ✓（负数 ⇒ `ValueError: factorial() not defined for negative values` ✓）。
-fn factorial_native(
+pub(crate) fn factorial_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -645,7 +639,7 @@ fn factorial_native(
 /// `math.isnan(x)` 一类 ✓（`float` 实参 ✓）。
 macro_rules! predicate {
     ($name:ident, $text:literal, $body:expr) => {
-        fn $name(
+        pub(crate) fn $name(
             instance: &Instance,
             _bound: Option<NonNull<Header>>,
             args: &[NonNull<Header>],
@@ -669,7 +663,7 @@ predicate!(isfinite_native, "isfinite", |value| value.is_finite());
 /// 动因：`Lib/_pydatetime.py` 的 `fromtimestamp` 用它（`email.utils.formatdate` →
 /// `datetime.fromtimestamp`）⇒ 先前缺 `modf` ⇒ `urllib.request` 打开 `file://` 直接
 /// `AttributeError: 'module' object has no attribute 'modf'` ✗。
-fn modf_native(
+pub(crate) fn modf_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -702,7 +696,7 @@ fn modf_native(
     Ok(instance.new_tuple(vec![fraction_object, integral_object]))
 }
 
-fn fsum_native(
+pub(crate) fn fsum_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],

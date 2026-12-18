@@ -1,8 +1,9 @@
+use super::*;
 /// **`sys.getsizeof(object[, default])`**（P3-38 S3e-3，task-67）：
 /// 先走用户类的 `__sizeof__` 协议（参照同一协议）；没有就走**本实现**的真实占用口径
 /// （[`Instance::object_sizeof`] —— 对象头＋载荷＋容器指针数组；**不冒充** CPython 的具体数字）。
 /// `default` 只在 `__sizeof__` 抛 `TypeError` 时兜底（照参照 ✓）。
-fn getsizeof_native(
+pub(crate) fn getsizeof_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -78,7 +79,7 @@ fn getsizeof_native(
 ///   退出码／`stderr` 文本的解释在组合根那一处，**不在**这里）。
 ///
 /// `CX-22`：载荷布局只有核心能碰 ⇒ 造异常走 `raise_builtin_with_args_public`。
-fn exit_native(
+pub(crate) fn exit_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -107,7 +108,7 @@ fn exit_native(
 /// **编码名**（第 265 轮）：`sys.getfilesystemencoding()`／`sys.getdefaultencoding()` ✓。
 ///
 /// 值取参照实测：两者都是 `utf-8`（本层还没有"按平台查编码"的能力，如实）。
-fn encoding_native(
+pub(crate) fn encoding_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -123,7 +124,7 @@ fn encoding_native(
 /// `bound` 为 `None`** ⇒ `getfilesystemencodeerrors()` 一直误报 `'utf-8'` ✗ ⇒ `Lib/os.py` 的
 /// `fsdecode` 拿 `'utf-8'` 当错误处理器名 ⇒ `LookupError: unknown error handler name 'utf-8'`
 /// （真 bug）。这里拆成独立原生，名称与值都照参照。
-fn filesystem_encode_errors_native(
+pub(crate) fn filesystem_encode_errors_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],

@@ -1,4 +1,5 @@
-fn hexdigest_native(
+use super::*;
+pub(crate) fn hexdigest_native(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -31,7 +32,7 @@ fn hexdigest_native(
     Ok(instance.new_str(&text))
 }
 
-fn copy_native(
+pub(crate) fn copy_native(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -70,7 +71,7 @@ fn copy_native(
 // **如实偏差** ✗：参照的 `hashlib.sha512(usedforsecurity=False)` 会返回可用的 sha512 对象；
 // 本层返回的是占位对象，真正使用（digest/hexdigest/update）时如实报未实现。
 
-fn alloc_unsupported_hash(instance: &Instance, algorithm: &str) -> NonNull<Header> {
+pub(crate) fn alloc_unsupported_hash(instance: &Instance, algorithm: &str) -> NonNull<Header> {
     let ty = instance
         .type_named(UNSUPPORTED_HASH_TYPE)
         .expect("`UNSUPPORTED_HASH` 类型在 `_hashlib` 建模块时已登记");
@@ -83,7 +84,7 @@ fn alloc_unsupported_hash(instance: &Instance, algorithm: &str) -> NonNull<Heade
 }
 
 /// 未实现算法的探测/调用共用实现。
-fn unsupported_openssl(
+pub(crate) fn unsupported_openssl(
     instance: &Instance,
     args: &[NonNull<Header>],
     kwargs: &[(NonNull<Header>, NonNull<Header>)],
@@ -174,7 +175,7 @@ pub fn build_blake2(instance: &Instance) -> NonNull<Header> {
     namespace
 }
 
-fn blake2b_native(
+pub(crate) fn blake2b_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -186,7 +187,7 @@ fn blake2b_native(
     ))
 }
 
-fn blake2s_native(
+pub(crate) fn blake2s_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],

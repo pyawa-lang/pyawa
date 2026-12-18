@@ -1,3 +1,4 @@
+use super::*;
 /// **`unicode_escape`／`raw_unicode_escape` 的转义字符串解码**（round 117 真缺口）：
 /// 参照的这两个 codec 由 C 的 `escape_decode` 实现 ✓。本层先前只挂名字、调用报
 /// `NotImplementedError` ✗ ⇒ `str(bytes, 'raw-unicode-escape')` 一类在**模块级**就炸 ✗ ——
@@ -6,7 +7,7 @@
 /// 口径：`\n`／`\t`／`\r`／`\a`／`\b`／`\f`／`\v`／`\\`／`\'`／`\"`／行续接／`\xXX`／
 /// `\uXXXX`／`\UXXXXXXXX`／八进制（1–3 位）✓；非 ASCII 字节按 **Latin-1** 映码点 ✓；
 /// 其余反斜杠转义**原样保留**（参照给 DeprecationWarning ＋ 保留 ✓）。
-fn escape_decode(_instance: &Instance, data: &[u8]) -> String {
+pub(crate) fn escape_decode(_instance: &Instance, data: &[u8]) -> String {
     let mut text = String::with_capacity(data.len());
     let mut index = 0usize;
     while index < data.len() {
@@ -79,7 +80,7 @@ fn escape_decode(_instance: &Instance, data: &[u8]) -> String {
 }
 
 /// **`escape_encode`**：反向（控制字符／反斜杠转义；非 ASCII 按 `\xXX`／`\uXXXX`／`\UXXXXXXXX` ✓）。
-fn escape_encode(_instance: &Instance, text: &[u8]) -> Vec<u8> {
+pub(crate) fn escape_encode(_instance: &Instance, text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for code_point in pyawa_core::wtf8::code_points(text).flatten() {
         let character = char::from_u32(code_point).unwrap_or('\u{fffd}');
@@ -105,7 +106,7 @@ fn escape_encode(_instance: &Instance, text: &[u8]) -> Vec<u8> {
     out
 }
 
-fn unicode_escape_decode_native(
+pub(crate) fn unicode_escape_decode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -114,7 +115,7 @@ fn unicode_escape_decode_native(
     escape_decode_native(instance, args)
 }
 
-fn raw_unicode_escape_decode_native(
+pub(crate) fn raw_unicode_escape_decode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -123,7 +124,7 @@ fn raw_unicode_escape_decode_native(
     escape_decode_native(instance, args)
 }
 
-fn escape_decode_native(
+pub(crate) fn escape_decode_native(
     instance: &Instance,
     args: &[NonNull<Header>],
 ) -> Result<NonNull<Header>, ExecError> {
@@ -145,7 +146,7 @@ fn escape_decode_native(
     Ok(pair(instance, string, bytes.len()))
 }
 
-fn unicode_escape_encode_native(
+pub(crate) fn unicode_escape_encode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -154,7 +155,7 @@ fn unicode_escape_encode_native(
     escape_encode_native(instance, args)
 }
 
-fn raw_unicode_escape_encode_native(
+pub(crate) fn raw_unicode_escape_encode_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -163,7 +164,7 @@ fn raw_unicode_escape_encode_native(
     escape_encode_native(instance, args)
 }
 
-fn escape_encode_native(
+pub(crate) fn escape_encode_native(
     instance: &Instance,
     args: &[NonNull<Header>],
 ) -> Result<NonNull<Header>, ExecError> {
@@ -174,7 +175,7 @@ fn escape_encode_native(
 }
 
 /// **未落地**的那些入口：名字齐 ✓、调用时按 `CM-6` 报未实现 ✓。
-fn not_implemented_native(
+pub(crate) fn not_implemented_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -307,7 +308,7 @@ pub fn build(instance: &Instance) -> NonNull<Header> {
 /// 先前本层把调用方**原文**直接转给 search function ✗ ⇒ `codecs.lookup('ROT13')`／`lookup('Hex')`
 /// 在 `encodings` 里按大小写找模块 ⇒ 找不到 ✗（参照都能查 ✓）。**报错文案仍用调用方原文** ✓
 /// （`LookupError: unknown encoding: ROT13`）。
-fn normalize_encoding_name(name: &str) -> String {
+pub(crate) fn normalize_encoding_name(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut punct = false;
     for character in name.chars() {
@@ -325,7 +326,7 @@ fn normalize_encoding_name(name: &str) -> String {
 }
 
 /// **编码名归一**（`_codecs.lookup` 的内建表口径 ✓；与 core 的 `normalized_encoding` 同一套别名 ✓）。
-fn canonical_codec(name: &str) -> Option<&'static str> {
+pub(crate) fn canonical_codec(name: &str) -> Option<&'static str> {
     let lowered = name.to_ascii_lowercase().replace(['-', ' '], "_");
     match lowered.as_str() {
         "utf_8" | "utf8" | "u8" | "cp65001" => Some("utf-8"),
@@ -341,7 +342,7 @@ fn canonical_codec(name: &str) -> Option<&'static str> {
 /// **造一个 `CodecInfo`** ✓（Rust 造类 ✓；`name` ／ `encode` ／ `decode` 三个字段可读可调 ✓
 /// —— **如实口径** ✗：参照的 `CodecInfo` 是 namedtuple（`incrementalencoder` 一族暂无 ✓，
 /// 等内建容器子类布局落地后再对齐 ✓）。
-fn codec_info_of(instance: &Instance, canonical: &str) -> Result<NonNull<Header>, ExecError> {
+pub(crate) fn codec_info_of(instance: &Instance, canonical: &str) -> Result<NonNull<Header>, ExecError> {
     let object_type = instance.type_named("object").expect("object 已登记");
     let class_namespace = instance.new_dict();
     for (name, handler) in [
@@ -365,7 +366,7 @@ fn codec_info_of(instance: &Instance, canonical: &str) -> Result<NonNull<Header>
 }
 
 /// `CodecInfo.encode(文本, errors='strict')` ✓（按实例的 `name` 字段派发 ✓）。
-fn codec_info_encode(
+pub(crate) fn codec_info_encode(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -385,7 +386,7 @@ fn codec_info_encode(
 }
 
 /// `CodecInfo.decode(字节, errors='strict')` ✓（同上 ✓）。
-fn codec_info_decode(
+pub(crate) fn codec_info_decode(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],

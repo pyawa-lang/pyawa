@@ -1,7 +1,8 @@
+use super::*;
 /// **`math.prod(iterable, *, start=1)`**（round 225）：`collections.Counter.elements` 的 doctest
 /// 要 `math.prod(counter.elements())` ✓（`test_collections` 的 `elements` ✓）。整数用任意精度核心
 /// （走 `arithmetic_public` 的 `"*"` ✓，与 `sum` 同族口径 ✓）。
-fn prod_native(
+pub(crate) fn prod_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -70,7 +71,7 @@ fn prod_native(
 /// **如实登记的偏差** ✗：Rust `std` 没有 `erfc` ⇒ 这里用 **Abramowitz–Stegun 7.1.26**
 /// 的有理逼近（`|误差| < 1.5e-7` ✓）；参照是 libm 的正确舍入实现 ✗ ⇒ 末几位可能不同 ✓。
 /// 只作"统计模块能 import／常见输入有值"用 ✓。
-fn erfc_native(
+pub(crate) fn erfc_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -87,7 +88,7 @@ fn erfc_native(
 }
 
 /// `erfc(x)` 的有理逼近（A&S 7.1.26；`|误差| < 1.5e-7`）。
-fn erfc_approx(x: f64) -> f64 {
+pub(crate) fn erfc_approx(x: f64) -> f64 {
     if x.is_nan() {
         return f64::NAN;
     }
@@ -112,7 +113,7 @@ fn erfc_approx(x: f64) -> f64 {
 
 /// **`math.sumprod(p, q)`**（第 406 轮 ✓，3.12+）：`Σ p[i]*q[i]`；长度不等 ⇒
 /// `ValueError: Inputs are not the same length`（照参照实测口径 ✓）。
-fn sumprod_native(
+pub(crate) fn sumprod_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],

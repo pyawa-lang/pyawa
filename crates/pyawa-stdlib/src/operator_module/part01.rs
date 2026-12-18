@@ -1,15 +1,11 @@
-use core::ptr::NonNull;
-
-use pyawa_core::{BuiltinFunctionObject, ExecError, Header, Instance, MethodObject};
-
-/// 模块名（`operator`）。
+use super::*;
 pub const NAME: &str = "operator";
 
 /// 模块的 `__doc__`（与参照同源的一句话）。
 pub const DOC: &str = "Operator interface.\n\nThis module exports a set of functions implemented in C corresponding\nto the intrinsic operators of Python.  For example, operator.add(x, y)\nis equivalent to the expression x+y.";
 
 /// 造一个原生可调用对象（**新引用**；与其它模块同一做法）。
-fn make_native(instance: &Instance, name: &str, handler: pyawa_core::NativeFn) -> NonNull<Header> {
+pub(crate) fn make_native(instance: &Instance, name: &str, handler: pyawa_core::NativeFn) -> NonNull<Header> {
     let ty = instance
         .type_named("builtin_function_or_method")
         .expect("builtin_function_or_method 在引导期已登记");
@@ -22,7 +18,7 @@ fn make_native(instance: &Instance, name: &str, handler: pyawa_core::NativeFn) -
 }
 
 /// 取**两个**实参；个数不对时按**实测消息**报错（`eq expected 2 arguments, got 1`）。
-fn two_arguments<'a>(
+pub(crate) fn two_arguments<'a>(
     instance: &Instance,
     name: &str,
     args: &'a [NonNull<Header>],
@@ -37,7 +33,7 @@ fn two_arguments<'a>(
 }
 
 /// 取**一个**实参（`truth`／`not_` 用；消息与上面那条**不同形**，照实测原文）。
-fn one_argument<'a>(
+pub(crate) fn one_argument<'a>(
     instance: &Instance,
     args: &'a [NonNull<Header>],
 ) -> Result<&'a NonNull<Header>, ExecError> {
@@ -54,7 +50,7 @@ fn one_argument<'a>(
 }
 
 /// `operator.eq(a, b)`。
-fn eq_native(
+pub(crate) fn eq_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -76,7 +72,7 @@ fn eq_native(
 }
 
 /// `operator.ne(a, b)`。
-fn ne_native(
+pub(crate) fn ne_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -96,7 +92,7 @@ fn ne_native(
 }
 
 /// `operator.is_(a, b)`（身份）。
-fn is_native(
+pub(crate) fn is_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -107,7 +103,7 @@ fn is_native(
 }
 
 /// `operator.is_not(a, b)`（身份取反）。
-fn is_not_native(
+pub(crate) fn is_not_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -118,7 +114,7 @@ fn is_not_native(
 }
 
 /// `operator.truth(a)`。
-fn truth_native(
+pub(crate) fn truth_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -130,7 +126,7 @@ fn truth_native(
 }
 
 /// `operator.not_(a)`。
-fn not_native(
+pub(crate) fn not_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -142,7 +138,7 @@ fn not_native(
 }
 
 /// 比较族共用的实现（`lt`／`le`／`ge`／`gt` 都走它 ⇒ 一处规则）。
-fn ordering_native(
+pub(crate) fn ordering_native(
     instance: &Instance,
     name: &str,
     symbol: &str,
@@ -171,7 +167,7 @@ fn ordering_native(
 }
 
 /// `operator.lt(a, b)`。
-fn lt_native(
+pub(crate) fn lt_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -181,7 +177,7 @@ fn lt_native(
 }
 
 /// `operator.le(a, b)`。
-fn le_native(
+pub(crate) fn le_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -191,7 +187,7 @@ fn le_native(
 }
 
 /// `operator.ge(a, b)`。
-fn ge_native(
+pub(crate) fn ge_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -201,7 +197,7 @@ fn ge_native(
 }
 
 /// `operator.gt(a, b)`。
-fn gt_native(
+pub(crate) fn gt_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -211,7 +207,7 @@ fn gt_native(
 }
 
 /// `operator.add(a, b)`（本层 `int` 是 `i64`；越界如实报未接线）。
-fn add_native(
+pub(crate) fn add_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -223,7 +219,7 @@ fn add_native(
 }
 
 /// `operator.sub(a, b)`。
-fn sub_native(
+pub(crate) fn sub_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -234,7 +230,7 @@ fn sub_native(
 }
 
 /// `operator.mul(a, b)`。
-fn mul_native(
+pub(crate) fn mul_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -245,7 +241,7 @@ fn mul_native(
 }
 
 /// `operator.floordiv(a, b)`。
-fn floordiv_native(
+pub(crate) fn floordiv_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -257,7 +253,7 @@ fn floordiv_native(
 
 /// `operator.truediv(a, b)`（第 406 轮 ✓）：`fractions.py` 导入期就要它 ✓（`_operator_fallbacks`
 /// 拼真除法那组算子 ✓）。
-fn truediv_native(
+pub(crate) fn truediv_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -268,7 +264,7 @@ fn truediv_native(
 }
 
 /// `operator.mod(a, b)`。
-fn mod_native(
+pub(crate) fn mod_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -279,7 +275,7 @@ fn mod_native(
 }
 
 /// `operator.pow(a, b)`（本层只做整数指数）。
-fn pow_native(
+pub(crate) fn pow_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -290,7 +286,7 @@ fn pow_native(
 }
 
 /// `operator.neg(a)`。
-fn neg_native(
+pub(crate) fn neg_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -301,7 +297,7 @@ fn neg_native(
 }
 
 /// `operator.pos(a)`。
-fn pos_native(
+pub(crate) fn pos_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -312,7 +308,7 @@ fn pos_native(
 }
 
 /// `operator.abs(a)`。
-fn abs_native(
+pub(crate) fn abs_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -323,7 +319,7 @@ fn abs_native(
 }
 
 /// `operator.invert(a)`。
-fn invert_native(
+pub(crate) fn invert_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -334,7 +330,7 @@ fn invert_native(
 }
 
 /// `operator.and_(a, b)`。
-fn and_native(
+pub(crate) fn and_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -345,7 +341,7 @@ fn and_native(
 }
 
 /// `operator.or_(a, b)`。
-fn or_native(
+pub(crate) fn or_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -356,7 +352,7 @@ fn or_native(
 }
 
 /// `operator.xor(a, b)`。
-fn xor_native(
+pub(crate) fn xor_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -367,7 +363,7 @@ fn xor_native(
 }
 
 /// `operator.lshift(a, b)`。
-fn lshift_native(
+pub(crate) fn lshift_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -378,7 +374,7 @@ fn lshift_native(
 }
 
 /// `operator.rshift(a, b)`。
-fn rshift_native(
+pub(crate) fn rshift_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -389,7 +385,7 @@ fn rshift_native(
 }
 
 /// `operator.is_none(a)`（3.14 新增；判**身份**是不是 `None`）。
-fn is_none_native(
+pub(crate) fn is_none_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -400,7 +396,7 @@ fn is_none_native(
 }
 
 /// `operator.is_not_none(a)`。
-fn is_not_none_native(
+pub(crate) fn is_not_none_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -411,7 +407,7 @@ fn is_not_none_native(
 }
 
 /// `operator.index(a)`：`int`／`bool` 原样返回；其余类型照**参照实测**的消息报错。
-fn index_native(
+pub(crate) fn index_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -454,7 +450,7 @@ fn index_native(
 }
 
 /// `operator.contains(容器, 项)`（`b in a` 的函数形态；与 `CONTAINS_OP` 共用实现）。
-fn contains_native(
+pub(crate) fn contains_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -466,7 +462,7 @@ fn contains_native(
 }
 
 /// `operator.concat(a, b)`（与 `add` **同一条路**：序列拼接／数值相加）。
-fn concat_native(
+pub(crate) fn concat_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -481,7 +477,7 @@ fn concat_native(
 /// 实测：`call(len, [1,2])` ⇒ `2`、`call(int)` ⇒ `0`、`call(1)` ⇒
 /// `TypeError: 'int' object is not callable`；`call()` ⇒
 /// `TypeError: call expected at least 1 argument, got 0`。
-fn call_native(
+pub(crate) fn call_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -505,7 +501,7 @@ fn call_native(
 /// **`operator.countOf(seq, value)`**（round 185）：等于 `value` 的元素个数 ✓
 /// （逐项 `==`：先走富比较（用户 `__eq__`／反射），拿不到结果再退回结构相等 ✓；
 /// **序列元素在左** ✓ —— 与 `in` 的迭代回退同口径）。
-fn operator_element_equals(
+pub(crate) fn operator_element_equals(
     instance: &Instance,
     item: NonNull<Header>,
     target: NonNull<Header>,
@@ -520,7 +516,7 @@ fn operator_element_equals(
     }
 }
 
-fn count_of_native(
+pub(crate) fn count_of_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -551,7 +547,7 @@ fn count_of_native(
 
 /// **`operator.indexOf(seq, value)`**（round 185）：第一个等于 `value` 的下标 ✓；
 /// 找不到 ⇒ `ValueError: sequence.index(x): x not in sequence` ✓（参照文案）。
-fn index_of_native(
+pub(crate) fn index_of_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -585,7 +581,7 @@ fn index_of_native(
     ))
 }
 
-fn length_hint_native(
+pub(crate) fn length_hint_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -618,7 +614,7 @@ fn length_hint_native(
 /// 一个 item ⇒ 给**单个值** ✓、多个 ⇒ 给**元组** ✓、零个 ⇒ 给空元组 ✓。
 ///
 /// 动因：上限诊断里 `ImportError: cannot import name 'itemgetter' from 'operator'` × **31** 个模块 ✓。
-fn itemgetter_native(
+pub(crate) fn itemgetter_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -657,7 +653,7 @@ fn itemgetter_native(
 }
 
 /// `itemgetter` 的**调用面** ✓：`bound` 是 key 元组 ✓、`args[0]` 是被取的对象 ✓。
-fn itemgetter_call_native(
+pub(crate) fn itemgetter_call_native(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -692,7 +688,7 @@ fn itemgetter_call_native(
 /// 参照语义 ✓：调用时逐个取属性 ✓ —— 一个 attr ⇒ 给单个值 ✓、多个 ⇒ 给元组 ✓；
 /// **点分路径**（`operator.attrgetter("a.b")` ✓）按 `.` 逐层 `getattr` ✓
 /// （`Lib/inspect.py` 正是 `from operator import attrgetter` ✓）。
-fn attrgetter_native(
+pub(crate) fn attrgetter_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -727,7 +723,7 @@ fn attrgetter_native(
 }
 
 /// `attrgetter` 的**调用面** ✓：`bound` 是名字元组 ✓、`args[0]` 是被取的对象 ✓。
-fn attrgetter_call_native(
+pub(crate) fn attrgetter_call_native(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],

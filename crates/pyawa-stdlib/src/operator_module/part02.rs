@@ -1,4 +1,5 @@
-fn build_named(
+use super::*;
+pub(crate) fn build_named(
     instance: &Instance,
     module_name_text: &str,
     doc_text: &str,
@@ -95,7 +96,7 @@ fn build_named(
 /// 语义照参照实测：`str`／`bytes`（含 `bytearray`）同类则比较相等 ✓；**类型组合不合法**才报
 /// `TypeError`（消息逐字照参照：`unsupported operand types(s) or combination of types: …` ✓
 /// —— 注意原文就是 `types(s)` ✓）。
-fn compare_digest_native(
+pub(crate) fn compare_digest_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],

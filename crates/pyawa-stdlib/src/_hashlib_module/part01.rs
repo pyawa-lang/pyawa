@@ -1,9 +1,4 @@
-use core::cell::RefCell;
-use core::ptr::NonNull;
-
-use pyawa_core::{AttributeObject, ExecError, Header, Instance, NativeFn};
-
-/// 模块名（`_hashlib`）。
+use super::*;
 pub const NAME: &str = "_hashlib";
 
 /// 模块 `__doc__`（如实：最小诚实面）。
@@ -11,11 +6,11 @@ pub const DOC: &str = "Minimal honest hash interface: pure-Rust md5/sha1/sha256 
 Other OpenSSL algorithms and KDFs are not implemented.";
 
 /// 哈希对象的类型名（参照：三种算法**共用** `_hashlib.HASH`）。
-const HASH_TYPE: &str = "HASH";
+pub(crate) const HASH_TYPE: &str = "HASH";
 
 /// "未实现算法"的占位对象类型（只用于 `__get_openssl_constructor` 的**探测调用**返回物；
 /// 其方法一律如实 `NotImplementedError`，不给假摘要）。
-const UNSUPPORTED_HASH_TYPE: &str = "UNSUPPORTED_HASH";
+pub(crate) const UNSUPPORTED_HASH_TYPE: &str = "UNSUPPORTED_HASH";
 
 /// `_blake2` 模块名（上游 `hashlib.py` 对 blake2 只走 builtin 路径 ⇒ 这个名字必须有）。
 pub const BLAKE2_NAME: &str = "_blake2";
@@ -24,7 +19,7 @@ pub const BLAKE2_NAME: &str = "_blake2";
 /// 里除 md5／sha1／sha256 之外的名字。它们由本模块提供"探测可过、真调用如实
 /// `NotImplementedError`"的构造器，免得 `hashlib.py` 走 `ValueError` 回退路径去
 /// `logging.exception`（那会在导入期打噪音，且本层 logging 处理 traceback 还会崩）。
-const UNSUPPORTED_ALGORITHMS: &[&str] = &[
+pub(crate) const UNSUPPORTED_ALGORITHMS: &[&str] = &[
     "sha224",
     "sha384",
     "sha512",
@@ -39,7 +34,7 @@ const UNSUPPORTED_ALGORITHMS: &[&str] = &[
 ];
 
 /// 造一个原生可调用对象（**新引用**；与其它模块同一做法）。
-fn make_native(instance: &Instance, name: &'static str, handler: NativeFn) -> NonNull<Header> {
+pub(crate) fn make_native(instance: &Instance, name: &'static str, handler: NativeFn) -> NonNull<Header> {
     let ty = instance
         .type_named("builtin_function_or_method")
         .expect("builtin_function_or_method 在引导期已登记");
@@ -56,7 +51,7 @@ fn make_native(instance: &Instance, name: &'static str, handler: NativeFn) -> No
 // --------------------------------------------------------------------------- //
 
 /// MD5 每轮左移位数（4 组各 4 轮）。
-const MD5_SHIFTS: [u32; 64] = [
+pub(crate) const MD5_SHIFTS: [u32; 64] = [
     7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
     5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
     4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
@@ -64,7 +59,7 @@ const MD5_SHIFTS: [u32; 64] = [
 ];
 
 /// MD5 的 K 表（`floor(abs(sin(i+1)) * 2^32)`）。
-const MD5_K: [u32; 64] = [
+pub(crate) const MD5_K: [u32; 64] = [
     0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
     0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
     0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
@@ -76,7 +71,7 @@ const MD5_K: [u32; 64] = [
 ];
 
 /// SHA-256 的 K 表（前 64 个素数的立方根小数部分 × 2^32）。
-const SHA256_K: [u32; 64] = [
+pub(crate) const SHA256_K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
     0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
@@ -96,7 +91,7 @@ const SHA256_K: [u32; 64] = [
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Algorithm {
+pub(crate) enum Algorithm {
     Md5,
     Sha1,
     Sha256,
@@ -104,7 +99,7 @@ enum Algorithm {
 
 impl Algorithm {
     /// 名字归一（**不区分大小写**；参照 `hashlib.new('MD5')` 可用）。
-    fn from_name(name: &str) -> Option<Self> {
+    pub(crate) fn  from_name(name: &str) -> Option<Self> {
         match name.to_ascii_lowercase().as_str() {
             "md5" => Some(Self::Md5),
             "sha1" => Some(Self::Sha1),
@@ -113,7 +108,7 @@ impl Algorithm {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn  name(self) -> &'static str {
         match self {
             Self::Md5 => "md5",
             Self::Sha1 => "sha1",
@@ -121,7 +116,7 @@ impl Algorithm {
         }
     }
 
-    fn digest_size(self) -> usize {
+    pub(crate) fn  digest_size(self) -> usize {
         match self {
             Self::Md5 => 16,
             Self::Sha1 => 20,
@@ -130,11 +125,11 @@ impl Algorithm {
     }
 
     /// 分组长度：三种算法都是 64 字节。
-    fn block_size(self) -> usize {
+    pub(crate) fn  block_size(self) -> usize {
         64
     }
 
-    fn initial_words(self) -> Vec<u32> {
+    pub(crate) fn  initial_words(self) -> Vec<u32> {
         match self {
             Self::Md5 => vec![0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476],
             Self::Sha1 => vec![0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476, 0xc3d2_e1f0],
@@ -146,22 +141,22 @@ impl Algorithm {
     }
 
     /// 摘要字的字节序：MD5 小端、SHA-1／SHA-256 大端。
-    fn words_are_little_endian(self) -> bool {
+    pub(crate) fn  words_are_little_endian(self) -> bool {
         matches!(self, Self::Md5)
     }
 }
 
 /// 流式哈希状态（**全部在 Python 对象里**：`_words`／`_buffer`／`_total`）。
 #[derive(Clone, Debug)]
-struct HashState {
-    algorithm: Algorithm,
-    words: Vec<u32>,
-    buffer: Vec<u8>,
-    total: u64,
+pub(crate) struct HashState {
+    pub(crate) algorithm: Algorithm,
+    pub(crate) words: Vec<u32>,
+    pub(crate) buffer: Vec<u8>,
+    pub(crate) total: u64,
 }
 
 impl HashState {
-    fn new(algorithm: Algorithm) -> Self {
+    pub(crate) fn  new(algorithm: Algorithm) -> Self {
         Self {
             algorithm,
             words: algorithm.initial_words(),
@@ -170,7 +165,7 @@ impl HashState {
         }
     }
 
-    fn update(&mut self, data: &[u8]) {
+    pub(crate) fn  update(&mut self, data: &[u8]) {
         self.total = self.total.wrapping_add(data.len() as u64);
         self.buffer.extend_from_slice(data);
         let block_size = self.algorithm.block_size();
@@ -186,7 +181,7 @@ impl HashState {
     }
 
     /// 处理一个完整分组（调用方保证长度正好是 `block_size`）。
-    fn process_block(&mut self, block: &[u8]) {
+    pub(crate) fn  process_block(&mut self, block: &[u8]) {
         match self.algorithm {
             Algorithm::Md5 => {
                 let mut schedule = [0u32; 16];
@@ -330,7 +325,7 @@ impl HashState {
     }
 
     /// 最终摘要（**不改自身**；可重复调用）。
-    fn digest(&self) -> Vec<u8> {
+    pub(crate) fn  digest(&self) -> Vec<u8> {
         let mut state = self.clone();
         let mut data = state.buffer.clone();
         data.push(0x80);
@@ -364,7 +359,7 @@ impl HashState {
 // --------------------------------------------------------------------------- //
 
 /// 把 `HashState` 写进对象的实例字典（`dict_set` 是**接管**语义 ⇒ 值都是新引用）。
-fn store_state(instance: &Instance, mapping: NonNull<Header>, state: &HashState) {
+pub(crate) fn store_state(instance: &Instance, mapping: NonNull<Header>, state: &HashState) {
     instance.dict_set(
         mapping,
         "_algorithm",
@@ -383,7 +378,7 @@ fn store_state(instance: &Instance, mapping: NonNull<Header>, state: &HashState)
 }
 
 /// 从对象的实例字典读回状态；结构不对给 `None`（内部不变量，调用方按异常处理）。
-fn read_state(instance: &Instance, object: NonNull<Header>) -> Option<HashState> {
+pub(crate) fn read_state(instance: &Instance, object: NonNull<Header>) -> Option<HashState> {
     let mapping = pyawa_core::mounted_instance_dict(instance, object)?;
     let algorithm_object = instance.dict_get(mapping, "_algorithm")?;
     let algorithm = Algorithm::from_name(instance.text_of(algorithm_object)?)?;
@@ -406,7 +401,7 @@ fn read_state(instance: &Instance, object: NonNull<Header>) -> Option<HashState>
 }
 
 /// 造一个哈希对象（**新引用**）。
-fn alloc_hash_object(instance: &Instance, state: &HashState) -> NonNull<Header> {
+pub(crate) fn alloc_hash_object(instance: &Instance, state: &HashState) -> NonNull<Header> {
     let hash_type = instance
         .type_named(HASH_TYPE)
         .expect("`HASH` 类型在 `_hashlib` 建模块时已登记");
@@ -430,7 +425,7 @@ fn alloc_hash_object(instance: &Instance, state: &HashState) -> NonNull<Header> 
 }
 
 /// 读 `bytes`／`bytearray` 载荷（不是这两种给 `None`；不报错）。
-fn bytes_like_data(instance: &Instance, object: NonNull<Header>) -> Option<Vec<u8>> {
+pub(crate) fn bytes_like_data(instance: &Instance, object: NonNull<Header>) -> Option<Vec<u8>> {
     if let Some(bytes) = instance.bytes_value(object) {
         return Some(bytes.to_vec());
     }
@@ -447,7 +442,7 @@ fn bytes_like_data(instance: &Instance, object: NonNull<Header>) -> Option<Vec<u
 }
 
 /// 取哈希实参的字节（照参照的实参口径：`bytes`／`bytearray` 收；`str` 报"先编码"）。
-fn hash_data(instance: &Instance, object: NonNull<Header>) -> Result<Vec<u8>, ExecError> {
+pub(crate) fn hash_data(instance: &Instance, object: NonNull<Header>) -> Result<Vec<u8>, ExecError> {
     if instance.text_of(object).is_some() {
         // 照参照文案（`hashlib.md5("x")`／`update("x")`）。
         return Err(instance.raise_builtin_error("TypeError", "Strings must be encoded before hashing"));
@@ -466,7 +461,7 @@ fn hash_data(instance: &Instance, object: NonNull<Header>) -> Result<Vec<u8>, Ex
 /// `TypeError: a bytes-like object is required, not 'str'`；其它类型 ⇒ 参照的
 /// `unsupported operand types(s) or combination of types: '<左>' and '<右>'`（**原文照抄**）。
 /// 本层**不做常数时间保证**（`CX-4` 的范围面；语义值一致，如实登记）。
-fn compare_digest_native(
+pub(crate) fn compare_digest_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -528,7 +523,7 @@ fn compare_digest_native(
 // --------------------------------------------------------------------------- //
 
 /// 解析构造器实参：0/1 个位置实参 `data`；关键字只认 `usedforsecurity`（**接受并忽略**）。
-fn constructor_arguments(
+pub(crate) fn constructor_arguments(
     instance: &Instance,
     function: &str,
     args: &[NonNull<Header>],
@@ -560,7 +555,7 @@ fn constructor_arguments(
 }
 
 /// 三个具名构造器的共用实现。
-fn construct(
+pub(crate) fn construct(
     instance: &Instance,
     function: &str,
     args: &[NonNull<Header>],
@@ -573,7 +568,7 @@ fn construct(
     Ok(alloc_hash_object(instance, &state))
 }
 
-fn openssl_md5_native(
+pub(crate) fn openssl_md5_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -582,7 +577,7 @@ fn openssl_md5_native(
     construct(instance, "openssl_md5", args, kwargs, Algorithm::Md5)
 }
 
-fn openssl_sha1_native(
+pub(crate) fn openssl_sha1_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -591,7 +586,7 @@ fn openssl_sha1_native(
     construct(instance, "openssl_sha1", args, kwargs, Algorithm::Sha1)
 }
 
-fn openssl_sha256_native(
+pub(crate) fn openssl_sha256_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -601,7 +596,7 @@ fn openssl_sha256_native(
 }
 
 /// `_hashlib.new(name, data=b'', **kwargs)`（`hashlib.new` 的底层）。
-fn new_native(
+pub(crate) fn new_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -654,14 +649,14 @@ fn new_native(
 /// **如实偏差** ✗：`_hashlib.UnsupportedDigestmodError` 在参照里是 **`ValueError` 的独立子类**；
 /// 本层没有"stdlb 侧造异常类"的口径 ⇒ 别名到 `ValueError`（`except` 语义会**过宽**一点：会连带
 /// 接住该路径上的普通 `ValueError`，实际这里只有本函数会抛，影响可忽略，如实登记）。
-fn unsupported_digestmod_error(instance: &Instance) -> ExecError {
+pub(crate) fn unsupported_digestmod_error(instance: &Instance) -> ExecError {
     instance.raise_builtin_error(
         "ValueError",
         "UnsupportedDigestmodError（本层 `_hashlib` 无 C 实现 HMAC，`hmac.py` 走纯 Python 回退 ✓）",
     )
 }
 
-fn hmac_new_native(
+pub(crate) fn hmac_new_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -670,7 +665,7 @@ fn hmac_new_native(
     Err(unsupported_digestmod_error(instance))
 }
 
-fn hmac_digest_native(
+pub(crate) fn hmac_digest_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -680,7 +675,7 @@ fn hmac_digest_native(
 }
 
 /// `_hashlib.pbkdf2_hmac`：KDF 未接（如实 `NotImplementedError`，不假数据）。
-fn pbkdf2_hmac_native(
+pub(crate) fn pbkdf2_hmac_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -693,7 +688,7 @@ fn pbkdf2_hmac_native(
 }
 
 /// `_hashlib.scrypt`：KDF 未接（如实 `NotImplementedError`）。
-fn scrypt_native(
+pub(crate) fn scrypt_native(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     _args: &[NonNull<Header>],
@@ -710,7 +705,7 @@ fn scrypt_native(
 // --------------------------------------------------------------------------- //
 
 /// 方法调用取 `self`：实例调用取 `bound`；类型级调用（`HASH.update(h, …)`）取第一个位置实参。
-fn method_self<'a>(
+pub(crate) fn method_self<'a>(
     bound: Option<NonNull<Header>>,
     args: &'a [NonNull<Header>],
 ) -> (Option<NonNull<Header>>, &'a [NonNull<Header>]) {
@@ -723,7 +718,7 @@ fn method_self<'a>(
     }
 }
 
-fn update_native(
+pub(crate) fn update_native(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -754,7 +749,7 @@ fn update_native(
 }
 
 /// `digest()` 的共用实现。
-fn digest_native(
+pub(crate) fn digest_native(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
