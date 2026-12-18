@@ -1,6 +1,8 @@
+use super::*;
+
 impl<'a> Emitter<'a> {
     /// `NB_SUBSCR`：只读精确 list/tuple 的精确 int 元素。
-    fn emit_subscr(&mut self, container: usize, index: usize, iter: bool) {
+    pub(super) fn emit_subscr(&mut self, container: usize, index: usize, iter: bool) {
         self.ensure_object(container);
         self.local_get(4); // state
         self.local_get(self.sloc(container));
@@ -39,7 +41,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn emit_mul(&mut self, left: usize, right: usize) {
+    pub(super) fn emit_mul(&mut self, left: usize, right: usize) {
         self.local_get(self.sloc(left));
         self.local_set(self.tmp_a);
         self.local_get(self.sloc(right));
@@ -81,7 +83,7 @@ impl<'a> Emitter<'a> {
         self.local_set(self.tloc(left));
     }
 
-    fn emit_divmod(&mut self, left: usize, right: usize, want_quotient: bool) {
+    pub(super) fn emit_divmod(&mut self, left: usize, right: usize, want_quotient: bool) {
         self.local_get(self.sloc(left));
         self.local_set(self.tmp_a);
         self.local_get(self.sloc(right));
@@ -145,7 +147,7 @@ impl<'a> Emitter<'a> {
         self.local_set(self.tloc(left));
     }
 
-    fn emit_bitwise(&mut self, left: usize, right: usize, opcode: u8) {
+    pub(super) fn emit_bitwise(&mut self, left: usize, right: usize, opcode: u8) {
         let instruction = match opcode {
             0x83 => WasmInstruction::I64And,
             0x84 => WasmInstruction::I64Or,
@@ -162,7 +164,7 @@ impl<'a> Emitter<'a> {
         self.local_set(self.tloc(left));
     }
 
-    fn emit_shift(&mut self, left: usize, right: usize, is_left: bool) {
+    pub(super) fn emit_shift(&mut self, left: usize, right: usize, is_left: bool) {
         self.local_get(self.sloc(right));
         self.local_set(self.tmp_b);
         // 移位量必须在 0..63；负数/超界一律回落（解释器处理 ValueError / 大整数）。
@@ -205,7 +207,7 @@ impl<'a> Emitter<'a> {
         self.local_set(self.tloc(left));
     }
 
-    fn emit_load_local(&mut self, slot: usize, sp: usize) {
+    pub(super) fn emit_load_local(&mut self, slot: usize, sp: usize) {
         self.local_get(self.kloc(slot));
         self.i32_const(KIND_UNBOUND);
         self.i32_eq();
@@ -218,14 +220,14 @@ impl<'a> Emitter<'a> {
         self.local_set(self.tloc(sp));
     }
 
-    fn emit_store_local(&mut self, slot: usize, from: usize) {
+    pub(super) fn emit_store_local(&mut self, slot: usize, from: usize) {
         self.local_get(self.sloc(from));
         self.local_set(self.iloc(slot));
         self.local_get(self.tloc(from));
         self.local_set(self.kloc(slot));
     }
 
-    fn emit_add(&mut self, left: usize, right: usize) {
+    pub(super) fn emit_add(&mut self, left: usize, right: usize) {
         self.local_get(self.sloc(left));
         self.local_set(self.tmp_a);
         self.local_get(self.sloc(right));
@@ -253,7 +255,7 @@ impl<'a> Emitter<'a> {
         self.local_set(self.tloc(left));
     }
 
-    fn emit_sub(&mut self, left: usize, right: usize) {
+    pub(super) fn emit_sub(&mut self, left: usize, right: usize) {
         self.local_get(self.sloc(left));
         self.local_set(self.tmp_a);
         self.local_get(self.sloc(right));

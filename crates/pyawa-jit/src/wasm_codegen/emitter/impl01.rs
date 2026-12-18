@@ -1,5 +1,7 @@
+use super::*;
+
 impl<'a> Emitter<'a> {
-    fn new(
+    pub(super) fn new(
         plan: &'a Plan,
         analysis: &'a Analysis,
         intrinsics: &'a std::collections::HashMap<usize, u8>,
@@ -34,29 +36,29 @@ impl<'a> Emitter<'a> {
 
     // ---- local index helpers ------------------------------------------------
 
-    fn iloc(&self, slot: usize) -> usize {
+    pub(super) fn iloc(&self, slot: usize) -> usize {
         self.i64_base + slot
     }
 
-    fn sloc(&self, sp: usize) -> usize {
+    pub(super) fn sloc(&self, sp: usize) -> usize {
         self.i64_base + self.nlocals + sp
     }
 
-    fn kloc(&self, slot: usize) -> usize {
+    pub(super) fn kloc(&self, slot: usize) -> usize {
         self.i32_base + 1 + slot
     }
 
-    fn tloc(&self, sp: usize) -> usize {
+    pub(super) fn tloc(&self, sp: usize) -> usize {
         self.i32_base + 1 + self.nlocals + sp
     }
 
     // ---- instruction stream（wasm-encoder） --------------------------------
 
-    fn push(&mut self, instruction: WasmInstruction<'static>) {
+    pub(super) fn push(&mut self, instruction: WasmInstruction<'static>) {
         self.code.push(instruction);
     }
 
-    fn mem_arg(align: u32) -> MemArg {
+    pub(super) fn mem_arg(align: u32) -> MemArg {
         MemArg {
             offset: 0,
             align,
@@ -65,137 +67,137 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn local_get(&mut self, index: usize) {
+    pub(super) fn local_get(&mut self, index: usize) {
         self.push(WasmInstruction::LocalGet(index as u32));
     }
 
-    fn local_set(&mut self, index: usize) {
+    pub(super) fn local_set(&mut self, index: usize) {
         self.push(WasmInstruction::LocalSet(index as u32));
     }
 
-    fn i32_const(&mut self, value: i32) {
+    pub(super) fn i32_const(&mut self, value: i32) {
         self.push(WasmInstruction::I32Const(value));
     }
 
-    fn i64_const(&mut self, value: i64) {
+    pub(super) fn i64_const(&mut self, value: i64) {
         self.push(WasmInstruction::I64Const(value));
     }
 
-    fn i32_add(&mut self) {
+    pub(super) fn i32_add(&mut self) {
         self.push(WasmInstruction::I32Add);
     }
 
-    fn i32_eq(&mut self) {
+    pub(super) fn i32_eq(&mut self) {
         self.push(WasmInstruction::I32Eq);
     }
 
-    fn i32_load8_u(&mut self) {
+    pub(super) fn i32_load8_u(&mut self) {
         self.push(WasmInstruction::I32Load8U(Self::mem_arg(0)));
     }
 
-    fn i64_load(&mut self) {
+    pub(super) fn i64_load(&mut self) {
         self.push(WasmInstruction::I64Load(Self::mem_arg(3)));
     }
 
-    fn i32_store8(&mut self) {
+    pub(super) fn i32_store8(&mut self) {
         self.push(WasmInstruction::I32Store8(Self::mem_arg(0)));
     }
 
-    fn i64_store(&mut self) {
+    pub(super) fn i64_store(&mut self) {
         self.push(WasmInstruction::I64Store(Self::mem_arg(3)));
     }
 
-    fn i64_add(&mut self) {
+    pub(super) fn i64_add(&mut self) {
         self.push(WasmInstruction::I64Add);
     }
 
-    fn i64_sub(&mut self) {
+    pub(super) fn i64_sub(&mut self) {
         self.push(WasmInstruction::I64Sub);
     }
 
-    fn i64_xor(&mut self) {
+    pub(super) fn i64_xor(&mut self) {
         self.push(WasmInstruction::I64Xor);
     }
 
-    fn i64_and(&mut self) {
+    pub(super) fn i64_and(&mut self) {
         self.push(WasmInstruction::I64And);
     }
 
-    fn i64_mul(&mut self) {
+    pub(super) fn i64_mul(&mut self) {
         self.push(WasmInstruction::I64Mul);
     }
 
-    fn i64_div_s(&mut self) {
+    pub(super) fn i64_div_s(&mut self) {
         self.push(WasmInstruction::I64DivS);
     }
 
-    fn i64_rem_s(&mut self) {
+    pub(super) fn i64_rem_s(&mut self) {
         self.push(WasmInstruction::I64RemS);
     }
 
-    fn i64_shl(&mut self) {
+    pub(super) fn i64_shl(&mut self) {
         self.push(WasmInstruction::I64Shl);
     }
 
-    fn i64_shr_s(&mut self) {
+    pub(super) fn i64_shr_s(&mut self) {
         self.push(WasmInstruction::I64ShrS);
     }
 
-    fn i32_ne(&mut self) {
+    pub(super) fn i32_ne(&mut self) {
         self.push(WasmInstruction::I32Ne);
     }
 
-    fn i64_eqz(&mut self) {
+    pub(super) fn i64_eqz(&mut self) {
         self.push(WasmInstruction::I64Eqz);
     }
 
-    fn i64_eq(&mut self) {
+    pub(super) fn i64_eq(&mut self) {
         self.push(WasmInstruction::I64Eq);
     }
 
-    fn i64_ne(&mut self) {
+    pub(super) fn i64_ne(&mut self) {
         self.push(WasmInstruction::I64Ne);
     }
 
-    fn i64_lt_s(&mut self) {
+    pub(super) fn i64_lt_s(&mut self) {
         self.push(WasmInstruction::I64LtS);
     }
 
-    fn i64_ge_s(&mut self) {
+    pub(super) fn i64_ge_s(&mut self) {
         self.push(WasmInstruction::I64GeS);
     }
 
-    fn i64_extend_i32_u(&mut self) {
+    pub(super) fn i64_extend_i32_u(&mut self) {
         self.push(WasmInstruction::I64ExtendI32U);
     }
 
-    fn br(&mut self, depth: u32) {
+    pub(super) fn br(&mut self, depth: u32) {
         self.push(WasmInstruction::Br(depth));
     }
 
-    fn br_loop(&mut self) {
+    pub(super) fn br_loop(&mut self) {
         self.br(1); // 0 = 当前 if，1 = 外层 loop
     }
 
-    fn return_zero(&mut self) {
+    pub(super) fn return_zero(&mut self) {
         self.i32_const(0);
         self.push(WasmInstruction::Return);
     }
 
-    fn i32_eqz(&mut self) {
+    pub(super) fn i32_eqz(&mut self) {
         self.push(WasmInstruction::I32Eqz);
     }
 
-    fn i32_or(&mut self) {
+    pub(super) fn i32_or(&mut self) {
         self.push(WasmInstruction::I32Or);
     }
 
-    fn call(&mut self, index: u32) {
+    pub(super) fn call(&mut self, index: u32) {
         self.push(WasmInstruction::Call(index));
     }
 
     /// 操作数只接 `int`/`bool`（kind 0/1）；否则整帧回落。
-    fn ensure_intlike(&mut self, slot: usize) {
+    pub(super) fn ensure_intlike(&mut self, slot: usize) {
         self.local_get(self.tloc(slot));
         self.i32_const(0);
         self.i32_eq();
@@ -210,7 +212,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// 只接精确 int（bool 不算）。
-    fn ensure_int(&mut self, slot: usize) {
+    pub(super) fn ensure_int(&mut self, slot: usize) {
         self.local_get(self.tloc(slot));
         self.i32_const(0);
         self.i32_eq();
@@ -221,7 +223,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// `LOAD_ATTR` 的 base 必须是对象句柄。
-    fn ensure_object(&mut self, slot: usize) {
+    pub(super) fn ensure_object(&mut self, slot: usize) {
         self.local_get(self.tloc(slot));
         self.i32_const(KIND_OBJECT);
         self.i32_eq();
@@ -231,21 +233,21 @@ impl<'a> Emitter<'a> {
         self.end();
     }
 
-    fn if_empty(&mut self) {
+    pub(super) fn if_empty(&mut self) {
         self.push(WasmInstruction::If(BlockType::Empty));
     }
 
-    fn else_empty(&mut self) {
+    pub(super) fn else_empty(&mut self) {
         self.push(WasmInstruction::Else);
     }
 
-    fn end(&mut self) {
+    pub(super) fn end(&mut self) {
         self.push(WasmInstruction::End);
     }
 
     // ---- module ------------------------------------------------------------
 
-    fn emit(&mut self) -> Result<(), BlockReason> {
+    pub(super) fn emit(&mut self) -> Result<(), BlockReason> {
         self.i32_const(0);
         self.local_set(self.pc);
         for slot in 0..self.nlocals {
@@ -277,7 +279,7 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    fn finish(self) -> Vec<u8> {
+    pub(super) fn finish(self) -> Vec<u8> {
         // 模块结构（magic/version、类型段、导入段、函数段、导出段、代码段、
         // 局部变量声明）与指令流都交给 `wasm-encoder`。
         let mut types = TypeSection::new();
@@ -446,7 +448,7 @@ impl<'a> Emitter<'a> {
 
     // ---- blocks ------------------------------------------------------------
 
-    fn emit_block(&mut self, start: usize) -> Result<(), BlockReason> {
+    pub(super) fn emit_block(&mut self, start: usize) -> Result<(), BlockReason> {
         let mut index = self.analysis.index_of[&start];
         loop {
             let instruction = self.plan.instructions[index];
@@ -602,13 +604,13 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn set_pc_and_br(&mut self, target: usize) {
+    pub(super) fn set_pc_and_br(&mut self, target: usize) {
         self.i32_const(target as i32);
         self.local_set(self.pc);
         self.br_loop();
     }
 
-    fn emit_return(&mut self, slot: usize) {
+    pub(super) fn emit_return(&mut self, slot: usize) {
         if self.plan.writeback_locals {
             // loop-region：退出前把影子局部写回线性内存，解释器才能接手。
             for slot in 0..(self.nlocals + self.plan.extra_locals) {

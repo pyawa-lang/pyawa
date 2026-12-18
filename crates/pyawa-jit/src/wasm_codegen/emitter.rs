@@ -1,3 +1,9 @@
+mod impl01;
+mod impl02;
+mod impl03;
+
+use super::*;
+
 /// 生成一份 wasm 模块。
 pub(crate) fn emit(
     plan: &Plan,
@@ -16,5 +22,22 @@ pub(crate) fn emit(
         return Err(BlockReason::WasmValidation);
     }
     Ok(bytes)
+}
+
+
+struct Emitter<'a> {
+    plan: &'a Plan,
+    analysis: &'a Analysis,
+    code: Vec<WasmInstruction<'static>>,
+    nlocals: usize,
+    stacksize: usize,
+    i64_base: usize,
+    i32_base: usize,
+    tmp_a: usize,
+    tmp_b: usize,
+    tmp_c: usize,
+    tmp_d: usize,
+    pc: usize,
+    intrinsics: &'a std::collections::HashMap<usize, u8>,
 }
 

@@ -18,21 +18,28 @@
 //! 模块结构（类型/导入/导出/局部）与指令流统一由 `wasm-encoder` 编码，
 //! 不再手写 wasm 二进制；`CX-27` 的零依赖约束只约束核心 crate。
 
-include!("wasm_codegen.rs.part01.rs");
-include!("wasm_codegen.rs.part02.rs");
-include!("wasm_codegen.rs.part03.rs");
-include!("wasm_codegen.rs.part04.rs");
-include!("wasm_codegen.rs.part05.rs");
-include!("wasm_codegen.rs.part06.rs");
-include!("wasm_codegen.rs.part07.rs");
-include!("wasm_codegen.rs.part08.rs");
-include!("wasm_codegen.rs.part09.rs");
-include!("wasm_codegen.rs.part10.rs");
-include!("wasm_codegen.rs.part11.rs");
-include!("wasm_codegen.rs.part12.rs");
-include!("wasm_codegen.rs.part13.rs");
-include!("wasm_codegen.rs.part14.rs");
-include!("wasm_codegen.rs.part15.rs");
-include!("wasm_codegen.rs.part16.impl01.rs");
-include!("wasm_codegen.rs.part16.impl02.rs");
-include!("wasm_codegen.rs.part16.impl03.rs");
+use pyawa_core::decode::Instruction;
+use pyawa_core::opcode::{get_cmp_op, get_nb_ops, opname};
+use wasm_encoder::{
+    BlockType, CodeSection, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
+    MemArg, MemoryType, Module, TypeSection, ValType,
+};
+use wasm_encoder::Instruction as WasmInstruction;
+use crate::analysis::{analyze, Analysis};
+use crate::call::CALL_SCRATCH;
+use crate::predicate::{BlockReason, Plan};
+
+const KIND_INT: i32 = 0;
+const KIND_BOOL: i32 = 1;
+const KIND_UNBOUND: i32 = 2;
+/// 对象句柄（只供 `LOAD_ATTR` 用）。
+const KIND_OBJECT: i32 = 3;
+/// 召唤协议 NULL 占位（`PUSH_NULL`）。
+const KIND_NULL: i32 = 4;
+/// 纯内建调用 token。
+const KIND_INTRINSIC: i32 = 5;
+
+
+mod emitter;
+
+pub(crate) use emitter::emit;

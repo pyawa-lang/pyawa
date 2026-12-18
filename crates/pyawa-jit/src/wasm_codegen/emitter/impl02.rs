@@ -1,7 +1,9 @@
+use super::*;
+
 impl<'a> Emitter<'a> {
     // ---- simple ops --------------------------------------------------------
 
-    fn emit_simple(
+    pub(super) fn emit_simple(
         &mut self,
         instruction: &Instruction,
         sp: usize,
@@ -426,7 +428,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// 纯内建 len/abs：调 import 5，结果压回 callable 槽。
-    fn emit_intrinsic(&mut self, intrinsic: u8, sp: usize) {
+    pub(super) fn emit_intrinsic(&mut self, intrinsic: u8, sp: usize) {
         let arity = crate::predicate::intrinsic_arity(intrinsic);
         let (first, result_slot) = if arity == 0 {
             (sp - 2, sp - 2)
@@ -476,7 +478,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// 尾调用：copy callable/args 到影子数组尾部，调 `pyawa_wasm_jit_call_tail`，直接 return。
-    fn emit_mul_len_tail(&mut self, sp: usize) -> Result<(), BlockReason> {
+    pub(super) fn emit_mul_len_tail(&mut self, sp: usize) -> Result<(), BlockReason> {
         let left = sp - 2;
         let right = sp - 1;
         let scratch = ((self.nlocals + 12) * 8) as i32;
@@ -507,7 +509,7 @@ impl<'a> Emitter<'a> {
         return Ok(());
     }
 
-    fn emit_method_len_tail(
+    pub(super) fn emit_method_len_tail(
         &mut self,
         sp: usize,
         name_index: usize,
@@ -538,7 +540,7 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    fn emit_add_len_tail(&mut self, sp: usize) -> Result<(), BlockReason> {
+    pub(super) fn emit_add_len_tail(&mut self, sp: usize) -> Result<(), BlockReason> {
         let left = sp - 2;
         let right = sp - 1;
         let scratch = ((self.nlocals + 10) * 8) as i32;
@@ -569,7 +571,7 @@ impl<'a> Emitter<'a> {
         return Ok(());
     }
 
-    fn emit_method_call(
+    pub(super) fn emit_method_call(
         &mut self,
         instruction: &Instruction,
         sp: usize,
@@ -636,7 +638,7 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    fn emit_value_call(&mut self, instruction: &Instruction, sp: usize) -> Result<(), BlockReason> {
+    pub(super) fn emit_value_call(&mut self, instruction: &Instruction, sp: usize) -> Result<(), BlockReason> {
         let nargs = instruction.oparg as usize;
         if nargs > CALL_SCRATCH {
             return Err(BlockReason::UnsupportedInstruction);
@@ -701,7 +703,7 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    fn emit_call(
+    pub(super) fn emit_call(
         &mut self,
         instruction: &Instruction,
         sp: usize,
