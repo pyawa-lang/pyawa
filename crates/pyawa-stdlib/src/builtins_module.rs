@@ -30,8 +30,18 @@ mod tests {
 
 // ---- `min`／`max`／`sorted`（`§9.4` 第 4 条的纯计算面；`CM-4` 的合约见 `SPEC-c-modules.md` §5.2.2）----
 
-include!("builtins_module.rs.part01.rs");
-include!("builtins_module.rs.part02.rs");
-include!("builtins_module.rs.part03.rs");
-include!("builtins_module.rs.part04.rs");
-include!("builtins_module.rs.part05.rs");
+use core::ptr::NonNull;
+use pyawa_core::bigint::BigInt;
+use pyawa_core::{ExecError, Header, Instance};
+
+mod part01;
+pub use part01::*;
+mod part02;
+pub(crate) use part02::*;
+mod part03;
+pub(crate) use part03::*;
+mod part04;
+pub(crate) use part04::*;
+mod part05;
+pub(crate) use part05::*;
+

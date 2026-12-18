@@ -12,6 +12,13 @@
 //!
 //! `CX-4`：stdlib 在静态扫描范围内 ⇒ 本文件不碰平台、不用 `unsafe` ✓。
 
-include!("_sre_module.rs.part01.rs");
-include!("_sre_module.rs.part02.rs");
-include!("_sre_module.rs.part03.rs");
+use core::ptr::NonNull;
+use pyawa_core::{ExecError, Header, Instance, NativeFn};
+
+mod part01;
+pub use part01::*;
+mod part02;
+pub(crate) use part02::*;
+mod part03;
+pub use part03::*;
+

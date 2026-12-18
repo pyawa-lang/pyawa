@@ -122,5 +122,18 @@ mod sys {
     }
 }
 
-include!("net_windows.rs.part01.rs");
-include!("net_windows.rs.part02.rs");
+use core::ffi::c_void;
+use pyawa_capabilities::net::{
+    decode_ipv4, decode_ipv6, encode_ipv4, encode_ipv6, family, socket_type, CapStatus, CpNetVtable,
+    PollFd, SocketHandle, SOCKADDR_V1_IPV4_LEN, SOCKADDR_V1_IPV6_LEN,
+};
+use pyawa_core::Instance;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+mod part01;
+pub use part01::*;
+mod part02;
+pub use part02::*;
+

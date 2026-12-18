@@ -64,6 +64,13 @@
 //!
 //! 本模块**不碰平台**（`CX-4`：`pyawa-stdlib/src` 在静态扫描范围内 ⇒ `#![forbid(unsafe_code)]`）。
 
-include!("_socket_module.rs.part01.rs");
-include!("_socket_module.rs.part02.rs");
-include!("_socket_module.rs.part03.rs");
+use core::ptr::NonNull;
+use pyawa_core::{build_class_from_parts, Header, Instance, NativeFn};
+
+mod part01;
+pub use part01::*;
+mod part02;
+pub(crate) use part02::*;
+mod part03;
+pub(crate) use part03::*;
+

@@ -228,7 +228,20 @@ mod winsock {
     }
 }
 
-include!("win32_overlapped.rs.part01.rs");
-include!("win32_overlapped.rs.part02.rs");
-include!("win32_overlapped.rs.part03.rs");
-include!("win32_overlapped.rs.part04.rs");
+use core::ffi::c_void;
+use core::ptr::NonNull;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use pyawa_capabilities::net::family;
+use pyawa_core::{BuiltinFunctionObject, ExecError, Header, Instance};
+
+mod part01;
+pub use part01::*;
+mod part02;
+pub use part02::*;
+mod part03;
+pub use part03::*;
+mod part04;
+pub use part04::*;
+

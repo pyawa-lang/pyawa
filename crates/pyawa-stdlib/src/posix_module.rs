@@ -6,7 +6,18 @@
 //!
 //! `CX-4`：本 crate 不碰平台 ⇒ 这里不 import 任何平台接口 ✓。
 
-include!("posix_module.rs.part01.rs");
-include!("posix_module.rs.part02.rs");
-include!("posix_module.rs.part03.rs");
-include!("posix_module.rs.part04.rs");
+use core::ptr::NonNull;
+use pyawa_capabilities::fs::open_flag;
+use pyawa_core::{AttributeObject, Header, Instance};
+use std::io::IsTerminal;
+use crate::io_module::{fs_error_with_display};
+
+mod part01;
+pub use part01::*;
+mod part02;
+pub(crate) use part02::*;
+mod part03;
+pub(crate) use part03::*;
+mod part04;
+pub use part04::*;
+

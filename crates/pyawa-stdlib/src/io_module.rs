@@ -17,8 +17,20 @@
 //!
 //! `CX-4`：本 crate 不碰平台 ⇒ 这里不 import 任何平台接口 ✓。
 
-include!("io_module.rs.part01.rs");
-include!("io_module.rs.part02.rs");
-include!("io_module.rs.part03.rs");
-include!("io_module.rs.part04.rs");
-include!("io_module.rs.part05.rs");
+use core::cell::Cell;
+use core::ptr::NonNull;
+use pyawa_core::{BuiltinFunctionObject, ExecError, Header, Instance, NativeFn};
+use pyawa_capabilities::fs::open_flag;
+use crate::_io_module::TEXT_WRAPPER;
+
+mod part01;
+pub use part01::*;
+mod part02;
+pub(crate) use part02::*;
+mod part03;
+pub use part03::*;
+mod part04;
+pub(crate) use part04::*;
+mod part05;
+pub(crate) use part05::*;
+

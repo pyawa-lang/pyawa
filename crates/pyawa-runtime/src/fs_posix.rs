@@ -20,5 +20,17 @@ mod sys {
     }
 }
 
-include!("fs_posix.rs.part01.rs");
-include!("fs_posix.rs.part02.rs");
+use core::ffi::c_void;
+use pyawa_capabilities::fs::{
+    open_flag, whence, CapStatus, CpFsVtable, FileInfo, FileTimes, Handle,
+};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+mod part01;
+pub use part01::*;
+mod part02;
+pub use part02::*;
+
