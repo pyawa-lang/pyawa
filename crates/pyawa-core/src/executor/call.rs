@@ -23,6 +23,7 @@ use crate::builtin_objects::MethodObject;
 use core::ptr::NonNull;
 use crate::type_object::TypeObject;
 
+mod type_call;
 mod part01;
 pub(crate) use part01::*;
 pub use part01::{call_value};

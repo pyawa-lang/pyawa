@@ -472,12 +472,5 @@ pub(crate) fn is_identifier_continue(character: char) -> bool {
     )
 }
 
-pub(crate) fn normalized_source(source: &str) -> std::borrow::Cow<'_, str> {
-    if source.contains('\r') {
-        std::borrow::Cow::Owned(source.replace("\r\n", "\n").replace('\r', "\n"))
-    } else {
-        std::borrow::Cow::Borrowed(source)
-    }
-}
 
 

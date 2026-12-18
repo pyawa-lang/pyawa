@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod scan;
 mod part01;
 pub(crate) use part01::*;
 mod part02;

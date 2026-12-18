@@ -1,18 +1,44 @@
 use super::*;
+use super::scan::scan_identifier_or_string;
+
 pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
-    let source = normalized_source(source); let characters: Vec<char> = source.chars().collect();
-    let mut index = 0usize; let mut lexemes = Vec::new();
-    let mut spans = Vec::new(); let mut line_breaks: Vec<usize> = Vec::new();
-    let mut indents: Vec<usize> = vec![0]; let mut at_line_start = true;
-    let mut line: u32 = 1; let mut line_start_index = 0usize;
+    // **universal newlines**（`MS-19`：合法 Python 不得被拒）：CPython 的词法器把 `\r\n`／
+    // 单个 `\r` 都当**换行**；不归一时，CRLF 源码里"块内空行"会先看到 `\r`（而不是 `\n`）⇒
+    // 被当成非空行 ⇒ 触发**假 Dedent**（实测 `Lib/os.py` 转 CRLF 后 411:8「缩进对不齐」）。
+    // 归一后行号不变、列号在行尾最多差 1（与参照的"源行已翻译"口径一致）。
+    let normalized;
+    let source = if source.contains('\r') {
+        normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+        normalized.as_str()
+    } else {
+        source
+    };
+    let characters: Vec<char> = source.chars().collect();
+    let mut index = 0usize;
+    let mut lexemes = Vec::new();
+    let mut spans = Vec::new();
+    // **括号内的物理换行**（`BC-62`；见 [`Lexed::line_breaks`]）：记录"换行发生在第几个词素之前"。
+    let mut line_breaks: Vec<usize> = Vec::new();
+    let mut indents: Vec<usize> = vec![0];
+    let mut at_line_start = true;
+    let mut line: u32 = 1;
+    let mut line_start_index = 0usize;
+    // 注意：这里**不能**用闭包借 `line_start_index`（后面要改它）⇒ 写成宏式的内联表达式
     macro_rules! column {
         ($index:expr) => {
             ($index - line_start_index) as u32
         };
     }
+    // **括号深度**（`(...)`／`[...]`／`{...}`）：> 0 时按 CPython 的 `NL` 处理 —— **不发**
+    // `Newline`、也不做缩进块判定 ✓（隐式续行）。第 101 轮实测：不跟踪它，上游
+    // `importlib/_bootstrap.py`／`_bootstrap_external.py` 这类多行调用会被当成新逻辑行
+    // ⇒ 报「缩进对不齐」✗。深度只在**字符串/注释之外**变（它们各自被整段吃掉 ✓）。
     let mut depth: usize = 0;
     while index < characters.len() {
         if at_line_start {
+            // **缩进宽度**：空格 ＋ 制表符（tabstop＝8，与参照的词法器同口径 ✓）。
+            // **制表符缩进的代码行**按归一后的宽度判块 ✓（`\t` 与 8 空格等价 ✓）；
+            // **列号仍是字符下标** ✓（参照的 `co_positions` 把 `\t` 算 1 列 ✓，实测）。
             let mut width = 0usize;
             while let Some(character) = characters.get(index) {
                 match character {
@@ -35,6 +61,11 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 }
                 continue;
             }
+            // **只有注释的行**（第 286 轮）：参照的词法器把它当**空行** ✓ ⇒ 既不判缩进、
+            // 也不发 `Indent`／`Dedent` ✗。先前只跳"纯空白行" ✗ ⇒ 缩进写的注释行当场发 `Indent` ✗
+            // —— 实测最小复现：`x = 0` 之后跟一行"缩进的注释"，下一句就报
+            // "不认识的语句开头 Some(Indent)" ✗（`Lib/test/support/__init__.py:190` 那种
+            // "续行注释"正是这样把那一族 **26** 个模块挡住的 ✓）。
             if matches!(characters.get(index), Some('#')) {
                 while !matches!(characters.get(index), Some('\n') | None) {
                     index += 1;
@@ -46,9 +77,11 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 }
                 continue;
             }
-            let current = *indents.last().expect("至少有一个"); let zero = Span::new(line, line, 0, 0);
+            let current = *indents.last().expect("至少有一个");
+            let zero = Span::new(line, line, 0, 0);
             let _ = &zero;
             if depth > 0 {
+                // 隐式续行：行首空白照跳，**不**判缩进块 ✓
                 at_line_start = false;
                 let character = *characters.get(index).expect("上面已确认不是文件尾");
                 if character == '\n' {
@@ -79,21 +112,27 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
             at_line_start = false;
         }
         let character = characters[index];
+        // `:=`（海象）：两字符，必须**先于** `:` 的单字符臂看 ✓（第 105 轮；`_bootstrap.py:119` 就是它 ✗）
         if character == ':' && characters.get(index + 1) == Some(&'=') {
             lexemes.push(Lexeme::Walrus);
             spans.push(Span::new(line, line, column!(index), column!(index + 2)));
             index += 2;
             continue;
         }
+        // 深度：字符串／注释各自整段消费 ⇒ 这里看到的括号一定在**代码位置** ✓
         match character {
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
             _ => {}
         }
         match character {
+            // **制表符当空白**（行内）：缩进判定在上面的 `at_line_start` 已按 tabstop 归一 ✓
+            // ⇒ 这里照空格处理 ✓（注释行／续行里也会出现它 ✓）。
             ' ' | '\r' | '\t' => index += 1,
             '\n' => {
                 if depth > 0 {
+                    // 隐式续行里的物理换行不进词法流（CPython 的 `NL` ✓）——但**记一笔**，
+                    // `BC-62` 的多语句 lambda body 要据此切语句（见 `Lexed::line_breaks`）。
                     line_breaks.push(lexemes.len());
                     index += 1;
                     line += 1;
@@ -109,10 +148,12 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 at_line_start = true;
             }
             '<' | '>' | '=' | '!' => {
+                // 两字符比较要从**当前**位置看下一个字符
                 let next = characters.get(index + 1).copied();
                 let (lexeme, width) = match (character, next) {
                     ('<', Some('=')) => (Lexeme::LessEqual, 2),
                     ('>', Some('=')) => (Lexeme::GreaterEqual, 2),
+                    // 位移与其增强赋值：**必须先于**单字符 `<`／`>` 匹配
                     ('<', Some('<')) if characters.get(index + 2) == Some(&'=') => {
                         (Lexeme::AugAssign(AugOperator::LeftShift), 3)
                     }
@@ -134,7 +175,9 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 index += width;
             }
             '/' => {
-                let start = column!(index); let second = characters.get(index + 1).copied();
+                // `/`：仅位置形参分隔符 ＋ 真除法；`//` 整除；`/=`／`//=` 增强赋值
+                let start = column!(index);
+                let second = characters.get(index + 1).copied();
                 let (lexeme, width) = match second {
                     Some('/') if characters.get(index + 2) == Some(&'=') => {
                         (Lexeme::AugAssign(AugOperator::FloorDivide), 3)
@@ -148,6 +191,7 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 index += width;
             }
             '-' => {
+                // `->`（返回注解）／`-=`（增强赋值）／`-`（减号与负号）
                 let start = column!(index);
                 let (lexeme, width) = match characters.get(index + 1).copied() {
                     Some('>') => (Lexeme::Arrow, 2),
@@ -183,8 +227,10 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 index += 1;
             }
             '*' => {
-                let start = column!(index); let second = characters.get(index + 1).copied();
+                let start = column!(index);
+                let second = characters.get(index + 1).copied();
                 let (lexeme, width) = match second {
+                    // `**=`（先于 `**` 判）
                     Some('*') if characters.get(index + 2) == Some(&'=') => {
                         (Lexeme::AugAssign(AugOperator::Power), 3)
                     }
@@ -196,11 +242,15 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 spans.push(Span::new(line, line, start, start + width as u32));
                 index += width;
             }
+            // **前导点浮点**（第 405 轮）：`.05`／`.5e3` —— 参照的 `co_positions` 把常量位点
+            // 定成**从 `.` 起** ✓（实测 `.05` ⇒ 列 11-14 ✓）。`.数字` 在 Python 里只能是浮点
+            // （属性名不能以数字开头 ✓、`...` 是三个点 ✓）⇒ 无歧义 ✓。
             '.' if characters
                 .get(index + 1)
                 .is_some_and(|character| character.is_ascii_digit()) =>
             {
-                let start = column!(index); let mut scan = index + 1;
+                let start = column!(index);
+                let mut scan = index + 1;
                 while scan < characters.len()
                     && (characters[scan].is_ascii_digit() || characters[scan] == '_')
                 {
@@ -220,6 +270,8 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                         }
                     }
                 }
+                // **前导点虚部**（task-42 ✓）：`.01j`（官方 `test_format.py:608` 的
+                // `f"{.01j:z.1f}"` ✗ —— 先前 `.01` 收成 Float、`j` 成名字 ⇒ f-string 解析失败）。
                 if matches!(characters.get(scan), Some('j' | 'J')) {
                     let after = characters.get(scan + 1).copied();
                     if after.is_some_and(|item| item.is_ascii_alphanumeric() || item == '_') {
@@ -244,6 +296,7 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                     .iter()
                     .filter(|item| **item != '_')
                     .collect();
+                // 补 `0` 前缀：Rust 的 `f64` 解析不收 `.5` 这种写法 ✓
                 let text = format!("0.{digits}");
                 let value: f64 = text.parse().map_err(|_| {
                     CompileError::Unsupported(format!("浮点 {text} 解析不了"))
@@ -253,7 +306,9 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 spans.push(Span::new(line, line, start, column!(index)));
             }
             '.' | '+' | ':' | '(' | ')' | ',' | ';' | '%' | '&' | '|' | '^' | '~' | '@' => {
-                let start = column!(index); let augmented = characters.get(index + 1) == Some(&'=');
+                let start = column!(index);
+                // 增强赋值：`+=`／`-=`／`%=`／`&=`／`|=`／`^=`／`@=`（`==` 已在上面分流）
+                let augmented = characters.get(index + 1) == Some(&'=');
                 let operator = match (character, augmented) {
                     ('+', true) => Some(AugOperator::Add),
                     ('%', true) => Some(AugOperator::Remainder),
@@ -294,13 +349,22 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                     index += 1;
                 }
             }
+            // 单双引号**等价**（实测的语料里两种都有；转义仍未接线）
             '\'' | '"' => {
-                let quote = characters[index]; let start = column!(index);
+                let quote = characters[index];
+                let start = column!(index);
                 let start_line = line;
+                // **三引号**（`'''`／`"""`）：收尾要连着三个同种引号
                 let triple = characters.get(index + 1) == Some(&quote)
                     && characters.get(index + 2) == Some(&quote);
                 index += if triple { 3 } else { 1 };
-                let mut text: Vec<u8> = Vec::new(); let content_start = index;
+                // P3-38 S2b：按 **WTF-8 字节**累积（`\ud800` 一类孤立代理也收 ✓）；扫描结束后
+                // 是合法 UTF-8 仍产出旧同形的 `Lexeme::Str(String)`（夹具零变化 ✓），否则 `StrWtf8`。
+                let mut text: Vec<u8> = Vec::new();
+                // 字面量**内容起点**（错误位置相对它算 ✓）。
+                let content_start = index;
+                // **内容终点**（收尾引号的位置；转义里的引号不算 ✓）——只给 `\N{…}` 的
+                // "扫到内容末尾还没遇到 `}`"错误用（位置要相对内容起点 ✓）。
                 let content_end = {
                     let mut at = content_start;
                     loop {
@@ -330,9 +394,11 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                             index += if triple { 3 } else { 1 };
                             break;
                         }
+                        // **字符串转义**（解码逻辑在 `lex_string_escape`，一处真相；返回 WTF-8 字节 ✓）
                         Some('\\') => {
                             let (decoded, consumed) = lex_string_escape(&characters, index, content_start, content_end)?;
                             text.extend_from_slice(&decoded);
+                            // 消费掉的换行（行继续／`\r\n`）⇒ 行号与行首索引要跟上
                             for offset in 0..consumed {
                                 if characters.get(index + offset) == Some(&'\n') {
                                     line += 1;
@@ -342,6 +408,7 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                             index += consumed;
                         }
                         Some(character) => {
+                            // 字面量里的真换行（三引号／行继续后的续行）⇒ 行号与**行首索引**都要跟上
                             if *character == '\n' {
                                 line += 1;
                                 line_start_index = index + 1;
@@ -360,16 +427,20 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                     Err(error) => Lexeme::StrWtf8(error.into_bytes()),
                 };
                 lexemes.push(lexeme);
+                // 跨度**跨行**（实测 `x = "a\<换行>b"` 的常量位点是 `(1, 2, …)`）
                 spans.push(Span::new(start_line, line, start, column!(index)));
             }
             character if character.is_ascii_digit() => {
                 let start = column!(index);
+                // **进制前缀与下划线**（第 126 轮实测）：`0xFF`／`0o17`／`0b1010` 与 `1_000` ✓
+                //（参照里它们与十进制**同形** ⇒ 都是 `LOAD_SMALL_INT`／`LOAD_CONST`，位点取字面量自身 ✓）
                 let (radix, digits_start) = match (characters.get(index), characters.get(index + 1)) {
                     (Some('0'), Some('x' | 'X')) => (16u32, index + 2),
                     (Some('0'), Some('o' | 'O')) => (8, index + 2),
                     (Some('0'), Some('b' | 'B')) => (2, index + 2),
                     _ => (10, index),
                 };
+                // **浮点**（第 127 轮）：`1.5`／`2.`／`1e3`／`1.5e-3` ✓（十进制才有小数点／指数）
                 if radix == 10 {
                     let mut scan = digits_start;
                     while scan < characters.len()
@@ -402,6 +473,9 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                             }
                         }
                     }
+                    // **虚部字面量**（task-29 ✓）：十进制整数／浮点／指数形式后接 `j`／`J`
+                    // （`1j`／`1.5j`／`1e3j`／`0j`／`1_0j` ✓；`0x1j` 这类走下面 radix≠10 的报错 ✓）。
+                    // 值＝虚部（f64 位模式）；实部由编译期补 `0.0` ⇒ `Constant::Complex` ✓。
                     if matches!(characters.get(scan), Some('j' | 'J')) {
                         let after = characters.get(scan + 1).copied();
                         if after.is_some_and(|item| item.is_ascii_alphanumeric() || item == '_') {
@@ -448,8 +522,13 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 let value = match i64::from_str_radix(&digits, radix) {
                     Ok(small) => Lexeme::Int(small),
                     Err(_) => {
+                        // **超出 `i64` 的字面量**（第 285 轮）：参照把大整数直接放进 `co_consts` ✓
+                        // ⇒ 本层同一形态（折成十进制串 ✓，`Constant::BigInt` ✓）。
+                        // 先前这里当场报"超出本层范围" ✗ —— `Lib/test/support` 一族 **26** 个模块压在它上面 ✓。
                         let magnitude = crate::bigint::BigInt::from_str_radix(&digits, radix)
                             .ok_or_else(|| {
+                                // **非法进制字面量**（task-29 ✓）：`0x1j` 一类照参照报
+                                // `invalid hexadecimal literal` 的语义（本层给带原文的语法错 ✓）。
                                 let what = match radix {
                                     16 => "invalid hexadecimal literal",
                                     8 => "invalid octal literal",
@@ -466,285 +545,26 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 spans.push(Span::new(line, line, start, column!(index)));
             }
             character if character.is_alphabetic() || character == '_' => {
-                if matches!(character, 'f' | 'F' | 'r' | 'R' | 't' | 'T') {
-                    let single = matches!(characters.get(index + 1), Some('\'') | Some('"'));
-                    let doubled = matches!(
-                        (character, characters.get(index + 1), characters.get(index + 2)),
-                        ('f' | 'F', Some('r' | 'R'), Some('\'') | Some('"'))
-                            | ('r' | 'R', Some('f' | 'F'), Some('\'') | Some('"'))
-                            | ('t' | 'T', Some('r' | 'R'), Some('\'') | Some('"'))
-                            | ('r' | 'R', Some('t' | 'T'), Some('\'') | Some('"'))
-                    );
-                    if single || doubled {
-                        let start = column!(index); let prefix_start_index = index;
-                        let quote_index = if single { index + 1 } else { index + 2 }; let quote = characters[quote_index];
-                        let triple = characters.get(quote_index + 1) == Some(&quote)
-                            && characters.get(quote_index + 2) == Some(&quote);
-                        let start_line = line;
-                        index = quote_index + if triple { 3 } else { 1 };
-                        let prefix_has_f = matches!(character, 'f' | 'F' | 't' | 'T')
-                            || matches!(
-                                characters.get(index - 2),
-                                Some('f') | Some('F') | Some('t') | Some('T')
-                            );
-                        let prefix_has_r = matches!(character, 'r' | 'R')
-                            || matches!(characters.get(index.wrapping_sub(2)), Some('r') | Some('R'))
-                            || matches!(
-                                index
-                                    .checked_sub(3)
-                                    .and_then(|position| characters.get(position)),
-                                Some('r') | Some('R')
-                            );
-                        let mut contents = String::new(); let mut brace_depth = 0usize;
-                        loop {
-                            match characters.get(index) {
-                                Some(current)
-                                    if *current == quote
-                                        && brace_depth == 0
-                                        && (!triple
-                                            || (characters.get(index + 1) == Some(&quote)
-                                                && characters.get(index + 2) == Some(&quote))) =>
-                                {
-                                    index += if triple { 3 } else { 1 };
-                                    break;
-                                }
-                                Some('{') if prefix_has_f && brace_depth == 0 && characters.get(index + 1) == Some(&'{') => {
-                                    contents.push('{');
-                                    contents.push('{');
-                                    index += 2;
-                                }
-                                Some('}') if prefix_has_f && brace_depth == 0 && characters.get(index + 1) == Some(&'}') => {
-                                    contents.push('}');
-                                    contents.push('}');
-                                    index += 2;
-                                }
-                                Some('{') => {
-                                    if prefix_has_f {
-                                        brace_depth += 1;
-                                    }
-                                    contents.push('{');
-                                    index += 1;
-                                }
-                                Some('}') => {
-                                    if prefix_has_f {
-                                        brace_depth = brace_depth.saturating_sub(1);
-                                    }
-                                    contents.push('}');
-                                    index += 1;
-                                }
-                                Some('#')
-                                    if prefix_has_f && brace_depth > 0
-                                        && characters
-                                            .get(index + 1)
-                                            .is_some_and(|next| next.is_whitespace()) =>
-                                {
-                                    while let Some(current) = characters.get(index) {
-                                        contents.push(*current);
-                                        index += 1;
-                                        if *current == '\n' {
-                                            line += 1;
-                                            line_start_index = index;
-                                            break;
-                                        }
-                                    }
-                                }
-                                Some(current)
-                                    if prefix_has_f && brace_depth > 0 && (*current == '\'' || *current == '"') =>
-                                {
-                                    let inner_quote = *current;
-                                    contents.push(*current);
-                                    index += 1;
-                                    loop {
-                                        match characters.get(index) {
-                                            None => break,
-                                            Some('\\') => {
-                                                contents.push('\\');
-                                                index += 1;
-                                                if let Some(next) = characters.get(index) {
-                                                    contents.push(*next);
-                                                    index += 1;
-                                                }
-                                            }
-                                            Some(inner) if *inner == inner_quote => {
-                                                contents.push(*inner);
-                                                index += 1;
-                                                break;
-                                            }
-                                            Some(inner) => {
-                                                if *inner == '\n' {
-                                                    line += 1;
-                                                    line_start_index = index + 1;
-                                                }
-                                                contents.push(*inner);
-                                                index += 1;
-                                            }
-                                        }
-                                    }
-                                }
-                                Some('\\') => {
-                                    contents.push('\\');
-                                    index += 1;
-                                    if let Some(current) = characters.get(index) {
-                                        if *current == '\n' {
-                                            line += 1;
-                                            line_start_index = index + 1;
-                                        }
-                                        contents.push(*current);
-                                        index += 1;
-                                    }
-                                }
-                                Some(current) => {
-                                    if *current == '\n' {
-                                        line += 1;
-                                        line_start_index = index + 1;
-                                    }
-                                    contents.push(*current);
-                                    index += 1;
-                                }
-                                None => {
-                                    return Err(CompileError::Syntax(format!(
-                                        "字符串没有收尾引号（第 {line} 行，列 {}）",
-                                        column!(index)
-                                    )))
-                                }
-                            }
-                        }
-                        let span = Span::new(start_line, line, start, column!(index));
-                        if prefix_has_f {
-                            let content_index = quote_index + if triple { 3 } else { 1 };
-                            lexemes.push(Lexeme::FStr {
-                                contents,
-                                offset: start + (content_index - prefix_start_index) as u32,
-                                raw: prefix_has_r,
-                            });
-                        } else {
-                            lexemes.push(Lexeme::Str(contents));
-                        }
-                        spans.push(span);
-                        continue;
-                    }
-                }
-                let raw_bytes_prefix = (matches!(character, 'b' | 'B')
-                    && matches!(characters.get(index + 1), Some('r' | 'R'))
-                    && matches!(characters.get(index + 2), Some('\'') | Some('"')))
-                    || (matches!(character, 'r' | 'R')
-                        && matches!(characters.get(index + 1), Some('b' | 'B'))
-                        && matches!(characters.get(index + 2), Some('\'') | Some('"')));
-                if raw_bytes_prefix {
-                    let start = column!(index); let quote = characters[index + 2];
-                    let triple = characters.get(index + 3) == Some(&quote)
-                        && characters.get(index + 4) == Some(&quote);
-                    index += if triple { 5 } else { 3 };
-                    let mut value: Vec<u8> = Vec::new();
-                    loop {
-                        let at_quote = characters.get(index) == Some(&quote)
-                            && (!triple
-                                || (characters.get(index + 1) == Some(&quote)
-                                    && characters.get(index + 2) == Some(&quote)));
-                        if at_quote {
-                            index += if triple { 3 } else { 1 };
-                            break;
-                        }
-                        match characters.get(index) {
-                            Some(current) if current.is_ascii() => {
-                                value.push(*current as u8);
-                                if triple && *current == '\n' {
-                                    line += 1;
-                                    line_start_index = index + 1;
-                                }
-                                index += 1;
-                            }
-                            Some(_) => {
-                                return Err(CompileError::Syntax(
-                                    "bytes can only contain ASCII literal characters".to_owned(),
-                                ))
-                            }
-                            None => {
-                                return Err(CompileError::Syntax(
-                                    "unterminated string literal (detected at line 1)".to_owned(),
-                                ))
-                            }
-                        }
-                    }
-                    lexemes.push(Lexeme::Bytes(value));
-                    spans.push(Span::new(line, line, start, column!(index)));
-                    continue;
-                }
-                if matches!(character, 'b' | 'B')
-                    && matches!(characters.get(index + 1), Some('\'') | Some('"'))
-                {
-                    let start = column!(index); let start_line = line;
-                    let quote = characters[index + 1];
-                    let triple = characters.get(index + 2) == Some(&quote)
-                        && characters.get(index + 3) == Some(&quote);
-                    index += if triple { 4 } else { 2 };
-                    let content_start = index; let mut value: Vec<u8> = Vec::new();
-                    loop {
-                        let at_quote = characters.get(index) == Some(&quote)
-                            && (!triple
-                                || (characters.get(index + 1) == Some(&quote)
-                                    && characters.get(index + 2) == Some(&quote)));
-                        if at_quote {
-                            index += if triple { 3 } else { 1 };
-                            break;
-                        }
-                        match characters.get(index) {
-                            Some('\\') => {
-                                let (byte, width) =
-                                    lex_bytes_escape(&characters[index..], index - content_start)?;
-                                value.push(byte);
-                                index += width;
-                            }
-                            Some(current) if current.is_ascii() => {
-                                value.push(*current as u8);
-                                if triple && *current == '\n' {
-                                    line += 1;
-                                    line_start_index = index + 1;
-                                }
-                                index += 1;
-                            }
-                            Some(_) => {
-                                return Err(CompileError::Syntax(
-                                    "bytes can only contain ASCII literal characters".to_owned(),
-                                ))
-                            }
-                            None => {
-                                return Err(CompileError::Syntax(
-                                    "unterminated string literal (detected at line 1)".to_owned(),
-                                ))
-                            }
-                        }
-                    }
-                    lexemes.push(Lexeme::Bytes(value));
-                    spans.push(Span::new(start_line, line, start, column!(index)));
-                    continue;
-                }
-                let start = column!(index); let start_index = index;
-                while index < characters.len()
-                    && is_identifier_continue(characters[index])
-                {
-                    index += 1;
-                }
-                let text: String = characters[start_index..index].iter().collect(); let text: String = super::nfkc::normalize_identifier(&text).into_owned();
-                let end = column!(index);
-                lexemes.push(match text.as_str() {
-                    "return" => Lexeme::Return,
-                    "raise" => Lexeme::Raise,
-                    "def" => Lexeme::Def,
-                    "class" => Lexeme::Class,
-                    "nonlocal" => Lexeme::Nonlocal,
-                    "global" => Lexeme::Global,
-                    "yield" => Lexeme::Yield,
-                    "if" => Lexeme::If,
-                    "while" => Lexeme::While,
-                    "for" => Lexeme::For,
-                    "in" => Lexeme::In,
-                    "else" => Lexeme::Else,
-                    _ => Lexeme::Name(text),
-                });
-                spans.push(Span::new(line, line, start, end));
+                let (new_index, new_line, new_line_start_index, new_depth) =
+                    scan_identifier_or_string(
+                        &characters,
+                        index,
+                        line,
+                        line_start_index,
+                        &mut lexemes,
+                        &mut spans,
+                        depth,
+                        character,
+                    )?;
+                index = new_index;
+                line = new_line;
+                line_start_index = new_line_start_index;
+                depth = new_depth;
+                continue;
             }
             '\\' => {
+                // **显式行连接** ✓（第 196 轮）：`\` 紧跟换行 ⇒ **两者一起吃掉** ✓、逻辑行**不断** ✓
+                //（`Lib/_sitebuiltins.py:95` 的 `…help, " \` 就是它 ✓）。行号要 +1 ✓、行首下标要跟 ✓。
                 if characters.get(index + 1) == Some(&'\n') {
                     index += 2;
                     line += 1;
@@ -756,12 +576,16 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                     column!(index)
                 )));
             }
+            // **`?`**（`TS-46`）：**只**在扩展模式下是词素；纯 Python 模式落到下面的
+            // `other` 臂当场报 `Syntax`（`BC-15` 的拒绝面就靠这一条，不另设分支）。
             '?' if mode == Mode::Extension => {
                 let start = column!(index);
                 lexemes.push(Lexeme::Question);
                 spans.push(Span::new(line, line, start, start + 1));
                 index += 1;
             }
+            // **`$`**：词法上收成独立词素（`tokenize` 视图要它 ✓）；**解析器侧照旧报语法错** ✓
+            // —— 参照的 C tokenizer 也把 `$` 当 `OP` 发，而 `ast.parse` 的语法不接受它 ✓。
             '$' => {
                 let start = column!(index);
                 lexemes.push(Lexeme::Dollar);
@@ -769,6 +593,9 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
                 index += 1;
             }
             other => {
+                // **文案照参照**（round 168）：CPython 的 tokenizer 报
+                // `invalid character '€' (U+20AC) (文件名, line N)`；这里给前半句 ＋ 行/列标记，
+                // 由 `import` 桥补 `(文件名, line N)` 并挂 `SyntaxError.filename/lineno/offset` ✓。
                 return Err(CompileError::Syntax(format!(
                     "invalid character {other:?} (U+{:04X})（第 {line} 行，列 {}）",
                     other as u32,
@@ -794,7 +621,4 @@ pub(crate) fn lex(source: &str, mode: Mode) -> Result<Lexed, CompileError> {
         stack_budget: parse_stack_budget(),
     })
 }
-
-
-
 
