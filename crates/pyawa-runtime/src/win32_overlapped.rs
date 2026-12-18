@@ -243,6 +243,5 @@ pub(crate) use part02::*;
 mod part03;
 pub(crate) use part03::*;
 mod part04;
-pub(crate) use part04::*;
 pub use part04::{install, install_cli_msvcrt_compat, install_proactor_signal_compat};
 

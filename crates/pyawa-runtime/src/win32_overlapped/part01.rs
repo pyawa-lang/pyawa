@@ -210,7 +210,7 @@ pub(crate) struct WaitContext {
 pub(crate) static WAIT_CONTEXTS: Mutex<Option<HashMap<HandleRaw, usize>>> = Mutex::new(None);
 
 #[allow(unsafe_code)]
-unsafe extern "system" fn wait_callback(context: *mut c_void, _timed_out: u8) {
+pub(crate) unsafe extern "system" fn wait_callback(context: *mut c_void, _timed_out: u8) {
     // SAFETY: context 是 register_wait_with_queue 放进去的 WaitContext，注销前一直存活。
     let context = unsafe { &*(context as *const WaitContext) };
     // SAFETY: iocp/overlapped 均来自调用方活对象。
@@ -241,7 +241,7 @@ pub(crate) struct SockaddrIn6 {
     pub(crate) scope_id: u32,
 }
 
-pub(crate) const _: () = assert!(core::mem::size_of::<SockaddrIn6>() == 28);
+const _: () = assert!(core::mem::size_of::<SockaddrIn6>() == 28);
 
 /// Winsock 的 `AF_INET6`（**23**；guest／canonical 是 10，见 `CP-47`）。
 pub(crate) const WSA_AF_INET6: u16 = 23;

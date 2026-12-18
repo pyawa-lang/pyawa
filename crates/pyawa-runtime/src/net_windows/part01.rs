@@ -122,7 +122,7 @@ pub(crate) struct SockaddrIn {
 }
 
 // `SOCKADDR_IN` 是 16 字节；WinSock 的 `bind`／`connect` 按这个长度收 IPv4 地址。
-pub(crate) const _: () = assert!(core::mem::size_of::<SockaddrIn>() == SOCKADDR_IN_LEN as usize);
+const _: () = assert!(core::mem::size_of::<SockaddrIn>() == SOCKADDR_IN_LEN as usize);
 
 /// 内核 `SOCKADDR_IN6`（`winsock2.h`；**28 字节**；`CP-47`）。
 ///
@@ -143,7 +143,7 @@ pub(crate) struct SockaddrIn6 {
     pub(crate) scope_id: u32,
 }
 
-pub(crate) const _: () = assert!(core::mem::size_of::<SockaddrIn6>() == SOCKADDR_IN6_LEN as usize);
+const _: () = assert!(core::mem::size_of::<SockaddrIn6>() == SOCKADDR_IN6_LEN as usize);
 
 /// 出参方向（`bind`／`connect`）的地址：按族二选一（`CP-39`／`CP-47`）。
 #[derive(Clone, Copy)]
@@ -199,7 +199,7 @@ impl SockaddrStorage {
     }
 }
 
-pub(crate) const _: () = assert!(core::mem::size_of::<SockaddrStorage>() == 128);
+const _: () = assert!(core::mem::size_of::<SockaddrStorage>() == 128);
 
 /// Winsock `WSAPOLLFD`（`SOCKET fd; SHORT events; SHORT revents;`）。
 ///
@@ -216,9 +216,9 @@ pub(crate) struct WsaPollFd {
 }
 
 #[cfg(target_pointer_width = "64")]
-pub(crate) const _: () = assert!(core::mem::size_of::<WsaPollFd>() == 16);
+const _: () = assert!(core::mem::size_of::<WsaPollFd>() == 16);
 #[cfg(target_pointer_width = "32")]
-pub(crate) const _: () = assert!(core::mem::size_of::<WsaPollFd>() == 8);
+const _: () = assert!(core::mem::size_of::<WsaPollFd>() == 8);
 
 // --------------------------------------------------------------------------- //
 // errno
