@@ -44,3 +44,14 @@ they carry no copyright holder and are annotated `PSF-2.0` in `REUSE.toml`.
 
 Other third-party Rust crates are locked in `Cargo.lock` and retain their own
 licenses. This repository's project license does not replace those licenses.
+
+## Developer Certificate of Origin text
+
+`DCO.md` reproduces the Developer Certificate of Origin 1.1. Its text is
+copyright (C) 2004, 2006 The Linux Foundation and its contributors and is
+distributed under `LicenseRef-DCO-1.1`, which permits verbatim copying and does
+not permit modification. See [`DCO.md`](DCO.md) and
+[`LICENSES/LicenseRef-DCO-1.1.txt`](LICENSES/LicenseRef-DCO-1.1.txt).
+
+The DCO is a contribution certification, not a license for project code, and it
+does not alter the project's `MIT OR Apache-2.0` license.
