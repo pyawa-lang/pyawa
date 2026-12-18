@@ -50,8 +50,8 @@ fn collect_rust_sources(root: &Path) -> Vec<SourceFile> {
             let text = fs::read_to_string(&path).ok()?;
             let generated = text
                 .lines()
-                .take(40)
-                .any(|line| line.contains("@generated") || line.contains("生成产物"));
+                .next()
+                .is_some_and(|line| line.trim_start().starts_with("// @generated"));
             let lines = text.bytes().filter(|byte| *byte == b'\n').count()
                 + usize::from(!text.is_empty() && !text.ends_with('\n'));
             Some(SourceFile {
