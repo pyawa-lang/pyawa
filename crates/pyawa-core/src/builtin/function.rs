@@ -4,5 +4,14 @@
 //! * 仍在原处的被引用项：（无） ✓；
 //! * `use` 块照抄原文件 ✓（`cargo fix` 随后删多余的 ✓），缺失项由自愈循环补 ✓。
 
-include!("function.rs.part01.rs");
-include!("function.rs.part02.rs");
+use crate::HotId;
+use crate::builtin_objects::{FunctionObject, TupleObject};
+use crate::executor::ExecError;
+use core::ptr::NonNull;
+use crate::header::Header;
+use crate::instance::Instance;
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub(crate) use part02::*;

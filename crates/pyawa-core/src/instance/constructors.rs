@@ -4,5 +4,10 @@
 //!
 //! 子模块看得见父模块的私有字段 ⇒ `use super::*;` 即可 ✓。
 
-include!("constructors.rs.part01.rs");
-include!("constructors.rs.part02.rs");
+use crate::HotId;
+use super::*;
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

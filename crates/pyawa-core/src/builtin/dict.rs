@@ -4,5 +4,14 @@
 //! * 仍在原处的被引用项：`bound_dict`、`container_receiver`、`object_init_native` ✓；
 //! * `use` 块照抄原文件 ✓（`cargo fix` 随后删多余的 ✓），缺失项由自愈循环补 ✓。
 
-include!("dict.rs.part01.rs");
-include!("dict.rs.part02.rs");
+use crate::HotId;
+use crate::builtin_objects::{DictObject, ListObject, SetObject, TupleObject};
+use core::ptr::NonNull;
+use crate::header::Header;
+use crate::instance::Instance;
+use crate::builtin_objects::{bound_dict, container_receiver};
+
+mod part01;
+mod part02;
+pub(crate) use part01::*;
+pub use part02::*;

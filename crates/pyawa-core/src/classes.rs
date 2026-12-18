@@ -13,5 +13,16 @@
 //! **尚未接线**：`metaclass=`（非 `type` 的元类）、`__prepare__`、`__set_name__`
 //! （要描述符）、`__mro_entries__`（`AB-37` 的宿主类型继承那一侧）。
 
-include!("classes.rs.part01.rs");
-include!("classes.rs.part02.rs");
+use crate::HotId;
+use core::cell::Cell;
+use core::ptr::NonNull;
+use crate::builtin_objects::{BuiltinFunctionObject, DictObject};
+use crate::executor::{raise_builtin, ExecError};
+use crate::instance::Instance;
+use crate::type_object::TypeObject;
+use crate::{Frame, Header, NativeFn};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

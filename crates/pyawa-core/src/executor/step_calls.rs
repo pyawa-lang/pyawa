@@ -2,5 +2,10 @@
 //!
 //! 从 `execute` 的分派臂**原样搬来**；由 `executor.rs` 的分派按 opcode 组调用。
 
-include!("step_calls.rs.part01.rs");
-include!("step_calls.rs.part02.rs");
+use crate::HotId;
+use super::*;
+
+mod part01;
+mod part02;
+pub(crate) use part01::*;
+pub(crate) use part02::*;

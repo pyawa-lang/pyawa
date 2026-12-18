@@ -116,5 +116,12 @@ mod sort_state_tests {
     }
 }
 
-include!("key_store.rs.part01.rs");
-include!("key_store.rs.part02.rs");
+use core::cmp::Ordering;
+use crate::instance::Instance;
+use core::ptr::NonNull;
+use crate::Header;
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub(crate) use part02::*;

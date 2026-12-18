@@ -2,5 +2,9 @@
 //!
 //! 从单文件 `parser.rs` **原样搬来**；父模块 `pub(crate) use` 再导出。
 
-include!("atoms.rs.part01.rs");
-include!("atoms.rs.part02.rs");
+use super::*;
+
+mod part01;
+mod part02;
+pub(crate) use part01::*;
+pub(crate) use part02::*;

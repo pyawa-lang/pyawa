@@ -4,5 +4,16 @@
 //! * 仍在原处的被引用项：`bound_set`、`container_contains_native`、`tuple_clear`、`tuple_traverse` ✓；
 //! * `use` 块照抄原文件 ✓（`cargo fix` 随后删多余的 ✓），缺失项由自愈循环补 ✓。
 
-include!("set.rs.part01.rs");
-include!("set.rs.part02.rs");
+use crate::HotId;
+use core::cell::Cell;
+use crate::builtin_objects::{BuiltinFunctionObject, DictObject, ListObject, MethodObject, NativeFn, SetObject, TupleObject};
+use crate::executor::ExecError;
+use core::ptr::NonNull;
+use crate::header::Header;
+use crate::instance::Instance;
+use crate::builtin_objects::{bound_set, container_contains_native};
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub(crate) use part02::*;

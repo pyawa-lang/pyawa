@@ -73,5 +73,11 @@ mod tests {
         instance.release(value);
     }
 }
-include!("containers.rs.part01.rs");
-include!("containers.rs.part02.rs");
+use crate::HotId;
+use super::prelude::*;
+use super::*;
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub(crate) use part02::*;

@@ -3,5 +3,12 @@
 //! * 派发表 `bytes_method_native` **不搬** ✓（族之间的粘合层 ✓）；
 //! * 仍在原处的被引用项：`starts_ends_with` ✓。
 
-include!("bytes.rs.part01.rs");
-include!("bytes.rs.part02.rs");
+use core::ptr::NonNull;
+use crate::builtin_objects::starts_ends_with;
+use crate::header::Header;
+use crate::instance::Instance;
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub(crate) use part02::*;

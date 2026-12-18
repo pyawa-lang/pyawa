@@ -172,7 +172,7 @@ RESULT_DISCARD_NONRESULT_RHS = (
 #: **不是**"允许写"，是"阶段 1 之前的历史欠账 ＋ 非 Result 的合法写法"。
 RESULT_DISCARD_ALLOWED: tuple[tuple[str, str, str], ...] = (
     (
-        'crates/pyawa-core/src/executor/attribute.rs.part01.rs',
+        'crates/pyawa-core/src/executor/attribute/part01.rs',
         'Err(_) => None,',
         '非 `Raised` 变体（`Raised` 已在上一条臂显式还清）',
     ),
@@ -247,7 +247,7 @@ RESULT_DISCARD_ALLOWED: tuple[tuple[str, str, str], ...] = (
         '`ParseIntError`（无引用载荷）',
     ),
     (
-        'crates/pyawa-core/src/builtin_objects/callables.rs.part01.rs',
+        'crates/pyawa-core/src/builtin_objects/callables/part01.rs',
         'Err(_) => {}',
         '非 `Raised` 变体（`Raised` 已在上一条臂处理）',
     ),

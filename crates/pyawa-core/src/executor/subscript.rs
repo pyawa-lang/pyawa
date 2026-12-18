@@ -4,5 +4,18 @@
 //! * 仍在原处的被引用项：`builtin_type`、`exception_type`、`index_payload`、`is_type_object`、`new_exception_with_args`、`normalize_index`、`push`、`raise`、`raise_builtin`、`release`、`sequence_items`、`slice_bounds`、`slice_positions`、`values_equal` ✓；
 //! * `use` 块照抄原文件 ✓（`cargo fix` 随后删多余的 ✓），缺失项由自愈循环补 ✓。
 
-include!("subscript.rs.part01.rs");
-include!("subscript.rs.part02.rs");
+use crate::HotId;
+use crate::executor::{new_exception_with_args, normalize_index, raise, raise_builtin, release, scalar_index, sequence_items, slice_bounds, slice_positions};
+use crate::builtin_objects::{BytearrayObject, BytesObject};
+use crate::builtin_objects::DictObject;
+use crate::executor::ExecError;
+use crate::header::Header;
+use crate::instance::Instance;
+use crate::builtin_objects::ListObject;
+use core::ptr::NonNull;
+use crate::builtin_objects::TupleObject;
+
+mod part01;
+mod part02;
+pub(crate) use part01::*;
+pub use part02::*;

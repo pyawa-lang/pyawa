@@ -4,5 +4,18 @@
 //! * 仍在原处的被引用项：`execute`、`mounted_instance_dict`、`raise_builtin`、`read_file_through_fs`、`release`、`str_matches_public` ✓；
 //! * `use` 块照抄原文件 ✓（`cargo fix` 随后删多余的 ✓），缺失项由自愈循环补 ✓。
 
-include!("import.rs.part01.rs");
-include!("import.rs.part02.rs");
+use crate::HotId;
+use crate::executor::{mounted_instance_dict, read_file_through_fs};
+use crate::executor::Attribute;
+use crate::executor::ExecError;
+use crate::frame::Frame;
+use crate::header::Header;
+use crate::instance::Instance;
+use core::ptr::NonNull;
+use crate::builtin_objects::TupleObject;
+use crate::executor::attribute::attribute_lookup;
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

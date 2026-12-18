@@ -41,7 +41,7 @@ pub enum ExecOutcome<'a> {
 }
 
 /// 单条指令的结果。
-enum Step<'a> {
+pub(crate) enum Step<'a> {
     Continue,
     Return(Value<'a>),
     Yield(NonNull<Header>),

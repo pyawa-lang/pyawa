@@ -2,5 +2,9 @@
 //!
 //! 子模块看得见父模块的私有字段 ⇒ `use super::*;` 即可 ✓。
 
-include!("convert.rs.part01.rs");
-include!("convert.rs.part02.rs");
+use crate::HotId;
+use super::*;
+
+mod part01;
+mod part02;
+pub(crate) use part01::*;

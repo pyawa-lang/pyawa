@@ -2,5 +2,8 @@
 //!
 //! 子模块看得见父模块的私有字段 ⇒ `use super::*;` 即可 ✓。
 
-include!("alloc.rs.part01.rs");
-include!("alloc.rs.part02.rs");
+use crate::HotId;
+use super::*;
+
+mod part01;
+mod part02;

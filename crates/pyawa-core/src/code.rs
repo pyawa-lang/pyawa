@@ -4,5 +4,16 @@
 //! `co_positions()`／`_varname_from_oparg()`… 见 `SPEC-bytecode.md` §2.4）随编译管线一起补——
 //! 那需要值表示与容器，现在写会替 `SPEC-object-model.md` §12 做主。
 
-include!("code.rs.part01.rs");
-include!("code.rs.part02.rs");
+use crate::HotId;
+use core::cell::RefCell;
+use core::ptr::NonNull;
+use crate::value_tag::TaggedValue;
+use crate::header::Header;
+use crate::instance::Instance;
+use crate::py_object;
+use crate::type_object::Slots;
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub use part02::*;

@@ -4,5 +4,16 @@
 //! * 仍在原处的被引用项：`advance`、`builtin_type`、`exception_type`、`instance_attribute_set`、`instance_attributes`、`is_type_object`、`mounted_instance_dict`、`raise_builtin`、`release`、`str_matches_public`、`super_lookup` ✓；
 //! * `use` 块照抄原文件 ✓（`cargo fix` 随后删多余的 ✓），缺失项由自愈循环补 ✓。
 
-include!("attribute.rs.part01.rs");
-include!("attribute.rs.part02.rs");
+use crate::HotId;
+use crate::executor::{instance_attribute_set, instance_attributes, mounted_instance_dict, raise_builtin, super_lookup};
+use crate::executor::Attribute;
+use crate::executor::ExecError;
+use crate::header::Header;
+use crate::instance::Instance;
+use crate::builtin_objects::MethodObject;
+use core::ptr::NonNull;
+
+mod part01;
+mod part02;
+pub use part01::*;
+pub(crate) use part02::*;
