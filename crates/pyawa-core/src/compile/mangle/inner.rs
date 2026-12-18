@@ -1,16 +1,16 @@
-use super::*;
+use super::super::*;
 
 /// 一个改写上下文：当前类前缀 ＋ 免改写名单（PEP 695 类型参数名）。
 #[derive(Clone)]
-struct Context {
+pub(crate) struct Context {
     /// 类前缀（`"_C__"` 这种，**不含**被改写的名字后缀）；`None` ＝ 不在类定义里。
-    prefix: Option<String>,
+    pub(crate) prefix: Option<String>,
     /// 免改写名字（源码名精确匹配）：类型参数名。见模块注释。
-    exempt: Vec<String>,
+    pub(crate) exempt: Vec<String>,
 }
 
 impl Context {
-    fn root() -> Context {
+    pub(crate) fn root() -> Context {
         Context {
             prefix: None,
             exempt: Vec::new(),
@@ -18,7 +18,7 @@ impl Context {
     }
 
     /// 文本改写一个**标识符**（非标识符／不该改写的形态原样返回）。
-    fn mangle(&self, name: &str) -> String {
+    pub(crate) fn mangle(&self, name: &str) -> String {
         if self.exempt.iter().any(|item| item == name) {
             return name.to_owned();
         }
@@ -31,7 +31,7 @@ impl Context {
         format!("{prefix}{}", &name[2..])
     }
 
-    fn with_exempt(&self, names: impl IntoIterator<Item = String>) -> Context {
+    pub(crate) fn with_exempt(&self, names: impl IntoIterator<Item = String>) -> Context {
         let mut next = self.clone();
         next.exempt.extend(names);
         next
@@ -39,14 +39,14 @@ impl Context {
 }
 
 /// **入口**：改写一个模块（parse 的产物）里的所有私有名。
-pub(super) fn mangle_module(statements: &mut [Statement]) {
+pub(crate) fn mangle_module(statements: &mut [Statement]) {
     statements_in(&Context::root(), statements);
 }
 
 /// 类名前导下划线全剥掉后的前缀（`class __A_` ⇒ `"_A___"`）；类名全是下划线 ⇒ `None`。
 ///
 /// 结果直接拼在 `name[2..]` 前面：`_` ＋ 去前导的类名 ＋ `__`。
-pub(super) fn class_prefix(class_name: &str) -> Option<String> {
+pub(crate) fn class_prefix(class_name: &str) -> Option<String> {
     let stripped = class_name.trim_start_matches('_');
     if stripped.is_empty() {
         None
@@ -56,18 +56,18 @@ pub(super) fn class_prefix(class_name: &str) -> Option<String> {
 }
 
 /// 需不需要改写（`__spam`：≥2 前导下划线、**不以两个下划线结尾**）。
-fn needs_mangling(name: &str) -> bool {
+pub(crate) fn needs_mangling(name: &str) -> bool {
     name.starts_with("__") && !name.ends_with("__")
 }
 
 /// 一条语句块（同一作用域内的所有语句用同一个上下文）。
-fn statements_in(context: &Context, statements: &mut [Statement]) {
+pub(crate) fn statements_in(context: &Context, statements: &mut [Statement]) {
     for statement in statements {
         statement_in(context, statement);
     }
 }
 
-fn statement_in(context: &Context, statement: &mut Statement) {
+pub(crate) fn statement_in(context: &Context, statement: &mut Statement) {
     match statement {
         Statement::AssignChained { targets, value, .. } => {
             for target in targets {
@@ -364,7 +364,7 @@ fn statement_in(context: &Context, statement: &mut Statement) {
 }
 
 /// 一个形参：名字改写、注解用「注解上下文」、默认值用「外层上下文」。
-fn parameter_in(context: &Context, parameter: &mut Parameter) {
+pub(crate) fn parameter_in(context: &Context, parameter: &mut Parameter) {
     parameter.name = context.mangle(&parameter.name);
     if let Some(annotation) = &mut parameter.annotation {
         annotation_source_in(context, annotation);
@@ -375,7 +375,7 @@ fn parameter_in(context: &Context, parameter: &mut Parameter) {
 }
 
 /// PEP 695 类型参数：名字**不改写**（显示名；内部引用靠免改写名单），bound／default 走表达式。
-fn type_params_in(context: &Context, type_params: &mut [TypeParam]) {
+pub(crate) fn type_params_in(context: &Context, type_params: &mut [TypeParam]) {
     for type_param in type_params {
         if let Some(bound) = &mut type_param.bound {
             expression_in(context, bound);
@@ -386,13 +386,13 @@ fn type_params_in(context: &Context, type_params: &mut [TypeParam]) {
     }
 }
 
-fn annotation_source_in(context: &Context, annotation: &mut AnnotationSource) {
+pub(crate) fn annotation_source_in(context: &Context, annotation: &mut AnnotationSource) {
     if let AnnotationSource::Expression(expression) = annotation {
         expression_in(context, expression);
     }
 }
 
-fn for_target_in(context: &Context, target: &mut ForTarget) {
+pub(crate) fn for_target_in(context: &Context, target: &mut ForTarget) {
     match target {
         ForTarget::Name(name, _) => *name = context.mangle(name),
         ForTarget::Group(items, _) => {
@@ -412,7 +412,7 @@ fn for_target_in(context: &Context, target: &mut ForTarget) {
     }
 }
 
-fn comprehension_target_in(context: &Context, target: &mut ComprehensionTarget) {
+pub(crate) fn comprehension_target_in(context: &Context, target: &mut ComprehensionTarget) {
     match target {
         ComprehensionTarget::Name(name, _) => *name = context.mangle(name),
         ComprehensionTarget::Group(items, _) => {
@@ -432,7 +432,7 @@ fn comprehension_target_in(context: &Context, target: &mut ComprehensionTarget) 
     }
 }
 
-fn aug_target_in(context: &Context, target: &mut AugTarget) {
+pub(crate) fn aug_target_in(context: &Context, target: &mut AugTarget) {
     match target {
         AugTarget::Name(name, _) => *name = context.mangle(name),
         AugTarget::Attribute { object, name, .. } => {
@@ -448,7 +448,7 @@ fn aug_target_in(context: &Context, target: &mut AugTarget) {
     }
 }
 
-fn pattern_in(context: &Context, pattern: &mut Pattern) {
+pub(crate) fn pattern_in(context: &Context, pattern: &mut Pattern) {
     match pattern {
         Pattern::Literal(..) | Pattern::Wildcard(..) => {}
         Pattern::Value(expression, _) => expression_in(context, expression),
@@ -492,7 +492,7 @@ fn pattern_in(context: &Context, pattern: &mut Pattern) {
     }
 }
 
-fn fstring_parts_in(context: &Context, parts: &mut [FStringPart]) {
+pub(crate) fn fstring_parts_in(context: &Context, parts: &mut [FStringPart]) {
     for part in parts {
         if let FStringPart::Formatted {
             expression, spec, ..
@@ -506,14 +506,14 @@ fn fstring_parts_in(context: &Context, parts: &mut [FStringPart]) {
     }
 }
 
-fn lambda_body_in(context: &Context, body: &mut LambdaBody) {
+pub(crate) fn lambda_body_in(context: &Context, body: &mut LambdaBody) {
     match body {
         LambdaBody::Expression(expression) => expression_in(context, expression),
         LambdaBody::Statements(statements) => statements_in(context, statements),
     }
 }
 
-fn expression_in(context: &Context, expression: &mut Expression) {
+pub(crate) fn expression_in(context: &Context, expression: &mut Expression) {
     match expression {
         Expression::Name(name, _) => *name = context.mangle(name),
         Expression::Attribute(object, name, _) => {

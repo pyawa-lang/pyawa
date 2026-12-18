@@ -55,4 +55,5 @@ mod tests {
         assert!(BigInt::from_i64(1).divmod_floor(&BigInt::zero()).is_none());
     }
 }
-include!("bigint.rs.part01.rs");
+mod inner;
+pub use inner::*;

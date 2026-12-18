@@ -1,4 +1,5 @@
-fn step_get_iter<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, opcode_number: u8) -> Result<Step<'a>, ExecError> {
+use super::*;
+pub(super) fn step_get_iter<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, opcode_number: u8) -> Result<Step<'a>, ExecError> {
                     // 实测：GET_ITER 净 0（弹被迭代对象、压迭代器）；语义全在 `iter_value` 里
                     // （`itertools.islice` 一类走同一处实现 ⇒ 消息与行为不会分叉）
                     // **A-4 P3**：用户脚本 `__iter__` ⇒ 走挂起内核（操作数留在值栈上、memo 重放）。
@@ -61,7 +62,7 @@ fn step_get_iter<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, opcode_nu
     Ok(Step::Continue)
 }
 
-fn step_send<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, decoder: &mut Decoder, instruction: &Instruction, opcode_number: u8) -> Result<Step<'a>, ExecError> {
+pub(super) fn step_send<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, decoder: &mut Decoder, instruction: &Instruction, opcode_number: u8) -> Result<Step<'a>, ExecError> {
     let _ = instruction;
                     // 实测：`SEND delta` 净 0 —— 栈是 `[接收者, 送进去的值]`，
                     // 让出就压"让出的值"并**往下走**（下一条通常是 `YIELD_VALUE` 把它再让出去），

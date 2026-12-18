@@ -3,10 +3,10 @@ use pyawa_core::Instance;
 
 pub const NAME: &str = "_struct";
 
-const DOC: &str = "Pyawa 的 _struct 面（与参照同口径的 pack／unpack／Struct）";
+pub(crate) const DOC: &str = "Pyawa 的 _struct 面（与参照同口径的 pack／unpack／Struct）";
 
 #[derive(Clone, Copy, PartialEq)]
-enum Order {
+pub(crate) enum Order {
     /// `@`：原生字节序（本机 x86_64 ⇒ 小端 ✓）＋**原生对齐** ✓。
     Native,
     /// `=`：原生字节序 ＋ **无对齐** ✓。
@@ -15,7 +15,7 @@ enum Order {
     Big,
 }
 
-struct Field {
+pub(crate) struct Field {
     kind: char,
     count: usize,
     /// **单元素**宽度（标量 1／2／4／8 ✓；`s`／`p`／`x` 恒 1 ✓）。
@@ -26,13 +26,13 @@ struct Field {
     size: usize,
 }
 
-struct Format {
+pub(crate) struct Format {
     order: Order,
     fields: Vec<Field>,
     size: usize,
 }
 
-fn align_of(kind: char, native: bool) -> usize {
+pub(crate) fn align_of(kind: char, native: bool) -> usize {
     match kind {
         'x' | 'b' | 'B' | '?' | 's' | 'p' => 1,
         'h' | 'H' | 'e' => 2,
@@ -49,7 +49,7 @@ fn align_of(kind: char, native: bool) -> usize {
     }
 }
 
-fn size_of(kind: char, count: usize, native: bool) -> usize {
+pub(crate) fn size_of(kind: char, count: usize, native: bool) -> usize {
     match kind {
         'x' => count,
         's' | 'p' => count,
@@ -68,7 +68,7 @@ fn size_of(kind: char, count: usize, native: bool) -> usize {
     }
 }
 
-fn align_up(value: usize, alignment: usize) -> usize {
+pub(crate) fn align_up(value: usize, alignment: usize) -> usize {
     if alignment <= 1 {
         value
     } else {
@@ -76,7 +76,7 @@ fn align_up(value: usize, alignment: usize) -> usize {
     }
 }
 
-fn parse_format(instance: &Instance, text: &str) -> Result<Format, pyawa_core::ExecError> {
+pub(crate) fn parse_format(instance: &Instance, text: &str) -> Result<Format, pyawa_core::ExecError> {
     let mut chars = text.chars().peekable();
     let mut order = Order::Native;
     if let Some(&first) = chars.peek() {
@@ -171,7 +171,7 @@ fn parse_format(instance: &Instance, text: &str) -> Result<Format, pyawa_core::E
     })
 }
 
-fn put_uint(buffer: &mut [u8], offset: usize, size: usize, value: u64, big: bool) {
+pub(crate) fn put_uint(buffer: &mut [u8], offset: usize, size: usize, value: u64, big: bool) {
     for index in 0..size {
         let byte = ((value >> (index * 8)) & 0xff) as u8;
         if big {
@@ -182,7 +182,7 @@ fn put_uint(buffer: &mut [u8], offset: usize, size: usize, value: u64, big: bool
     }
 }
 
-fn get_uint(buffer: &[u8], offset: usize, size: usize, big: bool) -> u64 {
+pub(crate) fn get_uint(buffer: &[u8], offset: usize, size: usize, big: bool) -> u64 {
     let mut value = 0u64;
     for index in 0..size {
         let byte = if big {
@@ -195,14 +195,14 @@ fn get_uint(buffer: &[u8], offset: usize, size: usize, big: bool) -> u64 {
     value
 }
 
-fn as_int(instance: &Instance, object: NonNull<pyawa_core::Header>) -> Result<i64, pyawa_core::ExecError> {
+pub(crate) fn as_int(instance: &Instance, object: NonNull<pyawa_core::Header>) -> Result<i64, pyawa_core::ExecError> {
     let value = instance.int_of(object).and_then(|value| value.to_i64());
     value.ok_or_else(|| {
         instance.raise_builtin_error("ValueError", "required argument is not an integer")
     })
 }
 
-fn as_float(instance: &Instance, object: NonNull<pyawa_core::Header>) -> Result<f64, pyawa_core::ExecError> {
+pub(crate) fn as_float(instance: &Instance, object: NonNull<pyawa_core::Header>) -> Result<f64, pyawa_core::ExecError> {
     if let Some(value) = instance.float_value(object) {
         return Ok(value);
     }
@@ -212,7 +212,7 @@ fn as_float(instance: &Instance, object: NonNull<pyawa_core::Header>) -> Result<
     Err(instance.raise_builtin_error("ValueError", "required argument is not a float"))
 }
 
-fn range_check(
+pub(crate) fn range_check(
     instance: &Instance,
     value: i64,
     bits: u32,
@@ -233,7 +233,7 @@ fn range_check(
     }
 }
 
-fn pack_values(
+pub(crate) fn pack_values(
     instance: &Instance,
     format: &Format,
     values: &[NonNull<pyawa_core::Header>],
@@ -325,7 +325,7 @@ fn pack_values(
 }
 
 /// 一个字段吃几个实参 ✓（`s`／`p` 的 count 是字节宽度 ⇒ 恒 **1** 个 ✓）。
-fn item_count(field: &Field) -> usize {
+pub(crate) fn item_count(field: &Field) -> usize {
     if field.kind == 's' || field.kind == 'p' {
         1
     } else {
@@ -334,7 +334,7 @@ fn item_count(field: &Field) -> usize {
 }
 
 /// `s`／`p` 的每项偏移：`field.offset` ＋ 该项在字段内的字节偏移 ✓。
-fn field_offset_within(field: &Field, index: usize) -> usize {
+pub(crate) fn field_offset_within(field: &Field, index: usize) -> usize {
     match field.kind {
         // `s`／`p` 只吃 1 个实参（count 是字节宽度）⇒ 恒从字段起点开始 ✓。
         's' | 'p' => field.offset,
@@ -343,7 +343,7 @@ fn field_offset_within(field: &Field, index: usize) -> usize {
     }
 }
 
-fn unpack_values(
+pub(crate) fn unpack_values(
     instance: &Instance,
     format: &Format,
     buffer: &[u8],
@@ -388,7 +388,7 @@ fn unpack_values(
     Ok(values)
 }
 
-fn parse_into_format(
+pub(crate) fn parse_into_format(
     instance: &Instance,
     format: NonNull<pyawa_core::Header>,
 ) -> Result<Format, pyawa_core::ExecError> {
@@ -407,7 +407,7 @@ fn parse_into_format(
     ))
 }
 
-fn calcsize_native(
+pub(crate) fn calcsize_native(
     instance: &Instance,
     _bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -420,7 +420,7 @@ fn calcsize_native(
     Ok(instance.new_int(parsed.size as i64))
 }
 
-fn pack_native(
+pub(crate) fn pack_native(
     instance: &Instance,
     _bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -434,7 +434,7 @@ fn pack_native(
     Ok(instance.new_bytes(&bytes))
 }
 
-fn unpack_native(
+pub(crate) fn unpack_native(
     instance: &Instance,
     _bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -457,7 +457,7 @@ fn unpack_native(
     Ok(instance.new_tuple(values))
 }
 
-fn unpack_from_native(
+pub(crate) fn unpack_from_native(
     instance: &Instance,
     _bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -492,7 +492,7 @@ fn unpack_from_native(
     Ok(instance.new_tuple(values))
 }
 
-fn pack_into_native(
+pub(crate) fn pack_into_native(
     instance: &Instance,
     _bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -524,7 +524,7 @@ fn pack_into_native(
     Ok(instance.retain(instance.singletons().none()))
 }
 
-fn iter_unpack_native(
+pub(crate) fn iter_unpack_native(
     instance: &Instance,
     _bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -557,7 +557,7 @@ fn iter_unpack_native(
     Ok(instance.new_list(items))
 }
 
-fn clear_cache_native(
+pub(crate) fn clear_cache_native(
     instance: &Instance,
     _bound: Option<NonNull<pyawa_core::Header>>,
     _args: &[NonNull<pyawa_core::Header>],
@@ -569,7 +569,7 @@ fn clear_cache_native(
 
 /// 类方法原生：`self` 可能在 **`bound`**（属性通道 ✓）或 **`args[0]`**（建实例时的隐式调用 ✗）——
 /// 两条都接 ✓（照参照的 `__init__` 调用口径 ✓）。
-fn this_of<'a>(
+pub(crate) fn this_of<'a>(
     bound: Option<NonNull<pyawa_core::Header>>,
     args: &'a [NonNull<pyawa_core::Header>],
 ) -> Option<(NonNull<pyawa_core::Header>, &'a [NonNull<pyawa_core::Header>])> {
@@ -580,7 +580,7 @@ fn this_of<'a>(
 }
 
 /// `Struct.__init__(self, format)` ✓。
-fn struct_init_native(
+pub(crate) fn struct_init_native(
     instance: &Instance,
     bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -599,14 +599,14 @@ fn struct_init_native(
     Ok(instance.retain(instance.singletons().none()))
 }
 
-fn struct_format(instance: &Instance, this: NonNull<pyawa_core::Header>) -> Result<Format, pyawa_core::ExecError> {
+pub(crate) fn struct_format(instance: &Instance, this: NonNull<pyawa_core::Header>) -> Result<Format, pyawa_core::ExecError> {
     let Some(format) = instance.attribute_optional_of(this, "format")? else {
         return Err(instance.raise_builtin_error("TypeError", "Struct 实例缺少 format"));
     };
     parse_into_format(instance, format)
 }
 
-fn struct_pack_native(
+pub(crate) fn struct_pack_native(
     instance: &Instance,
     bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -620,7 +620,7 @@ fn struct_pack_native(
     Ok(instance.new_bytes(&bytes))
 }
 
-fn struct_unpack_native(
+pub(crate) fn struct_unpack_native(
     instance: &Instance,
     bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -646,7 +646,7 @@ fn struct_unpack_native(
     Ok(instance.new_tuple(values))
 }
 
-fn struct_unpack_from_native(
+pub(crate) fn struct_unpack_from_native(
     instance: &Instance,
     bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -684,7 +684,7 @@ fn struct_unpack_from_native(
     Ok(instance.new_tuple(values))
 }
 
-fn struct_pack_into_native(
+pub(crate) fn struct_pack_into_native(
     instance: &Instance,
     bound: Option<NonNull<pyawa_core::Header>>,
     args: &[NonNull<pyawa_core::Header>],
@@ -716,7 +716,7 @@ fn struct_pack_into_native(
     Ok(instance.retain(instance.singletons().none()))
 }
 
-fn register(
+pub(crate) fn register(
     instance: &Instance,
     namespace: NonNull<pyawa_core::Header>,
     name: &str,

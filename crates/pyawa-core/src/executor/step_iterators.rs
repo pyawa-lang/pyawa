@@ -4,7 +4,8 @@
 
 use crate::HotId;
 use super::*;
-include!("step_iterators.rs.part01.rs");
+mod inner;
+use inner::*;
 
 pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, decoder: &mut Decoder, instruction: &Instruction, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {

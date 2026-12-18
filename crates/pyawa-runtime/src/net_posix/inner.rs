@@ -1,3 +1,4 @@
+use super::*;
 use core::ffi::c_void;
 use pyawa_capabilities::net::{CapStatus, CpNetVtable, SocketHandle};
 use std::collections::HashMap;
@@ -6,12 +7,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 /// `send(2)` 的 `MSG_NOSIGNAL`（Linux 取值；本 crate 是平台集中点）。
-const MSG_NOSIGNAL: i32 = 0x4000;
+pub(crate) const MSG_NOSIGNAL: i32 = 0x4000;
 
 /// 内核 `struct pollfd`（`poll(2)` 的线形状；取值是**平台 ABI**，本 crate 是平台集中点 ✓）。
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct KernelPollFd {
+pub(crate) struct KernelPollFd {
     fd: RawFd,
     events: i16,
     revents: i16,
@@ -57,7 +58,7 @@ impl PosixNet {
     }
 
     /// 句柄 ⇒ 原始 `fd`；**已关／未知 ⇒ `None`**（`CP-18` 的 `EBADF` 形状由调用方给）。
-    fn fd_of(&self, handle: SocketHandle) -> Option<RawFd> {
+    pub(crate) fn fd_of(&self, handle: SocketHandle) -> Option<RawFd> {
         self.sockets
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -66,7 +67,7 @@ impl PosixNet {
     }
 
     /// 收下一枚新 `fd`，返回不透明句柄（`CP-31` 的句柄号段见模块文档）。
-    fn insert(&self, fd: OwnedFd) -> SocketHandle {
+    pub(crate) fn insert(&self, fd: OwnedFd) -> SocketHandle {
         let handle = self.next.fetch_add(1, Ordering::Relaxed);
         self.sockets
             .lock()
@@ -77,19 +78,19 @@ impl PosixNet {
 }
 
 /// 一次失败调用之后取宿主 `errno`（`std::io::Error::last_os_error` 直接读本线程 `errno`）。
-fn last_errno() -> i32 {
+pub(crate) fn last_errno() -> i32 {
     errno_of(&std::io::Error::last_os_error())
 }
 
 /// 把 `io::Error` 折成 `errno`：优先用宿主的原生值；没有原生值的借用 `EIO`（同 `fs_posix`）。
-fn errno_of(error: &std::io::Error) -> i32 {
+pub(crate) fn errno_of(error: &std::io::Error) -> i32 {
     match error.raw_os_error() {
         Some(value) => value,
         None => fallback_errno("EIO"),
     }
 }
 
-fn fallback_errno(name: &str) -> i32 {
+pub(crate) fn fallback_errno(name: &str) -> i32 {
     // 宿主 errno 表的**唯一真相**在 `pyawa_abi`（`CM-19`／`CM-20`）。
     pyawa_abi::platform_errno::HOST_ERRNO
         .iter()
@@ -98,11 +99,11 @@ fn fallback_errno(name: &str) -> i32 {
         .unwrap_or(0)
 }
 
-fn ebadf() -> i32 {
+pub(crate) fn ebadf() -> i32 {
     fallback_errno("EBADF")
 }
 
-fn eintr() -> i32 {
+pub(crate) fn eintr() -> i32 {
     fallback_errno("EINTR")
 }
 
@@ -111,7 +112,7 @@ fn eintr() -> i32 {
 /// `port`／`addr` 用**字节数组**而不是整数，避免主机字节序把网络序写反。
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct KernelSockaddrIn {
+pub(crate) struct KernelSockaddrIn {
     family: u16,
     port: [u8; 2],
     addr: [u8; 4],
@@ -120,7 +121,7 @@ struct KernelSockaddrIn {
 
 /// `CP-39` 的 v1 线格式 ⇒ 内核 `sockaddr_in`；**只有 `AF_INET` 在 v1 里**，
 /// 其它族按真实机器语义回 `EAFNOSUPPORT`（调用方据此走 `OSError`，`CP-6`）。
-fn sockaddr_in_of(family: i32, wire: &[u8]) -> Result<KernelSockaddrIn, i32> {
+pub(crate) fn sockaddr_in_of(family: i32, wire: &[u8]) -> Result<KernelSockaddrIn, i32> {
     if family != pyawa_capabilities::net::family::AF_INET {
         return Err(fallback_errno("EAFNOSUPPORT"));
     }
@@ -137,7 +138,7 @@ fn sockaddr_in_of(family: i32, wire: &[u8]) -> Result<KernelSockaddrIn, i32> {
 
 /// 内核 `sockaddr` 出参 ⇒ `CP-39` 线格式（两段式：`out_len` 回总长，`out` 只写 `min(总长, 容量)`）。
 #[allow(unsafe_code)]
-fn write_sockaddr_out(
+pub(crate) fn write_sockaddr_out(
     family: i32,
     port: [u8; 2],
     addr: [u8; 4],
@@ -745,7 +746,7 @@ extern "C" fn net_poll(
 }
 
 /// `timeout_ns` ⇒ `poll(2)` 的毫秒（**向上取整**：不许比请求更早返回；`< 0` ⇒ 无限）。
-fn timeout_ns_to_ms(timeout_ns: i64) -> i32 {
+pub(crate) fn timeout_ns_to_ms(timeout_ns: i64) -> i32 {
     if timeout_ns < 0 {
         return -1;
     }

@@ -1,7 +1,7 @@
 use core::cmp::Ordering;
 
 /// `hash` 用的模数：`2^61 - 1`（参照实现的 `_PyHASH_MODULUS`）。
-const HASH_MODULUS: u128 = (1u128 << 61) - 1;
+pub(crate) const HASH_MODULUS: u128 = (1u128 << 61) - 1;
 
 /// **`int` 的载荷**（`TS-45`）：小整数内联，大整数走堆上的 [`BigInt`]。
 ///
@@ -527,7 +527,7 @@ impl BigInt {
     }
 
     /// `& | ^` 的公共骨架：摊成同宽补码 ⇒ 逐 limb 运算 ⇒ 变回符号-幅值。
-    fn bitwise_with(&self, other: &Self, combine: fn(u32, u32) -> u32) -> Self {
+    pub(crate) fn bitwise_with(&self, other: &Self, combine: fn(u32, u32) -> u32) -> Self {
         // 多留一个 limb 装符号位（负数需要无限符号扩展）
         let width = self.limbs.len().max(other.limbs.len()) + 1;
         let left = self.to_twos_complement(width);
@@ -541,7 +541,7 @@ impl BigInt {
     }
 
     /// 摊成 `width` 个 limb 的补码（负数取反加一，在 `width` 位内回绕）。
-    fn to_twos_complement(&self, width: usize) -> Vec<u32> {
+    pub(crate) fn to_twos_complement(&self, width: usize) -> Vec<u32> {
         let mut limbs = vec![0u32; width];
         for (index, limb) in self.limbs.iter().enumerate().take(width) {
             limbs[index] = *limb;
@@ -562,7 +562,7 @@ impl BigInt {
     }
 
     /// 从补码变回符号-幅值（最高位为 1 ⇒ 负数，幅值 ＝ 取反加一）。
-    fn from_twos_complement(mut limbs: Vec<u32>) -> Self {
+    pub(crate) fn from_twos_complement(mut limbs: Vec<u32>) -> Self {
         let negative = limbs.last().is_some_and(|top| top & 0x8000_0000 != 0);
         if negative {
             let mut carry = 1u64;
@@ -578,7 +578,7 @@ impl BigInt {
     // ---- 内部：位与规范化 ----
 
     /// 去掉前导零并修正零的符号。
-    fn normalized(mut self) -> Self {
+    pub(crate) fn normalized(mut self) -> Self {
         while matches!(self.limbs.last(), Some(0)) {
             self.limbs.pop();
         }
@@ -629,7 +629,7 @@ impl BigInt {
     }
 
     /// 从 `shift` 位起往上的**连续位**（调用方保证不超过 64 位）。
-    fn top_bits_u64(&self, shift: u64) -> u64 {
+    pub(crate) fn top_bits_u64(&self, shift: u64) -> u64 {
         let mut out = 0u64;
         for index in (shift..self.bit_length()).rev() {
             out = (out << 1) | u64::from(self.bit(index));
@@ -637,12 +637,12 @@ impl BigInt {
         out
     }
 
-    fn any_bit_below(&self, shift: u64) -> bool {
+    pub(crate) fn any_bit_below(&self, shift: u64) -> bool {
         (0..shift).any(|index| self.bit(index))
     }
 
     /// 除以一个小除数（十进制转换用）：O(limbs)。
-    fn divmod_small(&self, divisor: u32) -> (Self, u32) {
+    pub(crate) fn divmod_small(&self, divisor: u32) -> (Self, u32) {
         let mut quotient = vec![0u32; self.limbs.len()];
         let mut remainder: u64 = 0;
         for index in (0..self.limbs.len()).rev() {
@@ -661,7 +661,7 @@ impl BigInt {
 // 量级运算（都按小端 `u32` 表，规范化由调用方负责）
 // --------------------------------------------------------------------------- #
 
-fn cmp_magnitude(left: &[u32], right: &[u32]) -> Ordering {
+pub(crate) fn cmp_magnitude(left: &[u32], right: &[u32]) -> Ordering {
     let left = trim(left);
     let right = trim(right);
     if left.len() != right.len() {
@@ -675,7 +675,7 @@ fn cmp_magnitude(left: &[u32], right: &[u32]) -> Ordering {
     Ordering::Equal
 }
 
-fn trim(limbs: &[u32]) -> &[u32] {
+pub(crate) fn trim(limbs: &[u32]) -> &[u32] {
     let mut end = limbs.len();
     while end > 0 && limbs[end - 1] == 0 {
         end -= 1;
@@ -683,7 +683,7 @@ fn trim(limbs: &[u32]) -> &[u32] {
     &limbs[..end]
 }
 
-fn add_magnitude(left: &[u32], right: &[u32]) -> Vec<u32> {
+pub(crate) fn add_magnitude(left: &[u32], right: &[u32]) -> Vec<u32> {
     let length = left.len().max(right.len());
     let mut out = Vec::with_capacity(length + 1);
     let mut carry: u64 = 0;
@@ -701,7 +701,7 @@ fn add_magnitude(left: &[u32], right: &[u32]) -> Vec<u32> {
 }
 
 /// `left - right`；调用方保证 `left >= right`。
-fn sub_magnitude(left: &[u32], right: &[u32]) -> Vec<u32> {
+pub(crate) fn sub_magnitude(left: &[u32], right: &[u32]) -> Vec<u32> {
     let mut out = Vec::with_capacity(left.len());
     let mut borrow: i64 = 0;
     for index in 0..left.len() {
@@ -717,7 +717,7 @@ fn sub_magnitude(left: &[u32], right: &[u32]) -> Vec<u32> {
     out
 }
 
-fn shl1_magnitude(limbs: &mut Vec<u32>) {
+pub(crate) fn shl1_magnitude(limbs: &mut Vec<u32>) {
     let mut carry = 0u32;
     for limb in limbs.iter_mut() {
         let next = *limb >> 31;
@@ -730,7 +730,7 @@ fn shl1_magnitude(limbs: &mut Vec<u32>) {
 }
 
 /// 截断除法（商向零取整、余数跟被除数同号）＋ `floor` 修正交给调用方。
-fn divmod_trunc(dividend: &BigInt, divisor: &BigInt) -> (BigInt, BigInt) {
+pub(crate) fn divmod_trunc(dividend: &BigInt, divisor: &BigInt) -> (BigInt, BigInt) {
     let numerator = &dividend.limbs;
     let denominator = trim(&divisor.limbs);
     debug_assert!(!denominator.is_empty(), "除零在调用点已拦");
@@ -764,7 +764,7 @@ fn divmod_trunc(dividend: &BigInt, divisor: &BigInt) -> (BigInt, BigInt) {
     )
 }
 
-fn mul_small_into(limbs: &mut Vec<u32>, factor: u32) {
+pub(crate) fn mul_small_into(limbs: &mut Vec<u32>, factor: u32) {
     let mut carry: u64 = 0;
     for limb in limbs.iter_mut() {
         let product = u64::from(*limb) * u64::from(factor) + carry;
@@ -776,7 +776,7 @@ fn mul_small_into(limbs: &mut Vec<u32>, factor: u32) {
     }
 }
 
-fn add_small_into(limbs: &mut Vec<u32>, addend: u32) {
+pub(crate) fn add_small_into(limbs: &mut Vec<u32>, addend: u32) {
     let mut carry = u64::from(addend);
     let mut index = 0;
     while carry != 0 {

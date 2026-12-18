@@ -118,4 +118,5 @@ mod tests {
         assert!(method.names.iter().any(|name| name == "_M__x"));
     }
 }
-include!("mangle.rs.part01.rs");
+mod inner;
+pub(crate) use inner::*;

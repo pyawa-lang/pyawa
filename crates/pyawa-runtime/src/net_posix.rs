@@ -91,6 +91,9 @@ mod sys {
 }
 
 #[cfg(test)]
+use pyawa_capabilities::net::CpNetVtable;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -113,4 +116,5 @@ mod tests {
         assert!(table.poll.is_some(), "`poll` 槽（T-CP-3 的底座）本片已实现");
     }
 }
-include!("net_posix.rs.part01.rs");
+mod inner;
+pub use inner::*;

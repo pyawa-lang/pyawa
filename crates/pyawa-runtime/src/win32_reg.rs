@@ -97,4 +97,5 @@ mod sys {
 // 实参读取（与 stdlib 的 clinic 口径同形：整数/字符串；kwargs 不支持）
 // --------------------------------------------------------------------------- //
 
-include!("win32_reg.rs.part01.rs");
+mod inner;
+pub use inner::*;

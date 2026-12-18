@@ -11,4 +11,5 @@
 //! * `e`（半精度）未接 ✗ —— 按参照口径报 `bad char in struct format` ✓（不静默给错值 ✗）；
 //! * `@` 的原生对齐按 **x86_64 Linux** 算 ✓（`l`／`L` ＝ 8 ✓、`n`／`N`／`P` ＝ 8 ✓）。
 
-include!("struct_module.rs.part01.rs");
+mod inner;
+pub use inner::*;

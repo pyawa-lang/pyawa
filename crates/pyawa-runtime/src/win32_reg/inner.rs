@@ -1,3 +1,4 @@
+use super::*;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashMap;
@@ -7,27 +8,27 @@ use std::sync::Mutex;
 use pyawa_core::{BuiltinFunctionObject, ExecError, Header, Instance};
 
 /// Win32 注册表句柄（`HKEY`；64 位下是指针宽度）。
-type Hkey = isize;
+pub(crate) type Hkey = isize;
 
 /// 预定义根键（`winreg` 模块常量已在 stdlib 桩里登记；这里只需认出它们）。
-fn predefined(value: i64) -> Option<Hkey> {
+pub(crate) fn predefined(value: i64) -> Option<Hkey> {
     matches!(value, 0x8000_0000..=0x8000_0004).then_some((value as u32 as i32) as Hkey)
 }
 
-const KEY_READ: u32 = 0x20019;
-const KEY_ALL_ACCESS: u32 = 0xF003F;
-const REG_SZ: u32 = 1;
-const REG_EXPAND_SZ: u32 = 2;
-const REG_BINARY: u32 = 3;
-const REG_DWORD: u32 = 4;
-const REG_MULTI_SZ: u32 = 7;
-const REG_QWORD: u32 = 11;
+pub(crate) const KEY_READ: u32 = 0x20019;
+pub(crate) const KEY_ALL_ACCESS: u32 = 0xF003F;
+pub(crate) const REG_SZ: u32 = 1;
+pub(crate) const REG_EXPAND_SZ: u32 = 2;
+pub(crate) const REG_BINARY: u32 = 3;
+pub(crate) const REG_DWORD: u32 = 4;
+pub(crate) const REG_MULTI_SZ: u32 = 7;
+pub(crate) const REG_QWORD: u32 = 11;
 
 /// `ERROR_MORE_DATA`：两段式调用的"先问大小"阶段，Windows 常以它表示"再给缓冲"。
-const ERROR_MORE_DATA: i32 = 234;
+pub(crate) const ERROR_MORE_DATA: i32 = 234;
 
 /// **错误码 → 异常**（常用三种；其余一律 `OSError`，消息带 `[WinError n]`）。
-fn raise_win(instance: &Instance, code: i32) -> ExecError {
+pub(crate) fn raise_win(instance: &Instance, code: i32) -> ExecError {
     let name = match code {
         2 | 3 | 1168 => "FileNotFoundError",
         5 => "PermissionError",
@@ -37,14 +38,14 @@ fn raise_win(instance: &Instance, code: i32) -> ExecError {
 }
 
 /// 打开键的旁表（`CP-31` 的"provider 自管号段"；从 1 起）。
-static KEYS: Mutex<Option<HashMap<u64, Hkey>>> = Mutex::new(None);
-static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
+pub(crate) static KEYS: Mutex<Option<HashMap<u64, Hkey>>> = Mutex::new(None);
+pub(crate) static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
 
-fn table() -> std::sync::MutexGuard<'static, Option<HashMap<u64, Hkey>>> {
+pub(crate) fn table() -> std::sync::MutexGuard<'static, Option<HashMap<u64, Hkey>>> {
     KEYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn store(hkey: Hkey) -> i64 {
+pub(crate) fn store(hkey: Hkey) -> i64 {
     let id = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
     table()
         .get_or_insert_with(HashMap::new)
@@ -52,7 +53,7 @@ fn store(hkey: Hkey) -> i64 {
     id as i64
 }
 
-fn handle_of(instance: &Instance, value: i64) -> Result<Hkey, ExecError> {
+pub(crate) fn handle_of(instance: &Instance, value: i64) -> Result<Hkey, ExecError> {
     if let Some(hkey) = predefined(value) {
         return Ok(hkey);
     }
@@ -63,17 +64,17 @@ fn handle_of(instance: &Instance, value: i64) -> Result<Hkey, ExecError> {
     Ok(hkey)
 }
 
-fn release_key(value: i64) -> Option<Hkey> {
+pub(crate) fn release_key(value: i64) -> Option<Hkey> {
     let key = u64::try_from(value).ok()?;
     table().as_mut().and_then(|keys| keys.remove(&key))
 }
 
 /// UTF-8 `str` ⇒ NUL 结尾 UTF-16（Win32 宽字符 API）。
-fn wide(text: &str) -> Vec<u16> {
+pub(crate) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(core::iter::once(0)).collect()
 }
 
-fn wide_bytes(text: &str) -> Vec<u8> {
+pub(crate) fn wide_bytes(text: &str) -> Vec<u8> {
     let units = wide(text);
     let mut bytes = Vec::with_capacity(units.len() * 2);
     for unit in units {
@@ -83,7 +84,7 @@ fn wide_bytes(text: &str) -> Vec<u8> {
 }
 
 /// UTF-16LE 字节 ⇒ `str`（去掉末尾 NUL；`REG_MULTI_SZ` 由调用方先切段）。
-fn decode_utf16_le(bytes: &[u8]) -> String {
+pub(crate) fn decode_utf16_le(bytes: &[u8]) -> String {
     let mut units: Vec<u16> = bytes
         .chunks_exact(2)
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
@@ -98,7 +99,7 @@ fn decode_utf16_le(bytes: &[u8]) -> String {
 // Win32 FFI（`advapi32`；本 crate 是平台集中点）
 // --------------------------------------------------------------------------- //
 
-fn reject_kwargs(instance: &Instance, name: &str, kwargs: &[(NonNull<Header>, NonNull<Header>)]) -> Result<(), ExecError> {
+pub(crate) fn reject_kwargs(instance: &Instance, name: &str, kwargs: &[(NonNull<Header>, NonNull<Header>)]) -> Result<(), ExecError> {
     if kwargs.is_empty() {
         return Ok(());
     }
@@ -108,7 +109,7 @@ fn reject_kwargs(instance: &Instance, name: &str, kwargs: &[(NonNull<Header>, No
     ))
 }
 
-fn arg<'a>(
+pub(crate) fn arg<'a>(
     instance: &Instance,
     name: &str,
     args: &'a [NonNull<Header>],
@@ -119,7 +120,7 @@ fn arg<'a>(
     })
 }
 
-fn int_arg(
+pub(crate) fn int_arg(
     instance: &Instance,
     name: &str,
     args: &[NonNull<Header>],
@@ -131,7 +132,7 @@ fn int_arg(
     })
 }
 
-fn optional_int_arg(
+pub(crate) fn optional_int_arg(
     instance: &Instance,
     name: &str,
     args: &[NonNull<Header>],
@@ -146,7 +147,7 @@ fn optional_int_arg(
     }
 }
 
-fn str_arg(
+pub(crate) fn str_arg(
     instance: &Instance,
     name: &str,
     args: &[NonNull<Header>],
@@ -166,7 +167,7 @@ fn str_arg(
 // --------------------------------------------------------------------------- //
 
 #[allow(unsafe_code)]
-unsafe fn open_key(
+pub(crate) unsafe fn open_key(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -188,7 +189,7 @@ unsafe fn open_key(
 }
 
 #[allow(unsafe_code)]
-unsafe fn open_key_ex(
+pub(crate) unsafe fn open_key_ex(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -199,7 +200,7 @@ unsafe fn open_key_ex(
 }
 
 #[allow(unsafe_code)]
-unsafe fn create_key(
+pub(crate) unsafe fn create_key(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -232,7 +233,7 @@ unsafe fn create_key(
 }
 
 #[allow(unsafe_code)]
-unsafe fn create_key_ex(
+pub(crate) unsafe fn create_key_ex(
     instance: &Instance,
     bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -244,7 +245,7 @@ unsafe fn create_key_ex(
 }
 
 #[allow(unsafe_code)]
-unsafe fn close_key(
+pub(crate) unsafe fn close_key(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -264,7 +265,7 @@ unsafe fn close_key(
 }
 
 #[allow(unsafe_code)]
-unsafe fn flush_key(
+pub(crate) unsafe fn flush_key(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -281,7 +282,7 @@ unsafe fn flush_key(
 }
 
 /// 把 Python 值编码成注册表数据（`type` 的 winreg 常量）。
-fn encode_value(
+pub(crate) fn encode_value(
     instance: &Instance,
     ty: i64,
     value: NonNull<Header>,
@@ -337,7 +338,7 @@ fn encode_value(
 }
 
 #[allow(unsafe_code)]
-unsafe fn set_value_ex(
+pub(crate) unsafe fn set_value_ex(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -369,7 +370,7 @@ unsafe fn set_value_ex(
 }
 
 #[allow(unsafe_code)]
-unsafe fn set_value(
+pub(crate) unsafe fn set_value(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -398,7 +399,7 @@ unsafe fn set_value(
 }
 
 /// 按 winreg 常量解码注册表数据（`REG_*`）。
-fn decode_value(
+pub(crate) fn decode_value(
     instance: &Instance,
     ty: u32,
     bytes: &[u8],
@@ -446,7 +447,7 @@ fn decode_value(
 
 /// 读一个值（两段式：先问长度，再读缓冲）。
 #[allow(unsafe_code)]
-fn read_value(
+pub(crate) fn read_value(
     instance: &Instance,
     hkey: Hkey,
     value_name: &str,
@@ -490,7 +491,7 @@ fn read_value(
 }
 
 #[allow(unsafe_code)]
-unsafe fn query_value_ex(
+pub(crate) unsafe fn query_value_ex(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -504,7 +505,7 @@ unsafe fn query_value_ex(
 }
 
 #[allow(unsafe_code)]
-unsafe fn query_value(
+pub(crate) unsafe fn query_value(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -517,7 +518,7 @@ unsafe fn query_value(
 }
 
 #[allow(unsafe_code)]
-unsafe fn enum_key(
+pub(crate) unsafe fn enum_key(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -558,7 +559,7 @@ unsafe fn enum_key(
 }
 
 #[allow(unsafe_code)]
-unsafe fn enum_value(
+pub(crate) unsafe fn enum_value(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -621,7 +622,7 @@ unsafe fn enum_value(
 }
 
 #[allow(unsafe_code)]
-unsafe fn delete_value(
+pub(crate) unsafe fn delete_value(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -640,7 +641,7 @@ unsafe fn delete_value(
 }
 
 #[allow(unsafe_code)]
-unsafe fn delete_key(
+pub(crate) unsafe fn delete_key(
     instance: &Instance,
     _bound: Option<NonNull<Header>>,
     args: &[NonNull<Header>],
@@ -663,7 +664,7 @@ unsafe fn delete_key(
 // --------------------------------------------------------------------------- //
 
 /// 造一个 `builtin_function_or_method`（与 stdlib 的 `make_native` 同形）。
-fn native(instance: &Instance, name: &str, function: pyawa_core::NativeFn) -> NonNull<Header> {
+pub(crate) fn native(instance: &Instance, name: &str, function: pyawa_core::NativeFn) -> NonNull<Header> {
     let ty = instance
         .type_named("builtin_function_or_method")
         .expect("builtin_function_or_method 在引导期已登记");
@@ -676,7 +677,7 @@ fn native(instance: &Instance, name: &str, function: pyawa_core::NativeFn) -> No
 }
 
 /// 本 crate 提供的真实面（名字 ⇒ native）。
-const FUNCTIONS: &[(&str, pyawa_core::NativeFn)] = &[
+pub(crate) const FUNCTIONS: &[(&str, pyawa_core::NativeFn)] = &[
     ("OpenKey", open_key),
     ("OpenKeyEx", open_key_ex),
     ("CreateKey", create_key),
