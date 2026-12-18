@@ -1,3 +1,13 @@
+use cranelift::codegen::ir::UserFuncName;
+use cranelift::prelude::*;
+use cranelift_frontend::FunctionBuilderContext;
+use cranelift_jit::JITModule;
+use cranelift_module::{FuncId, Linkage, Module};
+
+use crate::analysis::analyze;
+use crate::predicate::{BlockReason, Plan};
+
+use super::emit::build_function;
 /// 编译一份 [`Plan`]：成功返回函数号与机器码字节数。
 ///
 /// `token` 只用来给函数起唯一名字（同一 `code object` 只编译一次）。

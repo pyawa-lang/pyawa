@@ -18,27 +18,33 @@
 //! 循环回边会调一次 Rust 侧的不透明回调（唯一用途是问 `Instance::interrupted()`）；
 //! 生成代码手里只有一个**不透明指针**，不碰 `Instance`／`Header` 的任何布局（`OM-6`）。
 
-include!("codegen.rs.part01.rs");
-include!("codegen.rs.part02.rs");
-include!("codegen.rs.part03.rs");
-include!("codegen.rs.part04.rs");
-include!("codegen.rs.part05.rs");
-include!("codegen.rs.part06.rs");
-include!("codegen.rs.part07.rs");
-include!("codegen.rs.part08.rs");
-include!("codegen.rs.part09.rs");
-include!("codegen.rs.part10.rs");
-include!("codegen.rs.part11.rs");
-include!("codegen.rs.part12.rs");
-include!("codegen.rs.part13.rs");
-include!("codegen.rs.part14.rs");
-include!("codegen.rs.part15.rs");
-include!("codegen.rs.part16.rs");
-include!("codegen.rs.part17.rs");
-include!("codegen.rs.part18.rs");
-include!("codegen.rs.part19.rs");
-include!("codegen.rs.part20.rs");
-include!("codegen.rs.part21.rs");
-include!("codegen.rs.part22.rs");
-include!("codegen.rs.part23.impl01.rs");
-include!("codegen.rs.part23.impl02.rs");
+use std::collections::{HashMap, HashSet};
+
+use cranelift::codegen::ir::{FuncRef, MemFlagsData, SigRef};
+use cranelift::prelude::*;
+use cranelift_frontend::{FunctionBuilder, Variable};
+use pyawa_core::decode::Instruction;
+use pyawa_core::opcode::{self, get_cmp_op, get_nb_ops};
+use crate::analysis::Analysis;
+use crate::predicate::{BlockReason, Plan};
+use crate::call::{CALL_SCRATCH, TAG_BOOL, TAG_FALLBACK, TAG_INT, TAG_OBJECT};
+
+/// 种类字：精确 `int`。
+const KIND_INT: i64 = 0;
+/// 种类字：`bool`。
+const KIND_BOOL: i64 = 1;
+/// 种类字：这个局部槽**还没绑定**（读它 ⇒ 回落，让解释器抛 `UnboundLocalError`）。
+const KIND_UNBOUND: i64 = 2;
+/// 种类字：对象句柄（载荷是 `NonNull<Header>` 的地址；只供 `LOAD_ATTR` 用）。
+const KIND_OBJECT: i64 = 3;
+/// 召唤协议里的 NULL 占位（`PUSH_NULL`；只用于尾调用栈形状）。
+const KIND_NULL: i64 = 4;
+/// 纯内建调用 token（载荷是 intrinsic id）。
+const KIND_INTRINSIC: i64 = 5;
+
+
+mod compile;
+mod emit;
+mod vars;
+
+pub use compile::compile;

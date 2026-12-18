@@ -1,5 +1,11 @@
+mod impl01;
+mod impl02;
+
+use super::*;
+use super::vars::Vars;
+
 /// 生成整函数的 IR。
-fn build_function(
+pub(super) fn build_function(
     func: &mut cranelift::codegen::ir::Function,
     builder_context: &mut FunctionBuilderContext,
     target: cranelift::codegen::isa::TargetFrontendConfig,
@@ -250,5 +256,31 @@ fn build_function(
     emitter.builder.seal_all_blocks();
     emitter.builder.finalize(target);
     Ok(())
+}
+
+
+/// IR 生成器（把 `builder` 与形状数据绑在一起，省掉一长串参数）。
+struct Emitter<'a, 'b> {
+    builder: FunctionBuilder<'a>,
+    vars: Vars,
+    plan: &'b Plan,
+    blocks: HashMap<usize, Block>,
+    bail: Block,
+    interrupt_signature: SigRef,
+    attr_func: FuncRef,
+    store_func: FuncRef,
+    call_func: FuncRef,
+    call_value_func: FuncRef,
+    return_object_func: FuncRef,
+    method_func: FuncRef,
+    method_len_func: FuncRef,
+    subscr_func: FuncRef,
+    iter_func: FuncRef,
+    store_subscr_func: FuncRef,
+    intrinsic_func: FuncRef,
+    intrinsics: &'b std::collections::HashMap<usize, u8>,
+    locals_ptr: Value,
+    kinds_ptr: Value,
+    trusted: MemFlagsData,
 }
 

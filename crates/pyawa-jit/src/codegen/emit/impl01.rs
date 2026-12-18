@@ -1,16 +1,18 @@
+use super::*;
+
 impl Emitter<'_, '_> {
-    fn total_locals(&self) -> usize {
+    pub(super) fn total_locals(&self) -> usize {
         self.plan.nlocals + self.plan.extra_locals
     }
 
     /// 压一个值对到操作数栈的第 `sp` 槽。
-    fn push(&mut self, sp: usize, payload: Value, kind: Value) {
+    pub(super) fn push(&mut self, sp: usize, payload: Value, kind: Value) {
         self.builder.def_var(self.vars.stack_payload[sp], payload);
         self.builder.def_var(self.vars.stack_kind[sp], kind);
     }
 
     /// 从操作数栈顶（第 `sp - 1` 槽）取一个值对。
-    fn pop(&mut self, sp: usize) -> (Value, Value) {
+    pub(super) fn pop(&mut self, sp: usize) -> (Value, Value) {
         (
             self.builder.use_var(self.vars.stack_payload[sp - 1]),
             self.builder.use_var(self.vars.stack_kind[sp - 1]),
@@ -18,12 +20,12 @@ impl Emitter<'_, '_> {
     }
 
     /// 种类字常量（`0`／`1`）。
-    fn kind(&mut self, kind: i64) -> Value {
+    pub(super) fn kind(&mut self, kind: i64) -> Value {
         self.builder.ins().iconst(types::I64, kind)
     }
 
     /// 读局部槽：先查种类字，`2`（未绑定）⇒ 跳到 bail。
-    fn load_local(&mut self, sp: usize, slot: usize) {
+    pub(super) fn load_local(&mut self, sp: usize, slot: usize) {
         let kind = self.builder.use_var(self.vars.local_kind[slot]);
         let unbound = self.kind(KIND_UNBOUND);
         let is_unbound = self.builder.ins().icmp(IntCC::Equal, kind, unbound);
@@ -35,21 +37,21 @@ impl Emitter<'_, '_> {
     }
 
     /// 写局部槽：载荷与种类字一起落。
-    fn store_local(&mut self, sp: usize, slot: usize) {
+    pub(super) fn store_local(&mut self, sp: usize, slot: usize) {
         let (payload, kind) = self.pop(sp);
         self.builder.def_var(self.vars.local_payload[slot], payload);
         self.builder.def_var(self.vars.local_kind[slot], kind);
     }
 
     /// 条件为真 ⇒ 跳到 bail（守卫失败，整帧交回解释器）。
-    fn bail_if(&mut self, condition: Value) {
+    pub(super) fn bail_if(&mut self, condition: Value) {
         let ok = self.builder.create_block();
         self.builder.ins().brif(condition, self.bail, &[], ok, &[]);
         self.builder.switch_to_block(ok);
     }
 
     /// 整数运算的操作数只接 `int`/`bool`（kind 0/1）；对象/未绑定一律回落。
-    fn ensure_intlike(&mut self, kind: Value) {
+    pub(super) fn ensure_intlike(&mut self, kind: Value) {
         let zero = self.builder.ins().iconst(types::I64, 0);
         let one = self.builder.ins().iconst(types::I64, 1);
         let a = self.builder.ins().icmp(IntCC::Equal, kind, zero);
@@ -61,7 +63,7 @@ impl Emitter<'_, '_> {
     }
 
     /// 只接**精确 int**（`bool` 也不算；`STORE_ATTR` 的值不能把 `True` 写成 `1`）。
-    fn ensure_int(&mut self, kind: Value) {
+    pub(super) fn ensure_int(&mut self, kind: Value) {
         let zero = self.kind(0);
         let ok = self.builder.ins().icmp(IntCC::Equal, kind, zero);
         let one8 = self.builder.ins().iconst(types::I8, 1);
@@ -70,7 +72,7 @@ impl Emitter<'_, '_> {
     }
 
     /// `LOAD_ATTR` 的 base 必须是对象句柄。
-    fn ensure_object(&mut self, kind: Value) {
+    pub(super) fn ensure_object(&mut self, kind: Value) {
         let object = self.kind(KIND_OBJECT);
         let ok = self.builder.ins().icmp(IntCC::Equal, kind, object);
         let one8 = self.builder.ins().iconst(types::I8, 1);
@@ -79,7 +81,7 @@ impl Emitter<'_, '_> {
     }
 
     /// 纯内建 `len`/`abs`：调用 helper，把 int 结果压回 callable 槽；无副作用。
-    fn emit_method_len_tail(&mut self, sp: usize, name_index: usize) -> Result<(), BlockReason> {
+    pub(super) fn emit_method_len_tail(&mut self, sp: usize, name_index: usize) -> Result<(), BlockReason> {
         let object_slot = sp - 1;
         let object_payload = self.builder.use_var(self.vars.stack_payload[object_slot]);
         let object_kind = self.builder.use_var(self.vars.stack_kind[object_slot]);
@@ -108,7 +110,7 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    fn emit_mul_len_tail(
+    pub(super) fn emit_mul_len_tail(
         &mut self,
         instruction: &Instruction,
         sp: usize,
@@ -136,7 +138,7 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    fn emit_add_len_tail(
+    pub(super) fn emit_add_len_tail(
         &mut self,
         instruction: &Instruction,
         sp: usize,
@@ -165,7 +167,7 @@ impl Emitter<'_, '_> {
     }
 
     /// `COMPARE_OP` 统一走 intrinsic helper（int/bool 与精确 str；其它对象回落）。
-    fn emit_compare_intrinsic(
+    pub(super) fn emit_compare_intrinsic(
         &mut self,
         id: u8,
         left: Value,
@@ -192,7 +194,7 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    fn emit_intrinsic(&mut self, intrinsic: u8, sp: usize) -> Result<(), BlockReason> {
+    pub(super) fn emit_intrinsic(&mut self, intrinsic: u8, sp: usize) -> Result<(), BlockReason> {
         let arity = crate::predicate::intrinsic_arity(intrinsic);
         if sp < arity + 2 {
             return Err(BlockReason::Malformed);
@@ -249,7 +251,7 @@ impl Emitter<'_, '_> {
     }
 
     /// `NB_SUBSCR`：只读 list/tuple 的精确 int 元素（失败整帧回落）。
-    fn emit_subscr(
+    pub(super) fn emit_subscr(
         &mut self,
         container: Value,
         container_kind: Value,
@@ -287,7 +289,7 @@ impl Emitter<'_, '_> {
     /// Python `//` 与 `%`：向负无穷取整，余数符号跟除数。
     ///
     /// `i64::MIN / -1` 会让 `sdiv` 硬件 trap，除零要抛 `ZeroDivisionError` ⇒ 这两种都回落。
-    fn emit_divmod(&mut self, left: Value, right: Value, want_quotient: bool) -> Value {
+    pub(super) fn emit_divmod(&mut self, left: Value, right: Value, want_quotient: bool) -> Value {
         let zero = self.builder.ins().iconst(types::I64, 0);
         let div_zero = self.builder.ins().icmp(IntCC::Equal, right, zero);
         self.bail_if(div_zero);
@@ -315,7 +317,7 @@ impl Emitter<'_, '_> {
     }
 
     /// Python 移位。移位量不在 `0..63`，或左移结果装不进 `i64` ⇒ 回落（大整数）。
-    fn emit_shift(&mut self, left: Value, right: Value, leftward: bool) -> Value {
+    pub(super) fn emit_shift(&mut self, left: Value, right: Value, leftward: bool) -> Value {
         let zero = self.builder.ins().iconst(types::I64, 0);
         let limit = self.builder.ins().iconst(types::I64, 63);
         let negative = self.builder.ins().icmp(IntCC::SignedLessThan, right, zero);
@@ -334,7 +336,7 @@ impl Emitter<'_, '_> {
     }
 
     /// 溢出（`s*_overflow` 的第二返回值非 0）⇒ 跳到 bail。
-    fn guard_overflow(&mut self, overflow: Value) {
+    pub(super) fn guard_overflow(&mut self, overflow: Value) {
         let zero = self.builder.ins().iconst(types::I8, 0);
         let overflowed = self.builder.ins().icmp(IntCC::NotEqual, overflow, zero);
         let ok = self.builder.create_block();
@@ -343,7 +345,7 @@ impl Emitter<'_, '_> {
     }
 
     /// 回边中断轮询：调一次不透明回调，非 0 ⇒ 跳到 bail（解释器立刻抛 `Interrupted`）。
-    fn guard_interrupt(&mut self) {
+    pub(super) fn guard_interrupt(&mut self) {
         let context = self.builder.use_var(self.vars.ctx);
         let callback = self.builder.use_var(self.vars.interrupt);
         let call = self.builder.ins().call_indirect(self.interrupt_signature, callback, &[context]);
@@ -356,7 +358,7 @@ impl Emitter<'_, '_> {
     }
 
     /// 非终结指令。
-    fn emit_simple(&mut self, instruction: &Instruction, sp: usize) -> Result<(), BlockReason> {
+    pub(super) fn emit_simple(&mut self, instruction: &Instruction, sp: usize) -> Result<(), BlockReason> {
         let name = opcode::opname(u16::from(instruction.opcode)).ok_or(BlockReason::Malformed)?;
         match name {
             "RESUME" | "NOP" | "NOT_TAKEN" => {}

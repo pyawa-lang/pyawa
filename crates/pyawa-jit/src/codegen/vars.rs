@@ -1,6 +1,22 @@
+use super::*;
+
+/// 生成代码里每个值对：`(载荷, 种类字)`。
+pub(super) struct Vars {
+    pub(super) local_payload: Vec<Variable>,
+    pub(super) local_kind: Vec<Variable>,
+    pub(super) stack_payload: Vec<Variable>,
+    pub(super) stack_kind: Vec<Variable>,
+    pub(super) out: Variable,
+    pub(super) globals: Variable,
+    pub(super) code: Variable,
+    pub(super) ctx: Variable,
+    pub(super) interrupt: Variable,
+}
+
+
 impl Vars {
     /// 按 `plan` 的形状声明变量：局部槽 → 操作数栈 → 三个跨块常量。
-    fn declare(builder: &mut FunctionBuilder, plan: &Plan, pointer: Type) -> Self {
+    pub(super) fn declare(builder: &mut FunctionBuilder, plan: &Plan, pointer: Type) -> Self {
         fn block(builder: &mut FunctionBuilder, count: usize) -> Vec<Variable> {
             (0..count).map(|_| builder.declare_var(types::I64)).collect()
         }

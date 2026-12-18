@@ -1,6 +1,8 @@
+use super::*;
+
 impl Emitter<'_, '_> {
     /// 方法调用：把 object/实参拷到影子数组尾部，交给 `call_method` helper。
-    fn emit_method_call(
+    pub(super) fn emit_method_call(
         &mut self,
         instruction: &Instruction,
         sp: usize,
@@ -81,7 +83,7 @@ impl Emitter<'_, '_> {
     }
 
     /// 纯帧非尾调用的结果回 JIT 值栈（仅 int/bool；对象结果已由 helper 释放并回落）。
-    fn emit_value_call(&mut self, instruction: &Instruction, sp: usize) -> Result<(), BlockReason> {
+    pub(super) fn emit_value_call(&mut self, instruction: &Instruction, sp: usize) -> Result<(), BlockReason> {
         let nargs = instruction.oparg as usize;
         if nargs > CALL_SCRATCH {
             return Err(BlockReason::UnsupportedInstruction);
@@ -141,7 +143,7 @@ impl Emitter<'_, '_> {
     ///
     /// `discard=false`：尾调用，标签直接 `return`；
     /// `discard=true`：丢弃结果（`out=null`），成功继续、异常返回标签，**调用后不回落**。
-    fn emit_call(
+    pub(super) fn emit_call(
         &mut self,
         instruction: &Instruction,
         sp: usize,
@@ -221,7 +223,7 @@ impl Emitter<'_, '_> {
     }
 
     /// `POP_JUMP_IF_TRUE`／`POP_JUMP_IF_FALSE`：弹出真值，按非零分流。
-    fn emit_conditional(
+    pub(super) fn emit_conditional(
         &mut self,
         name: &str,
         sp: usize,
@@ -243,14 +245,14 @@ impl Emitter<'_, '_> {
     }
 
     /// 回边：先轮询中断，再跳回循环头。
-    fn emit_back_edge(&mut self, target: usize) {
+    pub(super) fn emit_back_edge(&mut self, target: usize) {
         self.guard_interrupt();
         let block = self.blocks[&target];
         self.builder.ins().jump(block, &[]);
     }
 
     /// `RETURN_VALUE`：按运行时的种类字把结果分成 `int`／`bool` 两种标签送出。
-    fn emit_return(&mut self, sp: usize) {
+    pub(super) fn emit_return(&mut self, sp: usize) {
         let (payload, kind) = self.pop(sp);
         if self.plan.writeback_locals {
             // loop-region：机器码在 SSA 里算局部，退出前必须写回影子数组，解释器才能接手。
