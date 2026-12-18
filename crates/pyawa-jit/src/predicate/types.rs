@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use pyawa_core::decode::{Decoder, Instruction};
-use pyawa_core::opcode::{get_cmp_op, get_nb_ops, inline_cache_entries, opcode, opname};
+use pyawa_core::decode::Instruction;
+use pyawa_core::opcode::{inline_cache_entries, opcode, opname};
 use pyawa_core::{CodeObject, Frame, Instance};
 
 /// `CPython` 的 `CO_GENERATOR` 位：置位的 code 属于生成器／协程（`compile.rs` 同口径）。
@@ -120,7 +120,7 @@ pub fn frame_obstacle(instance: &Instance, frame: &Frame) -> Option<BlockReason>
 ///
 /// 步进按 `BC-35` 的 inline cache 宽度走：cache 槽里是 `0`（`CACHE`），按码元逐个看也不会
 /// 误判，但走宽度更贴解码器的真实边界，也让「码元被截断」时自然停下。
-fn contains_banned(bytes: &[u8], banned: &[u16]) -> bool {
+pub(super) fn contains_banned(bytes: &[u8], banned: &[u16]) -> bool {
     let mut offset = 0;
     while offset + 1 < bytes.len() {
         let op = u16::from(bytes[offset]);
@@ -134,12 +134,12 @@ fn contains_banned(bytes: &[u8], banned: &[u16]) -> bool {
 }
 
 /// `BC-38`：名字 → 编号；表由生成器导出，缺项即说明基线被改坏了。
-fn opcode_id(name: &str) -> u16 {
+pub(super) fn opcode_id(name: &str) -> u16 {
     opcode(name).expect("BC-38：指令表必须含该指令")
 }
 
 /// `P3` 的禁词表（`CALL` 可做尾调用；其余调用族/生成器族仍禁）。
-fn banned_calls() -> &'static [u16] {
+pub(super) fn banned_calls() -> &'static [u16] {
     static BANNED: OnceLock<Vec<u16>> = OnceLock::new();
     BANNED.get_or_init(|| {
         ["CALL_KW", "CALL_FUNCTION_EX", "SEND", "YIELD_VALUE", "RETURN_GENERATOR"]
@@ -150,7 +150,7 @@ fn banned_calls() -> &'static [u16] {
 }
 
 /// `P4` 的禁词表。
-fn banned_raise() -> &'static [u16] {
+pub(super) fn banned_raise() -> &'static [u16] {
     static BANNED: OnceLock<Vec<u16>> = OnceLock::new();
     BANNED.get_or_init(|| vec![opcode_id("RAISE_VARARGS")])
 }
@@ -230,7 +230,7 @@ pub(crate) fn intrinsic_result_is_bool(id: u8) -> bool {
     id == 7
 }
 
-fn is_simple_intrinsic_arg(instruction: Instruction) -> bool {
+pub(super) fn is_simple_intrinsic_arg(instruction: Instruction) -> bool {
     match opname(u16::from(instruction.opcode)) {
         Some("LOAD_FAST" | "LOAD_FAST_BORROW" | "LOAD_SMALL_INT" | "LOAD_CONST") => true,
         Some("LOAD_GLOBAL") => instruction.oparg & 1 == 0,

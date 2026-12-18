@@ -1,3 +1,9 @@
+use std::collections::HashMap;
+use pyawa_core::decode::{Decoder, Instruction};
+use pyawa_core::opcode::{get_cmp_op, get_nb_ops, opname};
+use pyawa_core::{CodeObject, Instance};
+
+use super::types::*;
 /// **编译期形状判定**（`DESIGN-JIT` §7「编译期拒绝」）。
 ///
 /// 通过即返回解码好的 [`Plan`]；不通过返回**固定**的拒绝原因（台账只记一次）。
