@@ -13,35 +13,30 @@
 ///
 /// **拆分后要从这里加一行** ✓（第 126 轮 `gc_field_coverage` 曾因 `deque_traverse` 搬到新文件而红 ✗）：
 /// `builtin/` 目录下**每新增一族**都要加进来 ✓，否则那一族的 `traverse`／`clear` 就**不在扫描面上** ✗。
-const SOURCE: &str = concat!(
-    include_str!("../src/builtin_objects/scalars.rs"),
-    include_str!("../src/builtin_objects/range_slice.rs"),
-    include_str!("../src/builtin_objects/containers.rs"),
-    include_str!("../src/builtin_objects/contextvars.rs"),
-    include_str!("../src/builtin_objects/thread.rs"),
-    include_str!("../src/builtin_objects/iterators.rs"),
-    include_str!("../src/builtin_objects/callables.rs"),
-    include_str!("../src/builtin_objects/exceptions.rs"),
-    include_str!("../src/builtin_objects/type_runtime.rs"),
-    include_str!("../src/builtin_objects/constructors.rs"),
-    include_str!("../src/builtin_objects/representations.rs"),
-    include_str!("../src/builtin_objects/formatting.rs"),
-    include_str!("../src/builtin_objects/memoryview.rs"),
-    include_str!("../src/builtin/str.rs"),
-    include_str!("../src/builtin/bytes.rs"),
-    include_str!("../src/builtin/dict.rs"),
-    include_str!("../src/builtin/deque.rs"),
-    include_str!("../src/builtin/list.rs"),
-    include_str!("../src/builtin/object.rs"),
-    include_str!("../src/builtin/context.rs"),
-    include_str!("../src/builtin/generator.rs"),
-    include_str!("../src/builtin/property.rs"),
-    include_str!("../src/builtin/float.rs"),
-    include_str!("../src/builtin/thread.rs"),
-    include_str!("../src/builtin/function.rs"),
-    include_str!("../src/builtin/int.rs"),
-    include_str!("../src/builtin/set.rs"),
-);
+fn source() -> String {
+    fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
+        paths.sort();
+        for path in paths {
+            if path.is_dir() {
+                collect(&path, out);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut paths = Vec::new();
+    collect(&root.join("builtin_objects"), &mut paths);
+    collect(&root.join("builtin"), &mut paths);
+    let mut text = String::new();
+    for path in paths {
+        text.push_str(&std::fs::read_to_string(path).expect("read core source"));
+        text.push('\n');
+    }
+    text
+}
 
 /// 一个 `py_object!` 结构体：名字 ＋ `(字段名, 声明里的类型文本)`。
 struct Object {
@@ -50,9 +45,9 @@ struct Object {
 }
 
 /// 把源码里所有 `py_object! { … }` 块里的 `pub struct X { … }` 解析出来。
-fn objects() -> Vec<Object> {
+fn objects(source: &str) -> Vec<Object> {
     let mut found = Vec::new();
-    let mut rest = SOURCE;
+    let mut rest = source;
     while let Some(start) = rest.find("py_object! {") {
         rest = &rest[start + "py_object! {".len()..];
         let Some(end) = rest.find("\n}") else { break };
@@ -87,14 +82,17 @@ fn holds_reference(kind: &str) -> bool {
 }
 
 /// 取 `impl <Name> { … }` 块的正文（找不到给空串）。
-fn impl_body(name: &str) -> String {
+fn impl_body(source: &str, name: &str) -> String {
     let needle = format!("impl {name} {{");
-    let Some(at) = SOURCE.find(&needle) else {
-        return String::new();
-    };
-    let rest = &SOURCE[at..];
-    let end = rest[1..].find("\n}\n").map(|offset| offset + 1).unwrap_or(rest.len());
-    rest[..end].to_owned()
+    let mut out = String::new();
+    let mut rest = source;
+    while let Some(at) = rest.find(&needle) {
+        let tail = &rest[at..];
+        let end = tail[1..].find("\n}\n").map(|offset| offset + 1).unwrap_or(tail.len());
+        out.push_str(&tail[..end]);
+        rest = &tail[end..];
+    }
+    out
 }
 
 /// 去掉行注释（`//…`）——不然"注释里提一句"会被当成覆盖。
@@ -109,11 +107,11 @@ fn strip_comments(text: &str) -> String {
 }
 
 /// 取一个自由函数（`unsafe fn f(` 或 `fn f(`）的正文（找不到给空串）。
-fn function_body(name: &str) -> String {
+fn function_body(source: &str, name: &str) -> String {
     for prefix in ["unsafe fn ", "fn "] {
         let needle = format!("{prefix}{name}(");
-        if let Some(at) = SOURCE.find(&needle) {
-            let rest = &SOURCE[at..];
+        if let Some(at) = source.find(&needle) {
+            let rest = &source[at..];
             let end = rest[1..].find("\n}\n").map(|offset| offset + 1).unwrap_or(rest.len());
             return rest[..end].to_owned();
         }
@@ -124,7 +122,7 @@ fn function_body(name: &str) -> String {
 /// **`T-CX-12`**（`CX-21`／`OM-12`）的检查主体：扫出"持引用的字段没被
 /// `traverse`／`clear` 覆盖"的项。抽成函数是为了让**注入用例**能复用同一份判据
 /// （"新增字段漏项必须红"必须证明得了，不能只靠"恰好没漏"）。
-fn scan(objects: &[Object]) -> (usize, Vec<String>) {
+fn scan(source: &str, objects: &[Object]) -> (usize, Vec<String>) {
     let mut checked = 0usize;
     let mut failures = Vec::new();
     for object in objects {
@@ -138,7 +136,7 @@ fn scan(objects: &[Object]) -> (usize, Vec<String>) {
             continue;
         }
         checked += 1;
-        let slots = impl_body(&object.name);
+        let slots = impl_body(source, &object.name);
         assert!(
             !slots.is_empty(),
             "{}：里持引用的字段，必须实现 `slots()`",
@@ -158,7 +156,7 @@ fn scan(objects: &[Object]) -> (usize, Vec<String>) {
                 .unwrap_or_default()
                 .trim()
                 .to_owned();
-            let body = strip_comments(&function_body(&function));
+            let body = strip_comments(&function_body(source, &function));
             assert!(
                 !body.trim().is_empty(),
                 "{}：`{slot}` 指向的 `{function}` 找不到",
@@ -184,7 +182,8 @@ fn scan(objects: &[Object]) -> (usize, Vec<String>) {
 
 #[test]
 fn reference_fields_are_covered_by_traverse_and_clear() {
-    let (checked, failures) = scan(&objects());
+    let source = source();
+    let (checked, failures) = scan(&source, &objects(&source));
     assert!(
         checked >= 5,
         "至少该扫到几个持引用的类型，实际 {checked} 个（解析器是不是跟源码格式脱节了？）"
@@ -216,7 +215,8 @@ fn constructor_failure_fixture_is_complete() {
 
 #[test]
 fn t_cx_12_injection_makes_the_check_red() {
-    let mut injected = objects();
+    let source = source();
+    let mut injected = objects(&source);
     let victim = injected
         .iter_mut()
         .find(|object| object.fields.iter().any(|(_, kind)| holds_reference(kind)))
@@ -234,7 +234,7 @@ fn t_cx_12_injection_makes_the_check_red() {
         }
     }
     let _ = kind;
-    let (_, failures) = scan(&injected);
+    let (_, failures) = scan(&source, &injected);
     assert!(
         failures.iter().any(|line| line.contains(&fake)),
         "注入 `{fake}` 之后检查**必须**变红并点名它，实际 failures={failures:?}"
