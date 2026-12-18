@@ -1,6 +1,6 @@
 <!--
-SPDX-FileCopyrightText: 2026 hyhpdyr
-SPDX-License-Identifier: MIT OR Apache-2.0
+SPDX-FileCopyrightText: 2004, 2006 The Linux Foundation and its contributors
+SPDX-License-Identifier: LicenseRef-DCO-1.1
 -->
 
 # Developer Certificate of Origin
