@@ -6,14 +6,14 @@
 
 use super::*;
 
-mod part01;
-pub(crate) use part01::*;
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
-mod part04;
-pub(crate) use part04::*;
-mod part05;
-pub(crate) use part05::*;
+mod statements;
+pub(crate) use statements::*;
+mod compound;
+pub(crate) use compound::*;
+mod simple;
+pub(crate) use simple::*;
+mod targets;
+pub(crate) use targets::*;
+mod builders;
+pub(crate) use builders::*;
 

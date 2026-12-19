@@ -5,10 +5,10 @@
 use super::*;
 
 mod scan;
-mod part01;
-pub(crate) use part01::*;
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub use part03::{PythonTokenKind, PythonToken, python_tokens};
+mod types;
+pub(crate) use types::*;
+mod lex;
+pub(crate) use lex::*;
+mod tokens;
+pub use tokens::{PythonTokenKind, PythonToken, python_tokens};
 

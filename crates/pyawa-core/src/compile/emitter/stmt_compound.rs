@@ -4,8 +4,8 @@
 
 use super::*;
 
-mod part02_impl01;
-mod part02_impl02;
-mod part03;
-pub(crate) use part03::*;
+mod statements;
+mod loops;
+mod tail;
+pub(crate) use tail::*;
 

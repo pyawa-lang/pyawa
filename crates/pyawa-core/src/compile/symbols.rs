@@ -4,14 +4,14 @@
 
 use super::*;
 
-mod part01;
-pub(crate) use part01::*;
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
-mod part04;
-pub(crate) use part04::*;
-mod part05;
-pub(crate) use part05::*;
+mod bindings;
+pub(crate) use bindings::*;
+mod lambda;
+pub(crate) use lambda::*;
+mod locals;
+pub(crate) use locals::*;
+mod patterns;
+pub(crate) use patterns::*;
+mod walrus;
+pub(crate) use walrus::*;
 
