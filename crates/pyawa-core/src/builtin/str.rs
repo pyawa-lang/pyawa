@@ -15,11 +15,11 @@ use crate::executor::{
 use crate::header::Header;
 use crate::instance::Instance;
 
-mod part01;
-pub(crate) use part01::*;
-mod part02;
-pub(crate) use part02::*;
-pub use part02::{str_maketrans_native};
-mod part03;
-pub(crate) use part03::*;
+mod text;
+pub(crate) use text::*;
+mod methods;
+pub(crate) use methods::*;
+pub use methods::{str_maketrans_native};
+mod formatting;
+pub(crate) use formatting::*;
 

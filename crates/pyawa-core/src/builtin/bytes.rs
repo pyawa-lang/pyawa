@@ -10,8 +10,8 @@ use crate::builtin_objects::starts_ends_with;
 use crate::header::Header;
 use crate::instance::Instance;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{bytes_fromhex_native, bytes_maketrans_native};
-mod part02;
-pub(crate) use part02::*;
+mod methods;
+pub(crate) use methods::*;
+pub use methods::{bytes_fromhex_native, bytes_maketrans_native};
+mod formatting;
+pub(crate) use formatting::*;

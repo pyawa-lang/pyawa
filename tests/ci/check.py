@@ -245,7 +245,7 @@ RESULT_DISCARD_ALLOWED: tuple[tuple[str, str, str], ...] = (
         '`FromUtf8Error`（无引用载荷）',
     ),
     (
-        'crates/pyawa-core/src/builtin/str/part03.rs',
+        'crates/pyawa-core/src/builtin/str/formatting.rs',
         'Err(_) => {',
         '`ParseIntError`（无引用载荷）',
     ),
