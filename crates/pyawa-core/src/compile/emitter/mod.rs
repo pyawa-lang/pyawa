@@ -16,18 +16,31 @@ mod defs;
 pub(crate) use self::defs::nested_unit_names;
 mod patterns;
 mod control;
+#[path = "expr/compare.rs"]
 mod compare;
+#[path = "expr/fstrings.rs"]
 mod fstrings;
+#[path = "stmt/stmt_compound.rs"]
 mod stmt_compound;
+#[path = "stmt/stmt_defs.rs"]
 mod stmt_defs;
+#[path = "stmt/stmt_imports.rs"]
 mod stmt_imports;
+#[path = "stmt/stmt_assign.rs"]
 mod stmt_assign;
+#[path = "stmt/stmt_misc.rs"]
 mod stmt_misc;
+#[path = "expr/expr_literals.rs"]
 mod expr_literals;
+#[path = "expr/expr_names.rs"]
 mod expr_names;
+#[path = "expr/expr_comprehensions.rs"]
 mod expr_comprehensions;
+#[path = "expr/expr_fstrings.rs"]
 mod expr_fstrings;
+#[path = "expr/expr_operators.rs"]
 mod expr_operators;
+#[path = "expr/expr_yield.rs"]
 mod expr_yield;
 
 pub(super) struct WithCleanupPlan {

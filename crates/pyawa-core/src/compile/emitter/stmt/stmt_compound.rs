@@ -4,8 +4,11 @@
 
 use super::*;
 
+#[path = "stmt_compound/statements.rs"]
 mod statements;
+#[path = "stmt_compound/loops.rs"]
 mod loops;
+#[path = "stmt_compound/tail.rs"]
 mod tail;
 pub(crate) use tail::*;
 
