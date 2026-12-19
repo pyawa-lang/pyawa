@@ -57,5 +57,5 @@ mod tests {
         assert!(BigInt::from_i64(1).divmod_floor(&BigInt::zero()).is_none());
     }
 }
-mod inner;
-pub use inner::*;
+mod integer;
+pub use integer::*;

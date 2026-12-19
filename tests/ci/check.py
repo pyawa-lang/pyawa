@@ -250,7 +250,7 @@ RESULT_DISCARD_ALLOWED: tuple[tuple[str, str, str], ...] = (
         '`ParseIntError`（无引用载荷）',
     ),
     (
-        'crates/pyawa-core/src/builtin_objects/callables/part01.rs',
+        'crates/pyawa-core/src/builtin_objects/callables/descriptors.rs',
         'Err(_) => {}',
         '非 `Raised` 变体（`Raised` 已在上一条臂处理）',
     ),

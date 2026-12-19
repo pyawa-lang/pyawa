@@ -16,9 +16,9 @@ use crate::instance::Instance;
 use crate::py_object;
 use crate::type_object::Slots;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{localsplus_kinds_from, QuickPlan, CodeLayout, CodeObject, code_getattr};
-mod part02;
-pub(crate) use part02::*;
-pub use part02::{SlotKind};
+mod layout;
+pub(crate) use layout::*;
+pub use layout::{localsplus_kinds_from, QuickPlan, CodeLayout, CodeObject, code_getattr};
+mod slots;
+pub(crate) use slots::*;
+pub use slots::{SlotKind};
