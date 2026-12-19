@@ -8,6 +8,6 @@
 use crate::HotId;
 use super::*;
 
-mod part01;
-pub(crate) use part01::*;
-mod part02;
+mod values;
+pub(crate) use values::*;
+mod codecs;

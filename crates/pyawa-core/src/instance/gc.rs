@@ -8,12 +8,10 @@
 use crate::HotId;
 use super::*;
 
-mod part03;
-pub(crate) use part03::*;
-mod part04;
-mod part05;
-mod part06;
-mod part07_impl01;
-mod part07_impl02;
-mod part07_impl03;
+mod guard;
+pub(crate) use guard::*;
+mod liveness;
+mod collection;
+mod type_gc;
+mod debug;
 

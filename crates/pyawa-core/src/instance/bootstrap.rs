@@ -8,8 +8,8 @@
 use crate::HotId;
 use super::*;
 
-mod part03;
-mod part04_impl01;
-mod part04_impl02;
-mod part04_impl03;
+mod construction;
+mod builtins;
+mod frames;
+mod types;
 
