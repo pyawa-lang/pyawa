@@ -27,12 +27,12 @@ use core::ptr::NonNull;
 use crate::type_object::TypeObject;
 
 mod type_call;
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{call_value};
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
-pub use part03::{call_function_direct};
+mod call;
+pub(crate) use call::*;
+pub use call::{call_value};
+mod callable;
+pub(crate) use callable::*;
+mod direct;
+pub(crate) use direct::*;
+pub use direct::{call_function_direct};
 

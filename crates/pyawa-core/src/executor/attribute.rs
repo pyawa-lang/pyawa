@@ -15,8 +15,8 @@ use crate::instance::Instance;
 use crate::builtin_objects::MethodObject;
 use core::ptr::NonNull;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{attribute_read, attribute_optional, attribute_write};
-mod part02;
-pub(crate) use part02::*;
+mod type_ops;
+pub(crate) use type_ops::*;
+pub use type_ops::{attribute_read, attribute_optional, attribute_write};
+mod lookup;
+pub(crate) use lookup::*;

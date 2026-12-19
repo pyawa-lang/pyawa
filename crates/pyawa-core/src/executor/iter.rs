@@ -28,9 +28,9 @@ use crate::executor::iterator_type_for;
 use crate::executor::raise_builtin;
 use crate::executor::release;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{iter_value};
-mod part02;
-pub(crate) use part02::*;
-pub use part02::{concat_public};
+mod iteration;
+pub(crate) use iteration::*;
+pub use iteration::{iter_value};
+mod operations;
+pub(crate) use operations::*;
+pub use operations::{concat_public};

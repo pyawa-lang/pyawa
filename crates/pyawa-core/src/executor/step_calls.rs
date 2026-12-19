@@ -8,7 +8,7 @@
 use crate::HotId;
 use super::*;
 
-mod part01;
-pub(crate) use part01::*;
-mod part02;
-pub(crate) use part02::*;
+mod dispatch;
+pub(crate) use dispatch::*;
+mod intrinsics;
+pub(crate) use intrinsics::*;

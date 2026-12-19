@@ -7,8 +7,8 @@
 
 use crate::HotId;
 use super::*;
-mod inner;
-use inner::*;
+mod steps;
+use steps::*;
 
 pub(super) fn step_iterators<'a>(instance: &'a Instance, frame: &Owned<'a, Frame>, decoder: &mut Decoder, instruction: &Instruction, opcode_number: u8, name: &str) -> Result<Step<'a>, ExecError> {
     match name {
