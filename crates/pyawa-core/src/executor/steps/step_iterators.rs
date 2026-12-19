@@ -7,6 +7,7 @@
 
 use crate::HotId;
 use super::*;
+#[path = "step_iterators/steps.rs"]
 mod steps;
 use steps::*;
 

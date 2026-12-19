@@ -8,7 +8,9 @@
 use crate::HotId;
 use super::*;
 
+#[path = "step_calls/dispatch.rs"]
 mod dispatch;
 pub(crate) use dispatch::*;
+#[path = "step_calls/intrinsics.rs"]
 mod intrinsics;
 pub(crate) use intrinsics::*;

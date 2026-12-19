@@ -180,22 +180,22 @@ RESULT_DISCARD_ALLOWED: tuple[tuple[str, str, str], ...] = (
         '非 `Raised` 变体（`Raised` 已在上一条臂显式还清）',
     ),
     (
-        'crates/pyawa-core/src/executor/step_containers.rs',
+        'crates/pyawa-core/src/executor/steps/step_containers.rs',
         'Err(_) => "越界".to_owned(),',
         '`FrameError`（无引用载荷：只表栈越界）',
     ),
     (
-        'crates/pyawa-core/src/executor/step_locals.rs',
+        'crates/pyawa-core/src/executor/steps/step_locals.rs',
         'Err(_) => {',
         '`FrameError`（无引用载荷：只表槽越界）',
     ),
     (
-        'crates/pyawa-core/src/executor/step_locals.rs',
+        'crates/pyawa-core/src/executor/steps/step_locals.rs',
         'Err(_) => {',
         '`FrameError`（无引用载荷：只表槽越界）',
     ),
     (
-        'crates/pyawa-core/src/executor/step_locals.rs',
+        'crates/pyawa-core/src/executor/steps/step_locals.rs',
         'Err(_) => {',
         '`FrameError`（无引用载荷：只表槽越界）',
     ),
