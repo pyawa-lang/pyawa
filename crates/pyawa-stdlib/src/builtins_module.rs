@@ -36,15 +36,15 @@ use core::ptr::NonNull;
 use pyawa_core::bigint::BigInt;
 use pyawa_core::{ExecError, Header, Instance};
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{NAME, IMPLEMENTED, build};
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
-mod part04;
-pub(crate) use part04::*;
-mod part05;
-pub(crate) use part05::*;
+mod module;
+pub(crate) use module::*;
+pub use module::{NAME, IMPLEMENTED, build};
+mod hashing;
+pub(crate) use hashing::*;
+mod conversions;
+pub(crate) use conversions::*;
+mod pow;
+pub(crate) use pow::*;
+mod attributes;
+pub(crate) use attributes::*;
 

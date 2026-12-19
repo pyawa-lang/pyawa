@@ -25,10 +25,10 @@ use crate::instance::Instance;
 use crate::{ExecError, Frame, Header, HotId};
 use core::ptr::NonNull;
 
-mod part01;
-pub(crate) use part01::*;
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
+mod guards;
+pub(crate) use guards::*;
+mod caches;
+pub(crate) use caches::*;
+mod locals;
+pub(crate) use locals::*;
 

@@ -38,16 +38,16 @@ use crate::executor::subscript_get;
 use crate::executor::unsupported_operand;
 use crate::executor::values_equal_public;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{mounted_instance_dict, instance_attribute_set, instance_attribute_delete, contains_public};
-mod part02;
-pub(crate) use part02::*;
-pub use part02::{RichCompare, equality_compare_result, order_compare_result};
-mod part03;
-pub(crate) use part03::*;
-pub use part03::{compare_public};
-mod part04;
-pub(crate) use part04::*;
-pub use part04::{FUNCTION_ATTRIBUTE_DESCRIPTOR_TYPE, install_builtin_descriptors};
+mod helpers;
+pub(crate) use helpers::*;
+pub use helpers::{mounted_instance_dict, instance_attribute_set, instance_attribute_delete, contains_public};
+mod inplace;
+pub(crate) use inplace::*;
+pub use inplace::{RichCompare, equality_compare_result, order_compare_result};
+mod comparison;
+pub(crate) use comparison::*;
+pub use comparison::{compare_public};
+mod typing;
+pub(crate) use typing::*;
+pub use typing::{FUNCTION_ATTRIBUTE_DESCRIPTOR_TYPE, install_builtin_descriptors};
 

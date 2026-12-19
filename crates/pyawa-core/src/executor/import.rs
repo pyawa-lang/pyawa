@@ -17,9 +17,9 @@ use core::ptr::NonNull;
 use crate::builtin_objects::TupleObject;
 use crate::executor::attribute::attribute_lookup;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{exec_module_into_namespace, can_locate_through_bridge, set_frozen_modules_override, frozen_modules_override, locate_in_paths, import_through_bridge};
-mod part02;
-pub(crate) use part02::*;
-pub use part02::{module_text};
+mod import;
+pub(crate) use import::*;
+pub use import::{exec_module_into_namespace, can_locate_through_bridge, set_frozen_modules_override, frozen_modules_override, locate_in_paths, import_through_bridge};
+mod module;
+pub(crate) use module::*;
+pub use module::{module_text};

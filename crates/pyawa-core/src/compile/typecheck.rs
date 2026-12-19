@@ -32,10 +32,10 @@ use super::*;
 use crate::builtin_types::builtin_type;
 use std::collections::{HashMap, HashSet};
 
-mod part01;
-pub(crate) use part01::*;
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
+mod types;
+pub(crate) use types::*;
+mod checker;
+pub(crate) use checker::*;
+mod unions;
+pub(crate) use unions::*;
 

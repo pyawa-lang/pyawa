@@ -105,8 +105,8 @@ pub mod unicodedata_module;
 
 use pyawa_core::AttributeObject;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{PLATFORM, build_stub_module};
-mod part02;
-pub use part02::{install_meta_path, set_module_search_path, guest_path_for_sys_path, install};
+mod platform;
+pub(crate) use platform::*;
+pub use platform::{PLATFORM, build_stub_module};
+mod install;
+pub use install::{install_meta_path, set_module_search_path, guest_path_for_sys_path, install};

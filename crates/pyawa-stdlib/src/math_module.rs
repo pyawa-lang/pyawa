@@ -20,8 +20,8 @@ use std::cell::Cell;
 use core::ptr::NonNull;
 use pyawa_core::{ExecError, Header, Instance, NativeFn};
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{NAME, DOC};
-mod part02;
-pub use part02::{build};
+mod float;
+pub(crate) use float::*;
+pub use float::{NAME, DOC};
+mod extras;
+pub use extras::{build};

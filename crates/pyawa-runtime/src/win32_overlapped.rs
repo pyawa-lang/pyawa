@@ -238,12 +238,12 @@ use std::sync::Mutex;
 use pyawa_capabilities::net::family;
 use pyawa_core::{BuiltinFunctionObject, ExecError, Header, Instance};
 
-mod part01;
-pub(crate) use part01::*;
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
-mod part04;
-pub use part04::{install, install_cli_msvcrt_compat, install_proactor_signal_compat};
+mod types;
+pub(crate) use types::*;
+mod process;
+pub(crate) use process::*;
+mod overlapped;
+pub(crate) use overlapped::*;
+mod install;
+pub use install::{install, install_cli_msvcrt_compat, install_proactor_signal_compat};
 

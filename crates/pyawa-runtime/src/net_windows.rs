@@ -134,9 +134,9 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{raw_socket_for_handle, WindowsNet};
-mod part02;
-pub(crate) use part02::*;
+mod winsock;
+pub(crate) use winsock::*;
+pub use winsock::{raw_socket_for_handle, WindowsNet};
+mod winsock_vtable;
+pub(crate) use winsock_vtable::*;
 

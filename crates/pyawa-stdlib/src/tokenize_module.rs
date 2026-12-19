@@ -34,8 +34,8 @@ use pyawa_core::{
     BuiltinFunctionObject, ExecError, Header, Instance, NativeFn, PythonTokenKind,
 };
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{NAME};
-mod part02;
-pub use part02::{build};
+mod rows;
+pub(crate) use rows::*;
+pub use rows::{NAME};
+mod tokenizer;
+pub use tokenizer::{build};

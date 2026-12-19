@@ -9,8 +9,8 @@ use crate::HotId;
 use super::prelude::*;
 use super::*;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{type_new_native, super_new, getframemodulename_native, getframe_native, dir_new, zip_new, map_new, filter_new, enumerate_new};
-mod part02;
-pub use part02::{reversed_new};
+mod constructors;
+pub(crate) use constructors::*;
+pub use constructors::{type_new_native, super_new, getframemodulename_native, getframe_native, dir_new, zip_new, map_new, filter_new, enumerate_new};
+mod reversed;
+pub use reversed::{reversed_new};

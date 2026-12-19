@@ -118,5 +118,5 @@ mod tests {
         assert!(table.poll.is_some(), "`poll` 槽（T-CP-3 的底座）本片已实现");
     }
 }
-mod inner;
-pub use inner::*;
+mod unix_net;
+pub use unix_net::*;

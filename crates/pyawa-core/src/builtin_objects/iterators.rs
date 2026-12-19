@@ -10,9 +10,9 @@ use crate::HotId;
 use super::prelude::*;
 use super::*;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{GeneratorObject, AsendObject, IteratorObject, ItStateKind, ItStateObject, CountIteratorObject, coroutine_repr, async_generator_repr};
-mod part02;
-pub(crate) use part02::*;
-pub use part02::{iterator_getattr, range_iterator_getattr, callable_iterator_getattr, cache_builtin_iterator_function, SequenceIteratorObject, CallableIteratorObject};
+mod state;
+pub(crate) use state::*;
+pub use state::{GeneratorObject, AsendObject, IteratorObject, ItStateKind, ItStateObject, CountIteratorObject, coroutine_repr, async_generator_repr};
+mod getattr;
+pub(crate) use getattr::*;
+pub use getattr::{iterator_getattr, range_iterator_getattr, callable_iterator_getattr, cache_builtin_iterator_function, SequenceIteratorObject, CallableIteratorObject};

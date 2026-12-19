@@ -120,5 +120,5 @@ mod tests {
         assert!(method.names.iter().any(|name| name == "_M__x"));
     }
 }
-mod inner;
-pub(crate) use inner::*;
+mod implementation;
+pub(crate) use implementation::*;

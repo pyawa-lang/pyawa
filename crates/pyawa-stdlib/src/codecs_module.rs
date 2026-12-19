@@ -22,9 +22,9 @@
 use core::ptr::NonNull;
 use pyawa_core::{ExecError, Header, Instance, NativeFn};
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{NAME};
-mod part02;
-pub(crate) use part02::*;
-pub use part02::{build};
+mod helpers;
+pub(crate) use helpers::*;
+pub use helpers::{NAME};
+mod escape;
+pub(crate) use escape::*;
+pub use escape::{build};

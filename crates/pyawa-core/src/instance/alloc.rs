@@ -8,5 +8,5 @@
 use crate::HotId;
 use super::*;
 
-mod part01;
-mod part02;
+mod objects;
+mod in_place;

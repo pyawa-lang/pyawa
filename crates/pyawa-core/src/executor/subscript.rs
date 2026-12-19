@@ -18,8 +18,8 @@ use crate::builtin_objects::ListObject;
 use core::ptr::NonNull;
 use crate::builtin_objects::TupleObject;
 
-mod part01;
-pub(crate) use part01::*;
-mod part02;
-pub(crate) use part02::*;
-pub use part02::{subscript_del, subscript_del_inner, subscript_read, subscript_write};
+mod routing;
+pub(crate) use routing::*;
+mod mutation;
+pub(crate) use mutation::*;
+pub use mutation::{subscript_del, subscript_del_inner, subscript_read, subscript_write};

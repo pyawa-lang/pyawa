@@ -112,16 +112,16 @@ use self::parser::*;
 use self::lexer::*;
 
 pub use coverage::{AnnotationCoverage, AnnotationTally};
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{Mode, CheckTier, Constant, CompiledUnit, CompileError, INTERACTIVE_DISPLAY_HOOK, compile_interactive, compile, Diagnostic, check_source, HostFunctionSignature, compile_with_host_functions, parse_type_expression, annotation_coverage};
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
-mod part04;
-pub(crate) use part04::*;
-mod part05;
-pub(crate) use part05::*;
-pub use part05::{instantiate, instantiate_named};
+mod api;
+pub(crate) use api::*;
+pub use api::{Mode, CheckTier, Constant, CompiledUnit, CompileError, INTERACTIVE_DISPLAY_HOOK, compile_interactive, compile, Diagnostic, check_source, HostFunctionSignature, compile_with_host_functions, parse_type_expression, annotation_coverage};
+mod scopes;
+pub(crate) use scopes::*;
+mod folding;
+pub(crate) use folding::*;
+mod analysis;
+pub(crate) use analysis::*;
+mod constants;
+pub(crate) use constants::*;
+pub use constants::{instantiate, instantiate_named};
 

@@ -19,8 +19,8 @@ use crate::value::Value;
 use crate::executor::ctrls::exception_type;
 use crate::opcode;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{advance, raise_builtin_with_args_public, ExitDisposition, uncaught_system_exit};
-mod part02;
-pub(crate) use part02::*;
+mod helpers;
+pub(crate) use helpers::*;
+pub use helpers::{advance, raise_builtin_with_args_public, ExitDisposition, uncaught_system_exit};
+mod errors;
+pub(crate) use errors::*;

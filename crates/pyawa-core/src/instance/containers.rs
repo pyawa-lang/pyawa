@@ -8,6 +8,6 @@
 use crate::HotId;
 use super::*;
 
-mod part03_impl01;
-mod part03_impl02;
+mod sequence;
+mod mapping;
 

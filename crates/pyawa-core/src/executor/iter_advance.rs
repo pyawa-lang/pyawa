@@ -19,13 +19,13 @@ use crate::IteratorObject;
 use crate::TupleObject;
 use core::ptr::NonNull;
 
-mod part01;
-pub(crate) use part01::*;
-mod part02;
-pub(crate) use part02::*;
-pub use part02::{next_value};
-mod part03;
-pub(crate) use part03::*;
-mod part04;
-pub(crate) use part04::*;
+mod chain;
+pub(crate) use chain::*;
+mod next;
+pub(crate) use next::*;
+pub use next::{next_value};
+mod combinatorics;
+pub(crate) use combinatorics::*;
+mod adapters;
+pub(crate) use adapters::*;
 

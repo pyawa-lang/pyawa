@@ -4,16 +4,9 @@
 
 use super::*;
 
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
-mod part04;
-pub(crate) use part04::*;
-mod part05;
-pub(crate) use part05::*;
-mod part06;
-pub(crate) use part06::*;
-mod part07_impl01;
-mod part07_impl02;
-
+mod targets;
+pub(crate) use targets::*;
+mod pattern_tests;
+mod unpacking;
+mod comprehensions;
+pub(crate) use comprehensions::*;
