@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 baitang-bt
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Pyawa 设计文档
 
 > v1 · 2026-09 · M0 交付物

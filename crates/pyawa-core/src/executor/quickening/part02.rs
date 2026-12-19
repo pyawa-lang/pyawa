@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **W5-3**：普通 `LOAD_NAME` 的命名空间位置缓存命中（仅精确 dict）。
 pub(crate) fn name_read_hit(

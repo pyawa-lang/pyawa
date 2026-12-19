@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`.pyac` 的容器侧**（`IM-18`…`IM-21`）：产物**路径规则**、**文件读写**、**两步陈旧判定** ✓。
 //!
 //! **归层**（第 404 轮 ✓）：纯编解码（头部字节、代码段序列化）已搬到 `pyawa-core::pyac` ✓ ——

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 pub(crate) fn eg_subscript(object: Expression, index: i64, span: Span) -> Expression {
     Expression::Subscript(

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """tests/ci —— 不变量与 CI 强制项的检查实现。
 
 约束的**定义**（编号、出处、现在能否落地）唯一出处是 `docs/CONSTRAINTS.md`（`CX-`），

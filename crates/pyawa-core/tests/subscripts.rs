@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 属性与下标族的**下标**部分（`docs/SPEC-bytecode.md` §10；3.14 无 `BINARY_SUBSCR`，
 //! 下标读走 `BINARY_OP` ＋ `NB_SUBSCR`）。
 //!

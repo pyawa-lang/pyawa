@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// `chmod(name, mode)`：只映射"写位 → 只读属性"（`mode & 0o222 == 0` ⇒ readonly），其余位忽略。
 #[allow(unsafe_code)]

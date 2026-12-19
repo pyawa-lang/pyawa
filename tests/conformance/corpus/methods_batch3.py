@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 第三批方法（第 154 轮）：str 补位/切分 + dict copy/clear/popitem + list clear
 # 期望值全部先经参照核对（center 的补空格方向我一开始写反了，已按参照改正）
 assert "a".rjust(3) == "  a"

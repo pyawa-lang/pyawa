@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **弱引用登记与失效**（round 59；`OM-31` 的弱引用面）。
 //!
 //! 目标**不**被弱引用持有 ⇒ 目标释放时必须「置死 ＋ 调回调」。登记表放在 `Instance` 上

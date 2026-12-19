@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **行内 suite ＋ 源文件末尾无换行 ⇒ 正常收尾，绝不 panic**（真 bug 修 ✓）。
 //!
 //! 实测原形 ✓：

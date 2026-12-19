@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `PLAN §12.12` 步 2：协议 dunder 的**统一解析**（`resolve_dunder`）与**统一调用**
 //! （`call_special_method`）的一致性测试。
 //!

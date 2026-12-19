@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 生成器方法共用的入口：`send` 对"刚创建"的生成器只接受 `None`。
 pub(crate) unsafe fn resume_with_sent(

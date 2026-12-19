@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_tokenize` 模块（task-19 ✓）：**真词法器** ✓ —— `Lib/tokenize.py:37` 的裸 `import _tokenize` ✓、
 //! `generate_tokens`／`tokenize` 全走它的 `TokenizerIter` ✓（3.14 已无纯 Python 回退 ✓）。
 //!

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 解码好的 [`Plan`] → **JS 源码**（`docs/DESIGN-JIT.md` §11，wasm 目标的 A 方案）。
 //!
 //! 与 native 的 Cranelift 后端（`codegen.rs`）严格同构：同一份

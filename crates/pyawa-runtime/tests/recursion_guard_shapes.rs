@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **递归上限／回调深度守卫的形状**（`PLAN §12.22` 的 S1／S3 前置；跨平台）。
 //!
 //! 现状（`DIV-11` 如实登记）：脚本→脚本调用走**显式帧栈**（默认 1000、`setrecursionlimit` 可升）；

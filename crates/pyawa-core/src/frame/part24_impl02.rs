@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Frame {
     /// **A-4 P4b-2**：挂起 A-1 `repr` worklist（必要时新建续点；快照所有权转移给本条）。

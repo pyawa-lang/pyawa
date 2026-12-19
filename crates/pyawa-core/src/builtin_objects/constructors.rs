@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 本文件是 `builtin_objects` 的 `constructors` 域：`OM-11` 的 `new` 槽：各内建类型的实例化入口。
 //!
 //! 从单文件 `builtin_objects.rs` **原样搬来**（纯移动，逐行一致）；父模块 `pub use` 再导出

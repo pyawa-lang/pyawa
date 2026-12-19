@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """S3 参考宿主（异步）验收：C 程序 + runtime cdylib，宿主用 pa_resume 驱动生成器。"""
 from __future__ import annotations
 import pathlib, subprocess, sys

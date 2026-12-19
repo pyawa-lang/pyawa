@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **内建类型的严格子类：实例访问要绑到子类自己的函数**（第 271 轮 ✓）：`class D(dict)` 的
 //! `D.__setitem__` 记在**子类类型字典** ✓，而 `dict` 的 `getattr` 槽被**继承** ✗ ⇒ 先前实例拿到
 //! 基类 native ✗（第 269 轮实测 `<bound method builtin_function_or_method of {}>` ✗，

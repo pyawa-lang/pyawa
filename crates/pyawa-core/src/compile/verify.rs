@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **编译产物不变量检查** ✓（第 207 轮）。
 //!
 //! 由来（**一处真相** ✓）：口径不一致这类 bug —— 符号表说"3 个局部槽"、发射器却写到第 4 个 ——

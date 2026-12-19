@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **值语义的引用计数 ＋ 终结器语义**（`P3-41` round 43）。
 //!
 //! round 43 用「对拍 refcount 增量」量出四类**每次操作漏一份引用**的真 bug（此前一直被

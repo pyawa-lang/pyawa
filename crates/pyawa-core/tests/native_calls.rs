@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **原生可调用对象**（`builtin_function_or_method`）。
 //!
 //! 实测形状：`repr(len)` = `<built-in function len>`；类型在探测表里（`TS-41`，阶梯 `later`）。

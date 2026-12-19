@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`math.prod(iterable, *, start=1)`**（round 225）：`collections.Counter.elements` 的 doctest
 /// 要 `math.prod(counter.elements())` ✓（`test_collections` 的 `elements` ✓）。整数用任意精度核心

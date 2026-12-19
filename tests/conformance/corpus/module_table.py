@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 模块表（第 200 轮回归）：`sys.modules` 与内建模块的**同一性**
 # 守的是 set_modules 的 retain 修复 —— 先前少一份引用 ⇒ GC 会把整张模块表当垃圾回收 ⇒ 崩
 import sys

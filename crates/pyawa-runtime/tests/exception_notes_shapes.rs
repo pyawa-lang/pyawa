@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **PEP 678 `__notes__`**（round 65）：`BaseException.add_note` ＋ `__set_name__` 失败时自动 note。
 //!
 //! `test_subclassinit.test_set_name_error` 直接读 `cm.exception.__notes__` 的文本 ✓；

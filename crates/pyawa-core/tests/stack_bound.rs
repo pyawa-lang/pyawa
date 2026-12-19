@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`co_stacksize` 的保守上界**（`BC-43`：值栈深度以它为上界；越界必须报错，禁止 UB）。
 //!
 //! 规格只要求"它是上界、必须被遵守"，**没有**要求与参照实现的精确值相等（`SPEC-bytecode.md`

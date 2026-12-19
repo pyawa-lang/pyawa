@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /// **当前码元指针 → 所在指令的首选行号**（位置表首项 ✓）。
 ///
 /// 码元指针的单位是**码元**（`BC-33`：每码元 2 字节），而位置表按**指令**一项 ⇒ 遍历时

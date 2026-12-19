@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`except` 处理块的出口清理 ＋ `bytes(<bytes-like>)`**（task-22 第 1 轮 ✓）。
 //!
 //! 真 bug ✗：`except` 处理块里的 `continue`／`break` **直接跳** ✗ —— 参照在回跳**之前**发

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_thread` 模块（第 280 轮；**VM 侧最小面** —— 用户裁定 A ✓）。
 //!
 //! 契约见 `docs/SPEC-c-modules.md` §5.2.8。只落 **`importlib` 引导路径要的那几个**：

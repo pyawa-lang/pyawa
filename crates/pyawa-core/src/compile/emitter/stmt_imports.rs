@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `stmt_imports` 域：`import`／`from … import` 的发射。
 
 use super::*;

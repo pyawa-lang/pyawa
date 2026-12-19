@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`memoryview` 最小面 ＋ `atexit` ＋ `bytearray(<可迭代>)`**（task-22 第 1 轮 ✓）。
 //!
 //! 动因：`Lib/re/_compiler.py::_bytes_to_codes` 用 `memoryview(b).cast("I")` ＋ `itemsize`／`len`／

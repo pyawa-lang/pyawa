@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **Task-69（S2c 收尾）**：含孤立代理的 `str` 在**用户可触发的 core 文本面**上**不 panic**。
 //!
 //! `StrObject::value()` 对 WTF-8 表示是守卫（panic）；本文件钉住它之外的**安全入口**：

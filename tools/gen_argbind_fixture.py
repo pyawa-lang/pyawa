@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测**参数绑定的错误消息，导出
 `crates/pyawa-core/tests/fixture-argbind-3.14.json`。
 

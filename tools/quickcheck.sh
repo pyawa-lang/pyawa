@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 快档验收（轮内反复用；慢档十项闸门见 agents-rules/round-rule.md §3）。
 #
 # 用法：tools/quickcheck.sh [探针脚本]

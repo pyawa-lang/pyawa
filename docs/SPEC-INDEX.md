@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # SPEC 索引与接口约定
 
 > 本文件**不是规格**，是文档集的工作约定。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `stmt_misc` 域：其余简单语句（`yield`／`return`／`raise`／`assert`／`del`／`global` 等）。
 
 use super::*;

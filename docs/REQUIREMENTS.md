@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 baitang-bt
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Pyawa 需求备忘
 
 > v1.1 · 2026-09 · 由需求澄清对话整理（含后续修正）

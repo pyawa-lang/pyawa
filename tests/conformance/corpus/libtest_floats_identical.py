@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `MS-13` ② 的 `Lib/test/` 语料：`FloatsAreIdenticalMixin` 正文**逐字**取自
 # `Lib/test/support/testcase.py`（第 1 行 import ＋ 第 31–53 行类体）。
 # 下面的 `Checker` 与调用是脚手架（`fail` 在本文件里由 mixin 之外提供）。

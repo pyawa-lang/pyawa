@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **协议 oracle 机检**（用户「对象语义唯一入口＝属性查找」不变量；`PLAN §12.12` 的机检并入）。
 //!
 //! 纯 ABI、**无 numpy**：给宿主对象挂一个**记录所有被查名字**的 `getattr_fn`（一律

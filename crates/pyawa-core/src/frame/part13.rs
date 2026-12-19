@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **BC-47**：可挂起帧的恢复点——指令指针 ＋ 值栈镜像 ＋ 异常表游标。
 ///

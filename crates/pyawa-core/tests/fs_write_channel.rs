@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **经 `fs` 域写字节**（第 91／92 轮）：`Instance::fs_write` 的三态（`CP-2`／`CP-3`／`CP-5`）✓。
 //!
 //! 这是 `print ⇒ sys.stdout ⇒ _io ⇒ fs` 那条链的**最后一跳** ✓；平台在提供者那边 ✓（`CX-4`）。

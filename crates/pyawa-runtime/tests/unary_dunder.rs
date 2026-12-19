@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **一元运算符的 dunder 面**（第 219／220 轮）✓：`-obj`／`~obj`／`+obj` 走对象的 dunder ✓；
 //! **没有** dunder 时，错误面与参照**逐字一致** ✓（`TypeError: bad operand type for unary +: 'C'` ✓
 //! —— 第 219 轮之前这里报的是 `Unsupported`，连文案都对不上 ✗）。

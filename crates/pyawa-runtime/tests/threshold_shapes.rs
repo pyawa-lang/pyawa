@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **冲线轮四小格的回归抽例**（第 413 轮，task-26 ✓）——两侧逐行一致、不许中止。
 //!
 //! 覆盖：

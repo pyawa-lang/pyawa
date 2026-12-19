@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `class` 语句的落点：`LOAD_BUILD_CLASS` ＋ `__build_class__`（`OM-14` 的类创建钩子）。
 //!
 //! 实测的发射形状：

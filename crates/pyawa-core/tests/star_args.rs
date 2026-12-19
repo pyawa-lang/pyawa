@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 星号调用与打包局部变量（`docs/SPEC-bytecode.md` §10）。栈形状与净效应都是**实测**的：
 //!
 //! ```text

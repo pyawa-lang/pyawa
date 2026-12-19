@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_typing` 模块装配**（task-24 轮 1 ✓）：参照里它是 **C 模块** ✗（`Lib/_typing.py` 不存在 ✓）
 //! ⇒ 类型与语义在 **core**（`builtin/typing.rs` ✓，那边能用 `alloc_type_raw` 造带槽的类型 ✓），
 //! 这里只做**命名空间装配**（与 `sys`／`atexit` 同款 ✓）。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_winapi`／`_overlapped` 的最小真实语义**（`PLAN §12.24` 真实语义第二批）。
 //!
 //! # 分层（`CX-4`）

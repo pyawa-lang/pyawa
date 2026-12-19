@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 字典推导式 ＋ 多重 for（第 237 轮）
 base = [1, 2, 3]
 doubled = {v: v * 2 for v in base}

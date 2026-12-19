@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """夹具用例的**一致性守卫**（第 109 轮立；缘由：第 105–107 轮我把条目加到了 `SOURCES` 之外 ✗，
 语法合法但完全惰性 ⇒ 三轮"全量比对绿灯"其实是**空跑** ✗）。
 

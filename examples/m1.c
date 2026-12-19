@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /* MS-21／T-AB-1：M1 判据的 ≤50 行 C 示例（PLAN-milestones.md §6 ①）。
  *
  * 创建实例 → 执行脚本 → 注入宿主函数 → 再执行一段脚本（它调到刚注入的宿主函数）

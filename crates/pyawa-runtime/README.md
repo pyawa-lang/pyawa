@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # pyawa-runtime
 
 **真实机器**的能力实现 ＋ 独立运行时入口。

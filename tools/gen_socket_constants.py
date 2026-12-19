@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测** `_socket` 的常量，生成
 `crates/pyawa-stdlib/src/_socket_constants.rs`（整型表 ＋ 字符串表，各两平台臂 ＋ 宿主选择）。
 

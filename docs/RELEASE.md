@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 baitang-bt
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # alpha 发行说明（v0.1.0-alpha.1）
 
 **本版是 alpha**：功能可供自用宿主接入，但 **ABI 未冻结** —— 后续 alpha 之间仍可能做破坏性变更

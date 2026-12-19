@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`sys.audit(event, *args)` 的面（`P3-29` 侦察 B2 ✓）**。
 //!
 //! 口径（两侧逐行一致 ✓）：

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 语言：解包、星号参数、默认参数
 def f(a, b=2, *rest, **kw):
     return (a, b, rest, tuple(sorted(kw.items())))

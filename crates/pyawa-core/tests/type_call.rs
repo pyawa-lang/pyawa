@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **类型对象被调用**（`OM-11` 的 `new` 槽 ＋ `OM-14` 的 `__init__` 分派）与**绑定方法**
 //! （`OM-11` 的 `getattr` 查到函数时产出的 `method` 对象）。
 //!

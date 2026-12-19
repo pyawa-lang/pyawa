@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **能力通道**（第 90 轮）：VM 侧把宿主注册的 `fs` 域 vtable 取回来并**按它调用** ✓。
 //!
 //! 这是 `print`（`sys.stdout → _io → fs`）、`site.py`（`IM-24`）与 import 的 I/O（`IM-15`）

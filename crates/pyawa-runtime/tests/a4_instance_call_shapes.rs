@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P2（round 299）**：实例化（`__new__`／`__init__`）与用户可调用对象 `__call__` 接入
 //! P0 挂起内核。
 //!

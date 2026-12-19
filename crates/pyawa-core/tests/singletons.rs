@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 单例表与值表示的可测性质（`docs/SPEC-object-model.md` §8、§12：**OM-23**／**OM-39**）。
 //!
 //! 小整数区间取 CPython 3.14 的实测边界（`-5..=256`，见 `singleton.rs` 的注释）；

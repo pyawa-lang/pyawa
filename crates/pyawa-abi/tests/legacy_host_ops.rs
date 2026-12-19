@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **S3 零回归**：1.14 宿主（旧 `pa_type_ops` 尺寸、旧 ABI 次版本）仍可用；新字段按"未提供"。
 
 use core::ffi::c_void;

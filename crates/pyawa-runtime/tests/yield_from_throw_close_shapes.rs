@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-2b（round 296）**：`yield from` 的 **PEP 380 throw／close 链路由**（`PLAN §12.22`）。
 //!
 //! A-2a 已让 `send` 沿委托链向下传、深度只受 `recursion_limit`；但 `throw()`／`close()` 仍停在

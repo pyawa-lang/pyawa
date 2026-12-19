@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **数值方法三件**（第 352 轮）：`int.bit_count` ✓、`float.is_integer` ✓、`float.as_integer_ratio` ✓
 # —— `float` 类型先前**根本没有 getattr 槽** ⇒ 后两件一律 AttributeError。
 

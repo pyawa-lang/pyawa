@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **进程环境变量**（`os.putenv`／`os.unsetenv` 的落点，round 92）。
 //!
 //! 为什么放在核心：Rust 2024 把 `std::env::set_var`／`remove_var` 标成 `unsafe`

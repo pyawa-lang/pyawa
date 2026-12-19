@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**解释器热点微基准**（round 175）：属性读／属性写／内建调用／空循环四档。
 
 用法：

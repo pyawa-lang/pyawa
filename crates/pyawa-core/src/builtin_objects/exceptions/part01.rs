@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 py_object! {
     /// 异常实例：`args` ＋ 链（`__cause__`／`__context__`）＋ 抑制标志。

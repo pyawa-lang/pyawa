@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `gc` 模块**最小诚实面**（task-27，`P3-37` 第一片）的契约测试。
 //!
 //! 期望值来自本机 `python3` 3.14.4 实测（见各断言注释）；但**分代数字不照抄**——本层单代回收，

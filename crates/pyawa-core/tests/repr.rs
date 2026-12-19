@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `OM-11` 的 `repr`／`str` 槽（语义见 `SPEC-type-system.md` §8 的表：`str` 省略时**回退到 `repr`**）。
 //!
 //! 形状**逐条实测**（本机 3.14.4）：

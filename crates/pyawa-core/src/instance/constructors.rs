@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Instance` 的构造器域方法（迭代器构造器为主 + 类型构造器；从 `instance.rs` 整体搬来，纯移动、零逻辑改动）。
 //!
 //! 第 169 轮正名：原 `setup.rs` 名字偏宽，内容以 `new_*_iterator` 一族为主。

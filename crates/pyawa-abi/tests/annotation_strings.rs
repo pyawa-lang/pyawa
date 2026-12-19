@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-52` 的 `type_expr` 字符串求值**（M4；`SPEC-type-system.md` §16 的 `TS-51`…`TS-56`，
 //! `SPEC-c-abi.md` 的 `AB-52`）。
 //!

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 实例生命周期的对内一半（`PLAN-milestones.md` 的 `P1-7`，判据 `T-OM-4`）：
 //! **中断**与**实例隔离**。
 //!

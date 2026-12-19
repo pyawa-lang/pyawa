@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`AB-58`**：`pa_newhandle(st, type, void **payload_out)`（栈契约 `+1`）。
 ///

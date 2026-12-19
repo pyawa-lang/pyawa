@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 码点表 ⇒ `str`（**新引用**；走 `new_str_wtf8`，合法 UTF-8 表示逐字节不变 ✓）。
 pub(crate) fn stringio_text_from_points(instance: &Instance, points: &[u32]) -> NonNull<Header> {

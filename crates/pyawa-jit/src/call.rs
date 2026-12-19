@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **调用桥**（`DESIGN-JIT` §7）：JIT 影子参数 ↔ 解释器调用，异常经 `JitOutcome::Raised` 交回。
 //!
 //! 只用于**尾调用**：调用成功后整帧就返回；异常也不再回落重跑（避免重复副作用）。

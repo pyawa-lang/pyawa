@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **统一 LF**（`PLAN §12.20` W5；2026-11-17）：
 # Windows 的 git 默认 `core.autocrlf=true` ⇒ checkout 会把文本转成 CRLF；而 Pyawa 的
 # `Lib/` 逐字节同步（`CX-8`）按上游 LF 字节比、lexer 也按 LF 语义解析。

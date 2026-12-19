@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **方法默认值**（第 302 轮修 `P3-24`）：类体里 `def __init__(self, x, y=2)` 的默认值元组
 # 先前**从没入常量池**（类作用域漏了 `flush_deferred`）⇒ `__defaults__` 是 `('Q',)`、
 # 缺参调用拿到的是**类名**。这里把几档都钉住：`__defaults__` 本身、缺参调用、关键字调用、

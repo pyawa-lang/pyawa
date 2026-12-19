@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **P0-2**：async generator / `async for` 内部的 host awaitable 驱动。
 
 use core::ffi::c_void;

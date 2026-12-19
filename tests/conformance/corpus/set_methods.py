@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # set 方法面（第 146 轮）：add / discard / update / copy
 s = set()
 s.add(1)

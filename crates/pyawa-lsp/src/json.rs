@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **JSON 编解码**：`serde_json`（`CX-27` 允许第三方出现在本 crate：协议／序列化 ✓）。
 //!
 //! round 276 曾手写 JSON 解析／序列化；解析器的重复键、数字精度、嵌套深度等边界自己实现

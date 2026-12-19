@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`enum`（上游真本）在 `Lib/` 里的行为面** —— 本护栏只钉 `re`／`http` 依赖的那几件事 ✓。
 //!
 //! 历史：第 601 轮起 `Lib/enum.py` 是**假货**（只为把 `re` 顶起来 ✓）；第 411 轮（task-22 B6）

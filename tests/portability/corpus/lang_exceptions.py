@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 语言：异常与消息（不打印 traceback/路径）
 class Boom(Exception):
     pass

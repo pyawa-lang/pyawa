@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_codecs` 模块（第 282 轮）：`codecs.py` 与 `encodings/*` 的**底座**。
 //!
 //! 为什么要有它：`codecs.py` 第 16 行就是 `from _codecs import *` ✓，少了它 `codecs` 直接

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **A-4 P2（round 299）**：字节码 `CALL` 的**一次性完成模式**（按帧）。
 ///

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """`P*-` 队列编号唯一性检查（**墓碑算定义** ✓，`CX-19`）。
 
 动因 ✓（用户 2026-10-07 建议 ✓）：立条目时先写成 `P3-22/23`（与已占号冲突 ✓），又让"实例体量实测"

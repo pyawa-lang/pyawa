@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 对象头 `flags` 位分配（`docs/SPEC-object-model.md` **OM-7**）。
 //!
 //! 位的语义**只在这里定义一处**：`Header`、类型对象与回收器都从这里取常量。

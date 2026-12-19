@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 > 本卷是 `docs/ROUNDS.md` 分卷台账之一（**非规范**、只增不改；卷目见该索引）✓
 
 #### 第 210 轮：🎯 `ns=false` ⇒ 持悬垂指针的**不是类体帧**，而是**函数帧**（最可能＝元类 `__new__` 帧 ✓）

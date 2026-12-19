@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **终结器（`__del__`）的形状**（第 578 轮）—— 修掉两个真 bug 之后钉成护栏 ✓：
 //!
 //! 1. `incref` 的 `debug_assert!(refcount > 0)` 先前**挡住了整个终结器路径** ✗：

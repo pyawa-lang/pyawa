@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `MS-13` ② 的 `Lib/test/` 语料（第三批）：正文**逐字**取自
 #   Lib/test/support/testcase.py 第 4–28 行
 # 其余为脚手架。

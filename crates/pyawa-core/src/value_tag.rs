@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 值栈标签字（B Phase1）：热路径内联 `None`／`True`／`False`／小整数，避免 refcount。
 //!
 //! **OM-38／OM-39**：只内联单例表覆盖的值；区间外整数仍走对象指针，保证 `is` 语义。

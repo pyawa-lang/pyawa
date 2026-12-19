@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 嵌套 `if` 的**尾位**（第 279 轮真 bug ✗）：块里最后一条 `if` **后面还有代码**时，
 # 分支不许补隐式 `return` —— 补了就是**提前返回** ✗（实测 `pick(1, 1)` 先前给 `None`）。
 # 同一形状在 `Lib/importlib/_bootstrap.py` 的 `_spec_from_module` 里 ⇒ 挡在 M3 的 import 链上。

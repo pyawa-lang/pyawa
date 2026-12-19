@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """生成**规范化**所需的组合表（`unicode_composition.rs`）。
 
 原则（照 `tools/gen_unicode.py` 的 `CM-13`／`CM-22`）：数据**只能**从参照实现导出，禁止手写、禁止

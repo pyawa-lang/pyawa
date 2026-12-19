@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`code.replace(**kwargs)`**（第 409 轮，task-17 ✓）：参照 `code.replace()` 的语义——
 /// **仅关键字** ✓、缺省＝原值 ✓、返回**新** code object（原对象不动 ✓）。

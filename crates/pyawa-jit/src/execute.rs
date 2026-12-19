@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 进帧准备、调机器码、把结果搬回 [`Value`]（`DESIGN-JIT` §7 的 ABI 那一节）。
 
 use core::ptr::NonNull;

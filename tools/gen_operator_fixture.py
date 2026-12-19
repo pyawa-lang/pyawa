@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从**本机参照实现**导出 `operator` 的公开面与若干实测结果/消息（禁手写）。
 
 命名与格式照 `tools/gen_itertools_fixture.py` 的成例：只导出 Rust 侧能直接用的常量。

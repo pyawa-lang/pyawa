@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 第四批方法（第 155 轮）：list.remove + str.lstrip/rstrip/title/capitalize
 # 期望值先经参照核对
 assert " He ".lstrip() == "He "

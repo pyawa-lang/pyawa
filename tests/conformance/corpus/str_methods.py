@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 字符串方法面（第 143 轮）：Lib/ 里每个文件都在用；此前整片是空的 ✗
 assert "a".upper() == "A"
 assert "A".lower() == "a"

@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 通用参考宿主（`examples/reference_host.c`）
 
 > **定位**：对接方**第一个**看的东西（PLAN 收口后下一阶段 ④）。它是**规格级示例**——

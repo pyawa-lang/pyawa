@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # lambda（第 232 轮）：无参／带默认值／仅关键字／当实参传递
 add = lambda a, b: a + b
 x = add(40, 2)

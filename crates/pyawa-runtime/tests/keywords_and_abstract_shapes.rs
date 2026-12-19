@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **硬关键字／PEP 479／抽象类实例化**三条"只差一条"的回归（round 64）。
 //!
 //! * `keyword.kwlist` 里每个关键字当赋值名字都必须 `SyntaxError`，软关键字仍可当名字 ✓；

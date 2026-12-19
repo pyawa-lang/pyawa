@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // **E5 冒烟：纯计算 ＋ 协议派发**（`PLAN §12.21` E5；CI 的 `wasm` job 会跑本脚本）。
 //
 // 只依赖 `clock` 的占位 import（本脚本不用时间）；不碰 `fs`／`net`（浏览器没有）。

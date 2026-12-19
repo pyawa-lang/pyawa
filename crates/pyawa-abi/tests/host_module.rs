@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-67`：宿主模块注入**（`pa_add_host_module` ＋ 原子 API）的验收。
 //!
 //! 判据（PLAN「钩子族实现需求」AB-67 九条）：

@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # pyawa-core 模块与落地状态（原 `crates/pyawa-core/src/lib.rs` 头部注释）
 
 > **一处真相** ✓：这份清单原先以 **2133 行** `//!` 注释挂在 `crates/pyawa-core/src/lib.rs` 的头部 ✗ ——

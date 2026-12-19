@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **两档引擎的边角口径**（task-17 第 2 轮）——`regex` 快路径与 `fancy-regex` 回退路径的
 //! `pos`／`endpos`、`^`／`\b`／`$`、bytes 产出、空匹配前进语义，逐例与参照对 ✓。
 //!

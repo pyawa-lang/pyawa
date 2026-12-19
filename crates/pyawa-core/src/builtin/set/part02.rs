@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// `set.intersection(other, …)`（round 92）：按 `values_equal` 判等；结果顺序按接收者 ✓。
 pub(crate) fn set_intersection_native(

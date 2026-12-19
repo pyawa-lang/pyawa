@@ -1,4 +1,6 @@
 #![cfg(unix)] // 平台专测：直接依赖 Unix provider（POSIX fs/net/clock）或 Unix API。
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! **`inspect.getattr_static`／`getset_descriptor` 面**（task-8／缺口4）的端到端验收。
 //!

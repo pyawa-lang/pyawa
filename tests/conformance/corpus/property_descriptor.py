@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `@property` 的**描述符协议**（第 279 轮接线 ✓）：`__get__` 得进 `property` 的**类型字典**才生效
 # （属性访问通道只认 `type_lookup(类型, "__get__")`）。同一轮还修了两处：
 #   ① **装饰器调用的 `self` 槽**——参照的 `@property def g` 产 `LOAD_NAME property; <函数>; CALL 0`

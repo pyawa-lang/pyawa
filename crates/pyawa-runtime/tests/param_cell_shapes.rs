@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **形参 cell 不得走 `STORE_FAST`／`LOAD_FAST` 快路**（task-1 ✓）。
 //!
 //! 形参被内层闭包捕获 ⇒ 是 **cell** ✓，但它**仍留在 `co_varnames`** 里（槽就是它的实参槽 ✓）⇒

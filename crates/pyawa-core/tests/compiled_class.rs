@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **类体编译**（`class C: …`）的端到端验收：编译 → 实例化 → 跑模块 ⇒ 命名空间里真有这个类。
 //!
 //! 形态与参照**逐字节**一致（指令／常量／名字／位点／flags）由 `tests/compile.rs` 的语料保证；

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **快档提交前验收（release）**：纯诊断轮／默认零输出轮用（2026-11-09 用户批准的分档）。
 # 覆盖：0 警告 ＋ 逐字节 ＋ tests/ci/check.py ＋ 夹具 ＋ 语料下限 ＋ 少量"必须保持绿"的官方套件烟测。
 #

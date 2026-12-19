@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`yield from`**（第 315 轮）：先前**根本没接** —— `from` 被当**名字**、随后的 `[` 被当**下标**
 # ⇒ 报"``[`` 之后要 `]`，实际 `Some(For)`"（`Lib/traceback.py:1258` 的
 # `yield from [indent + l + '\n' for l in formatted]` 正卡它，那一族 15 个模块）。

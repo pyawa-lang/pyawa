@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """普查：**引导路径上的三个上游文件**需要哪些模块（`_bootstrap`／`_bootstrap_external`／`site`）。
 
 用途（`docs/PLAN-milestones.md` §9.4 前置链的下一环"让 `importlib` 能在 VM 里跑"）：把"缺什么"

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 简单标识符（模块名）：首字符字母或 `_`，其余字母／数字／`_`；`AB-67` 的树形名字**不允许点** ✗
 /// （带点名的子树走 `pa_module_addsubmodule`）。

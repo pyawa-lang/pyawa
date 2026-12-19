@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 语言：字符串、Unicode、编码与格式化
 s = "héllo, 世界"
 print("len", len(s))

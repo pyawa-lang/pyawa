@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `parser` 的 `expressions` 域：表达式与优先级链（含比较、布尔、二元层级）。
 //!
 //! 从单文件 `parser.rs` **原样搬来**；父模块 `pub(crate) use` 再导出。

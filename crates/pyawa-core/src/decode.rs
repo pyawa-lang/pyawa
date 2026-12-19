@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 码元解码（`docs/SPEC-bytecode.md` §8.2／§8.3：**BC-32**…**BC-36**）。
 //!
 //! - **BC-33**：指令流是**码元序列**，每码元 2 字节（`opcode: u8` ＋ `oparg: u8`）；

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `errno` 模块的契约测试（`CM-4` 的 Python 面 ＋ `CM-19`／`CM-20`）。
 //!
 //! 这里用**本测试自己的**一张小表当"宿主平台注入值"（不是把某平台的数字写进实现——

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 容器与解包族的可测性质（`docs/SPEC-bytecode.md` §10 的"容器与解包"，`BC-49`）。
 //!
 //! 几处 oparg 约定是**实测**出来的，写在 `executor.rs` 的对应分支上：

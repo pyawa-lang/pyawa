@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `.pyac` 容器格式（`IM-18`…`IM-21`）的可测性质。
 //!
 //! 这是**自有**格式（`IM-18`：与 CPython 的 `.pyc` 无关且不兼容）⇒ 期望值不可能来自参照实现，

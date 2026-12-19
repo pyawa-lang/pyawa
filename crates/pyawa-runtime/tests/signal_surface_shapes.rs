@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_signal`／`signal` 面**（task-13 导入闸 → `PLAN-milestones.md` §12.2 记账式最小面 ✓）。
 //!
 //! 口径（两侧逐行一致 ✓）：

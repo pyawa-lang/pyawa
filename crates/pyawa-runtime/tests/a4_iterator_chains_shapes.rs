@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P3b（round 303）**：`zip`／`islice`／`enumerate` 等专用迭代器链接入 worklist。
 //!
 //! P3b 起：

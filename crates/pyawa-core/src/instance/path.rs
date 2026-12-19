@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **VM 侧 POSIX 路径解析**（`SPEC-capabilities.md` 的 `CP-21`／`CP-22`／`CP-32`）。
 //!
 //! 职责（`CP-7`：**权威在 provider、判定在 VM**）：把脚本给的**名字**解析成 provider 能直接执行的

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// `writer.writerow(row, /)`：不可迭代（`TypeError`）⇒ `Error: iterable expected, not <类型>`。
 pub(crate) fn writer_writerow_native(

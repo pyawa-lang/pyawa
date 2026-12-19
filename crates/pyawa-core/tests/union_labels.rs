@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`TS-46`** 的运行期语义：**union 标签**（`T?` ＝ `T | None`）。
 //!
 //! 接口契约（`BC-24`）：union 标签是**元组**，首项是字符串 `"Union"`，其后 ≥1 个成员标签

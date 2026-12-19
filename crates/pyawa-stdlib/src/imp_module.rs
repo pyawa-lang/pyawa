@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_imp` 模块（契约 `docs/SPEC-c-modules.md` §5.2.4；`CM-14` 顺序里紧接 `sys` 的那个）。
 //!
 //! 本层只落地**真正能落地**的两件（其余逐条记在 §5.2.4 的"未落地"里，**不伪造**）：

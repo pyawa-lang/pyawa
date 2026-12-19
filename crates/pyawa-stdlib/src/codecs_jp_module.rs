@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_codecs_jp`**（CJK 多字节编解码族的第一族）：`Lib/encodings/cp932.py` 一族的 `getcodec` 底座。
 //!
 //! 契约见 `docs/SPEC-c-modules.md` §5.2.18（`_codecs` 一族）。导出面**刻意收窄** ✓ —— 参照的

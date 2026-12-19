@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测**模式匹配的判定结果，导出 `crates/pyawa-core/tests/fixture-match-3.14.json`。
 
 `§10` 的模式匹配族（`MATCH_SEQUENCE`／`MATCH_MAPPING`／`MATCH_KEYS`／`GET_LEN`／

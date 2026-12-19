@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`str.maketrans`／`bytes.maketrans`**（第 313 轮）：上限榜上
 # `'type' object has no attribute 'maketrans'` × 67 个模块的卡点。
 # 两个都在**类型对象**上取（静态用法 ⇒ 没有接收者），口径照参照实测：

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 通过类对象读类属性（第 159 轮修的真 bug）：此前 C.x 报 AttributeError: 'type' object has no attribute 'x'
 class C:
     x = 2

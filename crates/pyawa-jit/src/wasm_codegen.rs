@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **wasm-to-wasm JIT（spike）**：把 [`Plan`] 翻成一个独立的 wasm 模块。
 //!
 //! 生成物只做一件事：`run(locals_ptr: i32, kinds_ptr: i32, out_ptr: i32) -> i32`。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P3c（round 301）**：生成器作为迭代器接入挂起内核。
 //!
 //! P3c 起：

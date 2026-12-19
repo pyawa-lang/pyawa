@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 与 `fixture-opcode-3.14.json` 逐项对拍。
 //!
 //! 覆盖：`BC-1`（27 个必含名）、`BC-27`（专有指令的栈效应）、`BC-30`（基线全等）、

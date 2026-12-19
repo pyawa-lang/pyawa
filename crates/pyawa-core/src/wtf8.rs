@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **WTF-8** 编解码（P3-38 S1）：UTF-8 的超集，**允许孤立代理**（`U+D800..=U+DFFF`）按
 //! 3 字节形式 `ED A0..BF 80..BF` 编码。
 //!

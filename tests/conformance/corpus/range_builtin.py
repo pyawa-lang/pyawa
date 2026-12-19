@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # range（第 148 轮）：本层先给迭代器（count ＋ islice 拼），for / list / 推导式这些常见用法一致
 assert list(range(3)) == [0, 1, 2]
 assert list(range(2, 5)) == [2, 3, 4]

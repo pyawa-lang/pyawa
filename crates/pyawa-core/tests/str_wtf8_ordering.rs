@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **Task-66（BL）**：含孤立代理的 `str` 参与排序/大小比较 —— 按**码点序**（代理各 1 个码点），
 //! 合法 UTF-8 路径结果零变化；`<`／`<=`／`>`／`>=` 与 `sorted`／`min`／`max`／`list.sort`
 //! 走的 `order_of`／`compare_public` 同一处真相都不再 panic。

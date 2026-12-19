@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """对 `libtests_survey.py` 的失败项做**分诊**：把"跑得起来但断言失败"的测试归类成可执行清单。
 
 输入：survey 的 tsv（默认 `target/libtests_survey.tsv`，由 `tools/libtests_survey.py` 产出）

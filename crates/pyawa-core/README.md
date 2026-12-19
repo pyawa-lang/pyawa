@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # pyawa-core
 
 Pyawa 的 VM 核心：实例（`State`）生命周期、对象模型、帧与字节码解释器、编译管线。

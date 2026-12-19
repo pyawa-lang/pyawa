@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 闭包里的海象目标（第 119 轮）：目标是 cell／自由变量 ⇒ `STORE_DEREF` ✓
 def outer():
     x = 0

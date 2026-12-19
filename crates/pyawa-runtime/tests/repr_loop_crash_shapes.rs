@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`P3-41` 官方套件的崩溃面**（2026-10-31 第 1 轮 ✓）：两处**不得中止**的形态。
 //!
 //! ① **深嵌套容器的 `repr`**：`Lib/test/mapping_tests.py::test_repr_deep`（`test_frame`

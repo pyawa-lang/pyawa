@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `parser` 的 `lambdas` 域：`lambda` 的表达式／语句体解析。
 //!
 //! 从单文件 `parser.rs` **原样搬来**；父模块 `pub(crate) use` 再导出。

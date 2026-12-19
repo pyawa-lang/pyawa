@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **PEP 695 泛型外壳**（task-24 ✓）：`class C[T]`／`def f[T](…)` 的编译产物与运行期语义。
 //!
 //! 编译产物由 `crates/pyawa-core/tests/compile.rs`（`--test compile`）**逐字节**对参照

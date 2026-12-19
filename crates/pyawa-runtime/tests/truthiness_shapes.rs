@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **真值协议（`__bool__`／`__len__`）与类型对象恒真**（round 46，`P3-42` 语义缺口）。
 //!
 //! 症状：`test_bool.test_convert_to_bool` 处 **Rust 栈溢出 abort**（`fatal runtime error: stack

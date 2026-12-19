@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Registry of build-policy checks.
 //!
 //! To add a check: create a sibling module, implement `Check`, and add one

@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // **E7 验收：wasm 作为库嵌入**（`PLAN §12.21` E6 扩展／`PLAN §12.26` P1 库嵌入档）。
 //
 // 演示的是"宿主把 pyawa 当库用"的最小面（不是 CLI 冒烟）：

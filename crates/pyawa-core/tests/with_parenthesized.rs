@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`with (` 的两种形态**（round 268；`MS-19`：合法 Python 被拒必须修 ✗）：
 //!
 //! * **括号包裹的 with 项列表**（3.10+ 语法）：`with (a as x, b):` ✓；

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 循环体内 return（第 247 轮）：常量先丢迭代器、非常量"值＋SWAP/POP_TOP"，嵌套每个 for 丢一次
 def first(items):
     for item in items:

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `int` 位运算的标签快路（round 342）：AND／OR／XOR 在 i64 上直接算，
 # 但非精确 `int`（bool／int 子类／大整数）必须回落通用路 —— 覆写的 `__and__` 不能被跳过。
 BIG = 10**25

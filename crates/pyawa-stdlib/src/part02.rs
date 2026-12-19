@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// loader 的 `exec_module`：把源码装进 `_bootstrap` 给的那个模块的名字空间 ✓（`IM-31` 的 loader 半 ✓）。
 pub(crate) fn loader_exec(

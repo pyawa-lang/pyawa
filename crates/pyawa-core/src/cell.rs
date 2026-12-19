@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 闭包 cell（`docs/SPEC-bytecode.md` **BC-45**）。
 //!
 //! `BC-45`：cell 与 free 变量**必须**用**独立槽数组**（不挤在 `locals` 里），

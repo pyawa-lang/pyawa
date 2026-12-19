@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**五探针基准**（`docs/DESIGN-JIT.md` §6 的性能门仪器）。
 
 `docs/BENCH-LANGS.md` 的那张表来自一次性测量；本工具把这五个探针固定下来，

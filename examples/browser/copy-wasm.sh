@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 把 release 的 pyawa_runtime.wasm 和 pyawa-jit.js 原样拷到本目录。
 # HTML/JS 不内嵌字节；手机用「文件」打开时只能看见这一夹。
 set -eu

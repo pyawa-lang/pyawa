@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 循环体末尾"体不落到末尾的 if"（第 248 轮）：取反＋回边换边后语义不变
 def find_first_even(items):
     for item in items:

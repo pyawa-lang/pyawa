@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**§12.13 #1／T-AB-18**：组合根"电池版"产物的最小 C 宿主探针（**不依赖 numpy**）。
 
 口径（`SPEC-c-abi` §15.4；`PLAN §12.13 #1` 路线 A）：

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **S3（`PLAN §12.27`）**：`pa_resume`／`pa_throw` 的 ABI 验收（`T-AB-21`…`T-AB-23`）。
 //!
 //! 纯 ABI、无 numpy：`pa_create` + `pyawa_stdlib::install`（生成器/协程依赖 builtins）。

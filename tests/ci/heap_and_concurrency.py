@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**堆扰动 ＋ 并发自压**：把两类"只在特定环境下才露头"的问题变成可复现的守卫。
 
 为什么单独一个脚本：本项目已经踩过两次同类坑，两次都**不是**编译器语义问题，而且都**只在**

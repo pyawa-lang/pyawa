@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`pyawa check` 的 core 部分**（PLAN §10.1）：`check_source` 只编译不执行、**批量**类型诊断、
 //! `.py` 只出语法类（`TS-26`／`MS-19`）、`.pyawa` 出语法＋类型。
 

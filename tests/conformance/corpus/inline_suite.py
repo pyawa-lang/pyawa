@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 单行体（第 174 轮）：def/class 的同行语句
 # 注：class C: ... 那种要 Ellipsis 词法（本层还没接 ✗），此处只守已通形状 ✓
 

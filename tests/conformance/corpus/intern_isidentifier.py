@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`sys.intern` ＋ `str.isidentifier`／`str.isascii`**（第 335 轮）：上限榜上那 70 个模块沿着
 # `map` → `sys.intern` → `str.isidentifier` 一路往下走，后两条各挡了它们一程。
 # **如实登记的偏差**：`sys.intern` 本层没有驻留池 ⇒ 返回同一个实参对象（不保证参照的

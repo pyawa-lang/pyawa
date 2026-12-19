@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_hashlib` 模块（round 20，task-44/AP）：**最小诚实面**——md5／sha1／sha256。
 //!
 //! 本轮只实现这三种算法，**纯 Rust、不引任何新依赖**；其余 OpenSSL 算法块／KDF 一律

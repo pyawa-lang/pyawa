@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **给 cell／自由变量赋值要走 `STORE_DEREF`**（第 343 轮真 bug 修）：
 # 名字一旦被内层函数闭包捕获就是 **cell**，而 `emit_store_name` 先前只认 `global` 与 `varnames`
 # ⇒ 落到 `STORE_NAME` ✗ ⇒ 在**函数**帧里直接中止（"`STORE_NAME` 需要命名空间帧" ✗）。

@@ -1,4 +1,7 @@
 #![cfg(unix)] // 平台专测：直接依赖 Unix provider（POSIX fs/net/clock）或 Unix API。
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! **`os.getcwd`／`os.getcwdb`／`os.readlink`**（task-10 ✓；立据＝`sysconfig` 一族的 import 闸
 //! —— `Lib/posixpath.py` 的 `realpath` 对**绝对路径**也调 `os.getcwd()`／`os.readlink()`，

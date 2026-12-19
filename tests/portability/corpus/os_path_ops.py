@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # os.path 的跨平台面：分隔符按归一化标签输出
 import os
 import sys

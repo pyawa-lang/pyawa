@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 切片赋值（第 175 轮）：两段 ⇒ STORE_SLICE；三段 ⇒ BUILD_SLICE 3 + STORE_SUBSCR
 xs = [0, 1, 2, 3, 4]
 xs[1:3] = [9, 9]

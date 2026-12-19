@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 > 本卷是 `docs/ROUNDS.md` 分卷台账之一（**非规范**、只增不改；卷目见该索引）✓
 
 > **收口归档说明**（2026-10-11 ✓）：本卷由 `NEXT.md` 收口回单页时**逐字搬出** ✓（原文照录 ✓、一字不改 ✓）。

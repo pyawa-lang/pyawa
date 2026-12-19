@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 文档与规格
 
 > 写文档、写规格时才查阅；每次任务都要守的边界见 `AGENTS.md`。

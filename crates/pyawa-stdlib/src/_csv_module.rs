@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_csv`（task-3，`PLAN-milestones.md` §12.3）：`Lib/csv.py` 的 C 底座。
 //!
 //! **语义出处**：逐条照参照本机 CPython 3.14.4 的 `Modules/_csv.c`（`parse_process_char`

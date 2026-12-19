@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_io.StringIO` 真实现**（`P3-39` 第 2 轮 ✓）。
 //!
 //! **动因**：`TypeError: cannot create 'StringIO' instances` 是官方套件分诊里的头号签名之一

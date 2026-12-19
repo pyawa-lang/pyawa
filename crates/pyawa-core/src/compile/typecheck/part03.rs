@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`?[i]`／`[i]` 的元素类型**（`TS-49` 的已知类型来源）：`list[T]?`／`tuple[T]` 的 `T`、
 /// `str` 的元素是 `str`、`bytes` 的元素是 `int`；判不出 ⇒ 平台类型（`TS-48`）。

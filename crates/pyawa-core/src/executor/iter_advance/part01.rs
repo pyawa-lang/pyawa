@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 
 /// **A-4 P3／A-3**：`map`／`filter` 链的堆上显式 worklist 推进。

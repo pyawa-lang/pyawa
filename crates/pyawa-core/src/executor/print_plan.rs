@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P5c（round 320）**：`print(file=user_obj)` 的 `write` 挂起续点。
 
 use core::ptr::NonNull;

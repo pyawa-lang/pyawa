@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 baitang-bt
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 跨语言基准报告（2026-12-08 · 代码 HEAD `8391f6a`）
 
 > **非规范**：本文件是**一次性测量的历史记录**，不是判据。里程碑判据的唯一出处是

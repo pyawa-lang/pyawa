@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **TS 注解求值层**（`SPEC-type-system.md` §16 的 `TS-52`／`TS-53`；M3，2026-11-14）。
 //!
 //! 钉住：

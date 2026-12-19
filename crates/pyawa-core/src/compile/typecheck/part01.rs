@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 
 /// 静态类型（`TS-47` 的域）：`Any` ＝ **平台类型**（`TS-48`），其余都是 `BC-24` 的编译期标签。

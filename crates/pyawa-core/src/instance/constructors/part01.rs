@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Instance {
     /// **数值加法**（`sum` 要用）：数值塔内给 `Some`（新引用），其余 `None`。

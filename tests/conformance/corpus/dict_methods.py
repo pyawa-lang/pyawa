@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # dict 方法面（第 145 轮）：get / keys / values / items
 d = {"a": 1, "b": 2}
 assert d.get("a") == 1

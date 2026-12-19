@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **宿主对象经 `getattr_fn` 获得协议**的行为测试（`PLAN`「对象语义唯一入口＝属性查找」）。
 //!
 //! oracle（`protocol_oracle.rs`）证明**问到了**；这里证明**问到之后真的生效**（str/repr/format/

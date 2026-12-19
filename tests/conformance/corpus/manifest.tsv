@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 对拍语料清单（`MS-13` ①：自建的最小语义用例；②：`Lib/`／`Lib/test/` 语料）
 #
 # 列：文件名 <TAB> 模式 <TAB> 探针表达式 <TAB> 已知差异编号 <TAB> 来源

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**以"导入名"跑一份 `test_*.py`**（官方 regrtest 的做法；给 `libtests_survey.py` 的复试用）。
 
 为什么需要：官方套件里的 doctest 期望文本带**模块限定名**（`test.test_extcall.f()`、

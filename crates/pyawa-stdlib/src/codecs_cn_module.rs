@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_codecs_cn`**（CJK 多字节编解码族的第二族，round 11）：`Lib/encodings/gb2312.py`／`gbk.py` 的底座。
 //!
 //! 契约见 `docs/SPEC-c-modules.md` §5.2.18（`_codecs` 一族）。导出面**刻意收窄** ✓ —— 参照的

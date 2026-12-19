@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **调用开头的赋值目标**（第 283 轮）：`f()[k] = v` / `f().attr = v` 是**赋值**，不是表达式语句。
 # `multiprocessing/context.py:217` 的 `globals()['reduction'] = reduction` 正是它（23 个模块卡在这条上）。
 

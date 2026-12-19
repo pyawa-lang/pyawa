@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_io` newline 写翻译／`.newlines`／`StringIO(newline=)`**（缺口3 第 2 轮 ✓，2026-11-14）。
 //!
 //! **动因**：上一轮只接了 `newline=` 的**读**口径（`crates/pyawa-stdlib/src/io_module.rs` 的

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 内建类型表与层次的可测性质（`docs/SPEC-type-system.md` 的 **TS-41**／**TS-42**／**TS-43**，
 //! `docs/SPEC-object-model.md` 的 **OM-13**／**OM-23**）。
 //!

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P4（round 302）**：`repr`／`str` 的用户回调接入挂起内核。
 //!
 //! P4 起：

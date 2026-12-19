@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 逻辑运算符（第 218 轮）：**返回操作数**且**短路**
 a = 0
 b = 7

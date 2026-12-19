@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # time 的可移植面：UTC 固定时刻（本地时区不进输出）
 import time
 

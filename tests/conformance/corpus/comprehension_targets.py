@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 推导式的**目标**（第 281 轮真 bug ✗）：`[a for a, b in …]` 与 `[a for (a, b) in …]` 先前**都**报
 # "推导式的 `for <目标>` 后面要 `in`" —— 清单推导式那条把"目标只有一个词元"写死了 ✗
 # （集合／字典推导式那两条用的是解析器交回的游标 ✓ ⇒ 同一形状在 `{…}` 里能跑、在 `[…]` 里不能 ✓）。

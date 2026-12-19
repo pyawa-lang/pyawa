@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **挂账 bug 批A（二）**：PEP 604 的 `X | None` 运行期缺失（b5：dataclass union 注解）。
 //!
 //! 症状（`target/recon/bugs/b5_pep604.py`）：`a: str | None = None` 的 dataclass 报

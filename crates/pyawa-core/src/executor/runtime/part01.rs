@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 pub(crate) fn opcode_of(name: &str) -> u8 {
     opcode::opcode(name).unwrap_or_else(|| panic!("opmap 缺 {name}")) as u8

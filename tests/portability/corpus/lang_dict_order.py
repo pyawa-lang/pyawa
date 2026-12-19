@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 语言：dict 插入序与更新，集合输出前排序
 d = {}
 for key in ["b", "a", "c"]:

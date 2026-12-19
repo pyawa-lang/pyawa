@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`TS-47` 的运行期发射**：扩展模式（`.pyawa`）下已标注变量的赋值要发
 //! `CHECK_ASSIGNMENT`（`BC-65`），不符 ⇒ 运行期抛 `TypeAssignmentError`。
 //!

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `primitives` 域：发射原语（指令／常量／名字／槽位／标签）——所有域共用的底层。
 
 use super::*;

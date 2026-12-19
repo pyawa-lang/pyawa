@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`find`／`rfind` 的 `start`／`end`（str ＋ bytes）** —— 挂死真 bug 的回归（task-22 第 2 轮 ✓）。
 //!
 //! 真 bug ✗（**挂死比报错难查** ✓）：`str.find`／`rfind`／`index`／`rindex` **整个忽略** `start`／`end` ✗

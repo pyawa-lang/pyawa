@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**§12.17 A1/A3**：从 Rust `repr(C)` 形状生成 `pa_capabilities.h` 与布局探针（单一方向生成）。
 
 - 输入：`crates/pyawa-capabilities/src/{fs,clock,net}.rs` 的 `#[repr(C)]` 结构体/枚举；

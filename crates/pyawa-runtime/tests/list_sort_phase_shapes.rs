@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P5a-pre（round 306）**：`sorted`／`list.sort` 的两处**参照语义对齐**（不涉及挂起）。
 //!
 //! 1. **比较回调异常传播**：`order_of_at` 先前把用户 `__lt__` 抛出的异常吞掉、统一报

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_weakref` 模块（第 173 轮）：**最小面** = `ref` ✓。
 //!
 //! **如实登记的偏差** ✗：本层**没有真正的弱引用**（GC 不支持 ✓）⇒ `ref(x)` 存的是**强引用** ✓

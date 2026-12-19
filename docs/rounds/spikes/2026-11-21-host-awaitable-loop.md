@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Spike C：宿主 loop 驱动 `await` 协程（2026-11-21）
 
 - **问题**（`ADR-005` S2）：宿主能否在自己的循环里驱动一个含 `await` 的脚本协程，

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`import typing` 收链**（task-24 尾件 ✓）：把打通 `Lib/typing.py` 的几处真 bug 钉在运行期。
 //!
 //! 每条的期望值都由本机 `python3` 3.14 **跑同一段探针**取得 ✓（与 `pep695_shell_shapes.rs` 同口径 ✓）：

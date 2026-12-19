@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `select` 模块（**task-15 辅助格**起；round 11 起 `select.select` **真接线** ✓）。
 //!
 //! ## 本轮落地（`T-CP-3` 的 Python 可见面）

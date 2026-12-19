@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `math` 模块（`SPEC-c-modules.md`；第 336 轮）。
 //!
 //! **纯 Rust `f64`** ✓ —— 不碰平台、不碰能力域 ✓（`CX-4`：stdlib 只做绑定 ✓）。

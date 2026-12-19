@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **类关键字转交元类**（第 292 轮，照参照）：`class C(Base, tag=...)` 的关键字除了 `metaclass=`
 # 都**原样**转交给元类的 `__new__`／`__init__`（`type.__call__` 的次序）；没写 `metaclass=` 时
 # 元类按基类里**最派生**的那个取（`Lib/enum.py:1400` 的 `class Flag(Enum, boundary=STRICT)` 靠它）。

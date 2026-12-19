@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 pub(crate) fn collect_locals(emitter: &mut Emitter, statements: &[Statement]) {
     // **先收本作用域的 `global` 声明**（第 115 轮）：这些名字不进 `varnames` ✓。

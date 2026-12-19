@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_contextvars` 模块（`SPEC-c-modules.md`；第 332 轮）。
 //!
 //! **本段落地**：`ContextVar`／`Token`／`Context` 三个类型 ✓ ＋ `copy_context()` ✓ ——

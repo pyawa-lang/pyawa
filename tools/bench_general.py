@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """普通调用三档探针（B 战役门槛用）：属性读／写／全局，对照 CPython。
 
 用法::

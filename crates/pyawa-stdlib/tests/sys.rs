@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `sys` 模块（**不依赖能力域**的部分）的契约测试（`SPEC-c-modules.md` §5.2.3）。
 //!
 //! 三类断言：

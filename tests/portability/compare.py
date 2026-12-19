@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**P0-2 可移植门：比较两个平台的 canonical JSON，判"同脚本同结果"**（`PLAN §12.26`）。
 
 用法：`python3 tests/portability/compare.py linux.json windows.json`

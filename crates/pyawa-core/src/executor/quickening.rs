@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **W4a-1（round 323）**：`CodeObject` 私有执行计划与单条超指令 `ADD_CONST_LOCAL`。
 //!
 //! `co_code`/`dis` 不变；计划只在**执行器**内使用，守卫失败从首条原指令回落。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`event` 能力域**（`ADR-005`／`CP-40`…`CP-46`；S3 追加域）。
 //!
 //! 宿主事件源：`wait` 等待就绪/完成事件，`notify`/`cancel` 为可选槽。形状归属

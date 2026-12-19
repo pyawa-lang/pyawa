@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
+version = 1
+
+SPDX-PackageName = "pyawa"
+SPDX-PackageSupplier = "https://github.com/pyawa-lang/pyawa"
+SPDX-PackageDownloadLocation = "https://github.com/pyawa-lang/pyawa"
+
+# CPython 3.14 standard library: keep existing per-file SPDX headers where present.
+[[annotations]]
+path = "Lib/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "Python Software Foundation"
+SPDX-License-Identifier = "PSF-2.0"
+
+# Generated from CPython reference data; no copyright holder.
+[[annotations]]
+path = [
+    "crates/pyawa-core/src/builtin_types.rs",
+    "crates/pyawa-core/src/compile/nfkc.rs",
+    "crates/pyawa-core/src/opcode_metadata.rs",
+    "crates/pyawa-core/src/unicode_case.rs",
+    "crates/pyawa-core/src/unicode_names.bin",
+    "crates/pyawa-core/tests/fixture-argbind-3.14.json",
+    "crates/pyawa-core/tests/fixture-argval-3.14.json",
+    "crates/pyawa-core/tests/fixture-builtin-types.json",
+    "crates/pyawa-core/tests/fixture-bytes-3.14.json",
+    "crates/pyawa-core/tests/fixture-code-3.14.json",
+    "crates/pyawa-core/tests/fixture-compile-3.14.json",
+    "crates/pyawa-core/tests/fixture-exceptions-3.14.json",
+    "crates/pyawa-core/tests/fixture-format-3.14.json",
+    "crates/pyawa-core/tests/fixture-int-3.14.json",
+    "crates/pyawa-core/tests/fixture-match-3.14.json",
+    "crates/pyawa-core/tests/fixture-opcode-3.14.json",
+    "crates/pyawa-core/tests/fixture-slice-3.14.json",
+    "crates/pyawa-stdlib/src/codec_tables/cn.txt",
+    "crates/pyawa-stdlib/src/codec_tables/jp.txt",
+    "crates/pyawa-stdlib/src/codec_tables/kr.txt",
+    "crates/pyawa-stdlib/src/codec_tables/tw.txt",
+    "crates/pyawa-stdlib/src/itertools_doc.txt",
+    "crates/pyawa-stdlib/src/unicode_composition.rs",
+    "crates/pyawa-stdlib/src/unicode_tables.rs",
+    "crates/pyawa-stdlib/tests/fixture-builtins-3.14.json",
+    "crates/pyawa-stdlib/tests/fixture-errno-linux.json",
+    "crates/pyawa-stdlib/tests/fixture-errno-macos.json",
+    "crates/pyawa-stdlib/tests/fixtures/unicode.rs",
+    "crates/pyawa-core/tests/fixtures/constructors.rs",
+    "crates/pyawa-stdlib/tests/fixtures/builtins.rs",
+    "crates/pyawa-stdlib/tests/fixtures/imp.rs",
+    "crates/pyawa-stdlib/tests/fixtures/itertools.rs",
+    "crates/pyawa-stdlib/tests/fixtures/marshal.rs",
+    "crates/pyawa-stdlib/tests/fixtures/operator.rs",
+    "crates/pyawa-stdlib/tests/fixtures/sys.rs",
+    "crates/pyawa-abi/src/platform_errno.rs",
+    "crates/pyawa-stdlib/src/errno_map.rs",
+    "crates/pyawa-stdlib/src/_socket_constants.rs",
+]
+SPDX-FileCopyrightText = "NONE"
+SPDX-License-Identifier = "PSF-2.0"
+
+# Generated project data/derived files; no copyright holder.
+[[annotations]]
+path = [
+    "Cargo.lock",
+    "tools/bench_baseline.json",
+    "tools/compile-positions-census.tsv",
+    "tools/importlib-bootstrap-census.tsv",
+    "crates/pyawa-abi/include/pa_capabilities.h",
+    "crates/pyawa-abi/tests/capability_layout.rs",
+]
+SPDX-FileCopyrightText = "NONE"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+

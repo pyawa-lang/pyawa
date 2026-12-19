@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`TS-47` 编译期静态赋值检查** ＋ `TS-48`（平台类型）＋ `TS-50`（类型收束）。
 //!
 //! 口径的出处是 `docs/SPEC-type-system.md`：能**静态判定**的赋值不符在**编译期**报

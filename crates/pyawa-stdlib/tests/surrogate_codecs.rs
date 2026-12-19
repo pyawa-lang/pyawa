@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **P3-38 S3a：`_codecs` 模块的 `surrogateescape`／`surrogatepass`**（stdlib 面契约测试）。
 //!
 //! 四套实现里的"`_codecs` 这一套"：`utf_8_decode/encode`、`ascii_*`、`charmap_*`、以及

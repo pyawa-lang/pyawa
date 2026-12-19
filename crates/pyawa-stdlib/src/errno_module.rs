@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `errno` 模块（**不依赖能力域**的第一个 stdlib 模块，`PLAN` §9.4 第 4 条）。
 //!
 //! 契约（`CM-4` 的"从 Python 看到的 API 与语义"）写在 `docs/SPEC-c-modules.md` §5.1。

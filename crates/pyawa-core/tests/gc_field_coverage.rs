@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`OM-40`／`OM-20` ② 的机械化核对**：`py_object!` 里**持引用**的字段，必须出现在该类型的
 //! `traverse`／`clear` 里。
 //!

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 
 /// 把**已改写**的属性名还原成源码原名（见 [`collect_static_attributes`]）。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `binascii` 模块（`CM-4` 合约见 `docs/SPEC-c-modules.md`）。
 //!
 //! 要点（`DESIGN.md` :389「C 模块的 Python 层行为**必须做**」✓）：

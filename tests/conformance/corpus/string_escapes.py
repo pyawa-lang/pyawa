@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 字符串转义（第 250 轮）：常见转义、数字转义、行继续、原始字符串
 # 探针一律是**布尔**（值里含换行会打断行式对拍协议）
 newline = "a\nb"

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 注解常量里引用了哪些名字（递归；`out` 去重、保持首次出现序 ✓）。
 pub(crate) fn collect_constant_names(annotation: &Constant, out: &mut Vec<String>) {

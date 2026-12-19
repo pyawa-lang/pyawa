@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **task-11 小格批的运行期抽例**（第 406 轮）——两侧逐行一致。
 //!
 //! 覆盖：① `dir`（只钉两侧确实一致的观察面：我们内建类型的方法走 `getattr` 槽、

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **P3-38 S3a：`surrogateescape` / `surrogatepass` 编解码**（`Instance` 层契约测试）。
 //!
 //! 参照口径来自 python3 3.14.4 的实测矩阵（`target/recon/t60_ref_matrix.out`）：

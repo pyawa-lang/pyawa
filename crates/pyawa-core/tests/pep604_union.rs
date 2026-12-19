@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`PEP 604`** 的 `|`（`NB_OR`）**运行期**语义：`X | None`／`None | X`／union 再 `|`。
 //!
 //! 参照（`python3` 3.14.4）实测口径：

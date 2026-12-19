@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **bytes 的隐式拼接**（第 314 轮）：与字符串同一套口径 —— 相邻 `b"…"` 合成一个常量。
 # 动因：`Lib/base64.py:437` 的
 #   _b85alphabet = (b"0123456789…"

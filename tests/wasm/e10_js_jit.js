@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // **E10 验收：wasm 目标的 JIT**（默认 wasm-to-wasm；A 案 JS 源码在 `js-source-jit` feature 后）。
 //
 // 两件事：

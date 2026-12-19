@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 虚拟栈（`AB-9`…`AB-13`）：宿主与能力函数用它收发值（`DESIGN.md` §8.1 的 Lua 风格线格式）。
 //!
 //! - **`AB-9`**：索引规则——**正索引自底（1 起）**、**负索引自顶（−1 是栈顶）**、`0` 非法

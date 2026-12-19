@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 baitang-bt
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 逐轮台账（**非规范**）—— 索引
 
 > 台账已**分卷**存放在 `docs/rounds/`（每卷 ≤ 约 2000 行，按 `####` 边界切）。本文件只是索引。

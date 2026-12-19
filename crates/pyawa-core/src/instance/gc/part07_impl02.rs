@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Instance {
     /// **含用户类型的动态可达性**（round 99，仅用于"孤儿类型判定"，不用于释放）：候选＝回收链表 ∪

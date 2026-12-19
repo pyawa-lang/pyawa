@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # pyawa-abi
 
 Pyawa 的**稳定 C ABI**：只做嵌入，不做扩展模块。

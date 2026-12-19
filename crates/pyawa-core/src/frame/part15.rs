@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **A-4 P5a-1b**：`NativePlan::resume` 的统一结果（driver 只按这四支处理）。
 pub(crate) enum NativeStep {

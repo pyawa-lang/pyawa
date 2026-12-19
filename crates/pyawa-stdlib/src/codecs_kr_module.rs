@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_codecs_kr`**（CJK 多字节编解码族的第四族，round 12）：`Lib/encodings/euc_kr.py`／`cp949.py`／
 //! `johab.py` 的底座。
 //!

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **类体私有名改写**（CPython 的 private name mangling；`task-5`／缺口 1）。
 //!
 //! 动因：`Lib/asyncio/futures.py` 的类体写 `__asyncio_awaited_by = None`、方法里写

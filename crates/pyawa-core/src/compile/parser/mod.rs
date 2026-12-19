@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `compile` 的子模块：源码解析（拆分自单文件时期；按域拆成 `parser/` 目录）。
 //!
 //! 入口 [`parse_module`]；语句／表达式／类型／目标／模式各域在同一目录。

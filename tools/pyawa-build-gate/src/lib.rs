@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Build-time policy gate shared by every Pyawa workspace crate.
 //!
 //! Each crate has a tiny `build.rs` that calls [`run`]; adding a new check only
@@ -40,6 +42,13 @@ pub fn run(manifest_dir: &str) {
     checks::run(&context);
 }
 
+/// SPDX license/copyright headers are metadata; the 800-line cap applies to
+/// code lines below them.
+fn is_spdx_header(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("// SPDX-FileCopyrightText:") || line.starts_with("// SPDX-License-Identifier:")
+}
+
 fn collect_rust_sources(root: &Path) -> Vec<SourceFile> {
     let mut paths = Vec::new();
     walk(root, &mut paths);
@@ -52,8 +61,10 @@ fn collect_rust_sources(root: &Path) -> Vec<SourceFile> {
                 .lines()
                 .next()
                 .is_some_and(|line| line.trim_start().starts_with("// @generated"));
-            let lines = text.bytes().filter(|byte| *byte == b'\n').count()
-                + usize::from(!text.is_empty() && !text.ends_with('\n'));
+            let lines = text
+                .lines()
+                .filter(|line| !is_spdx_header(line))
+                .count();
             Some(SourceFile {
                 path,
                 lines,

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测** `marshal` 的可观测面，导出 `crates/pyawa-stdlib/tests/fixtures/marshal.rs`。
 
 **`CM-27`** 说得很清楚：`marshal` **必须存在且自洽**（**自有**二进制格式 ＋ 自己的版本号），

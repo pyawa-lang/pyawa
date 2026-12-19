@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从参照实现**探测**内建类型的集合与基类关系，生成
 `crates/pyawa-core/src/builtin_types.rs` 与对拍夹具
 `crates/pyawa-core/tests/fixture-builtin-types.json`。

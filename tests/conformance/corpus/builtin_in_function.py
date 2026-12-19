@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 函数里调用内建（第 156 轮修的真 bug）：LOAD_GLOBAL 低位那把 NULL 压错了位置
 # 先前任何"函数里调用内建"都报 TypeError: 'NULL' object is not callable
 

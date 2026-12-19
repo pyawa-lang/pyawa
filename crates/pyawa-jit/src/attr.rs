@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 只读属性与 `STORE_ATTR` 的**写缓冲**（`DESIGN-JIT` §7）。
 //!
 //! 只碰**普通实例字典**里的精确 `int`：

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**形参所有权探针**（PLAN §9.4 工单第 3 项）：把台账里 13 处「形参所有权／引用泄漏」的
 **历史候选形态**逐条做成**最小复现**，跑一遍看 `sys.getrefcount` 是否回到基线（delta 应为 0）。
 

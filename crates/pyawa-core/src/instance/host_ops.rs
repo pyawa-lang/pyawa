@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-75`／`AB-73` 的宿主对象协议钩子（core 侧）**：类型／实例／模块统一、**每对象一份**。
 //!
 //! 设计（`PLAN §12.12` 步 3；`SPEC-c-abi` §17「语义唯一」）：

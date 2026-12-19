@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// `itertools.combinations_with_replacement(iterable, r)`：与 `combinations` 同族，但下标
 /// **可重复且非降序**（实测 `([1, 2], 3)` 有 4 个结果）。

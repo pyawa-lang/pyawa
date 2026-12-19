@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_warnings` 模块（第 194 轮）：**最小面** = 名字齐 ✓、真实现随后接 ✗。
 //!
 //! `Lib/importlib/_bootstrap_external.py` 与 `Lib/warnings.py` 一带会先导入它 ✓。

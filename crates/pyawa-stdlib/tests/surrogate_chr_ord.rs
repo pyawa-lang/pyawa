@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `chr`／`ord` 的**孤立代理**面（P3-38 S2a-2 批 2，task-55）契约测试。
 //!
 //! 期望值来自本机 `python3` 3.14.4 实测：`chr(0xD800)` ⇒ `'\ud800'`（**1 个码点**）、

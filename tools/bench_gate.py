@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**基准回退闸门**：跑 `tools/bench_hot.py` 四档，与 `tools/bench_baseline.json` 比，回退超阈值即红。
 
 背景（2026-11-12 效率战役）：`bench_hot` 从 **214× CPython 打磨到 ~22×**（5 轮，约 10 倍提速 ✓）。

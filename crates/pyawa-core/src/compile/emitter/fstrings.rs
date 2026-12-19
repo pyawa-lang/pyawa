@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `fstrings` 域：f-string 分段（[`Emitter::emit_fstring_part`]）。
 
 use super::*;

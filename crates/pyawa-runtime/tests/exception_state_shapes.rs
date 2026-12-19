@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **异常状态是每帧保存／恢复的**（round 62）。
 //!
 //! 本层原先只有实例级一张 `exception_state` 栈：某个处理块压入的 `PUSH_EXC_INFO` 若没在帧退出时

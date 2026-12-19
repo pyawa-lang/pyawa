@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 取生成器/协程的目标帧（用于按协程取消 host await）。
 pub(crate) fn generator_frame(instance: &Instance, object: NonNull<Header>) -> Option<NonNull<Header>> {

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **round 314／315**：迭代器 refcount 回归（GET_ITER identity ＋ 生成器构造/推进）。
 //!
 //! 314：`GET_ITER` identity 时旧 pop 引用未归还 ⇒ iter/map 等 +1；已修。

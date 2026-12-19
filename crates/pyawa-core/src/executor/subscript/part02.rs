@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 按路线执行下标**写**（`value` 的接管契约：无论成败都归这个函数处理）。
 pub(crate) fn dispatch_set(

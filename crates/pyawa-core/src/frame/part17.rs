@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **A-4 P0（round 297）**：挂起内核的**每帧续点**（一条 opcode 最多一个）。
 ///

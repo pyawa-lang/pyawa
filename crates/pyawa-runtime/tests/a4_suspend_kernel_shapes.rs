@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P0（round 297）**：挂起内核（suspend/resume kernel）＋ **COMPARE_OP 用户 `__eq__` 试点**。
 //!
 //! 背景：`docs/rounds/spikes/2026-11-28-a4a-idempotent-restart.md` 判定"通用幂等重启"NO-GO，

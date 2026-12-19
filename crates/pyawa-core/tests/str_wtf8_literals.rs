@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **P3-38 S2b**：源码里的孤立代理转义（`'\ud800'`／`'a\uDC80'`）能编译成 WTF-8 常量；
 //! **合法 UTF-8 字面量仍走旧的 `Constant::Str`**（编译产物/夹具零变化 ✓）；`.pyac` 新增
 //! tag 21 的 round-trip；f-string 字面段同样支持；非法转义照旧是语法错。

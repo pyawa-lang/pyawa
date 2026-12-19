@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """把本机 CPython 3.14 的 `_opcode`／`_opcode_metadata` 导成**期望值夹具**。
 
 `BC-30` 的基线是"**实测的** 3.14"——**禁止**凭记忆或从 CPython 源码抄数值。本脚本只向

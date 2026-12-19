@@ -1,9 +1,13 @@
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 [package]
 name = "pyawa-jit"
 description = "可选 JIT 加速器（`ADR-006`）：整帧整数机器码 ＋ 热点计数与可编译谓词判定，守卫失败一律回落解释器"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 # `ADR-006`：依赖方向**单向** `pyawa-jit → pyawa-core`；core 的 `Cargo.toml` 永远不出现本 crate。

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`from M import 缺名` 要报 `ImportError`**（第 288 轮，照参照实测：
 # `cannot import name 'x' from 'm'`）。先前直接抛 `AttributeError` ⇒ 上游那种
 # `try: from _io import _WindowsConsoleIO / except ImportError: pass` **接不住**

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`str` 的查找／切分四件**（第 349 轮）：`rfind`／`index`／`rindex`／`rpartition` ——
 # 与既有的 `find`／`partition` 同源，`Lib/` 里常用，先前一律 AttributeError。
 

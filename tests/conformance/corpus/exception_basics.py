@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 异常基础（第 163 轮修的真 bug）：异常类型此前**不在内建名字空间** ⇒ 最基础的 try/except 都走不通
 try:
     raise ValueError("boom")

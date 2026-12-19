@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**把判据① 的失败按"缺什么"归族并排序**（新目标第 0 步的仪器 ✓）。
 
 动因 ✓：`docs/DESIGN.md` §「解锁曲线」给的是**设计时的估计顺序**（前 5／10 个 C 模块 ✓）；

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **Pyawa LSP 服务**（PLAN §10 LSP 线②：`publishDiagnostics` ＋ `hover`）。
 //!
 //! 口径（一处真相＝`crates/pyawa-lsp/README.md` 的"范围与如实边界"＋ `PLAN` §10）：

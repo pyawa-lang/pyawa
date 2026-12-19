@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `jumps` 域：跳转与 `EXTENDED_ARG` 回填、条件副本与待定收尾。
 
 use super::*;

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **切片**（`P1-12` 点名的"索引／切片"；`slice` 类型 ＋ 四个序列族的边界规则）。
 //!
 //! 判据全部来自 `tests/fixture-slice-3.14.json`（`tools/gen_slice_fixture.py` 在参照实现上

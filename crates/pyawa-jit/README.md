@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 baitang-bt
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # `pyawa-jit`
 
 `ADR-006` 的可选加速器。**它不是语义开关，是加速器**：关态（默认）行为与纯解释器

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **B 批极简体内联**的整段判定回归（真实 CLI，`.py` 纯 Python 模式）。
 //!
 //! 背景：`classify_inline_body` 曾经只比对方法体字节码的**头尾**，于是

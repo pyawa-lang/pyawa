@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**生成 `\\N{…}` 的 Unicode 名字表**（C2 冷门语义；PLAN §9.4 工单第 6 项）。
 
 数据来源（如实登记 ✓）：

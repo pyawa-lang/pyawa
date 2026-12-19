@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **wasm32 宿主桥（`PLAN §12.21` E2）**：固定槽位 trampoline ＋ JS 填充协议。
 //!
 //! 背景（`§12.21` 核心难点 1）：wasm 没有"运行时函数指针"——JS 造不出指向 wasm 代码的 C 函数指针。

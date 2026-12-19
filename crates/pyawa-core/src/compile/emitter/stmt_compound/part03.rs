@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 循环体末尾那条 `if` 会不会**自己发回边**（即 `If` 臂的"反转形态"）——决定循环臂是否让位。
 ///

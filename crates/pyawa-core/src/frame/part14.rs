@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **A-4 P5a-1**：通用"native 多步续跑"计划（driver 只负责子帧返回 → `resume`）。
 pub(crate) enum NativePlan {

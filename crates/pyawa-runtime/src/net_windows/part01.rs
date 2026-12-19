@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 pub(crate) const WSA_VERSION: u16 = 0x0202;
 /// Winsock 的无效 socket 哨兵 `INVALID_SOCKET`（`(SOCKET)(~0)`）。

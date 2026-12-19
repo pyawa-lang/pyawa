@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! wasm32 的 JIT 后端：把 [`js_codegen`](crate::js_codegen) 生成的源码交给宿主 `new Function`
 //! 编译，再用影子数组试跑整帧（`docs/DESIGN-JIT.md` §11）。
 //!

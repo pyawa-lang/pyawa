@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 发一个 `bound`／`default` 的**惰性 thunk** ✓（`.format` 形参 ＋ 守卫 ＋ 值 ＋ `RETURN_VALUE` ✓，
 /// 与别名 thunk 同形 ✓）＋ 它前面的 `LOAD_CONST (1,)`／`MAKE_FUNCTION`／`SET_FUNCTION_ATTRIBUTE 1` ✓。

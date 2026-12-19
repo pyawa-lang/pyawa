@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 实例字典里的整数状态 ✓。
 pub(crate) fn file_int(instance: &Instance, this: NonNull<Header>, name: &str) -> i64 {

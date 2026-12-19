@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 挂账 bug 批B 之一：`yield from <非内建可迭代对象>`（`GET_YIELD_FROM_ITER`）。
 //!
 //! **根因**：`executor.rs` 的 `GET_YIELD_FROM_ITER` 只走 `iterator_type_for`（只认内建容器），

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Instance` 的 `net` 能力域方法（`P3-29`；与 `fs.rs` 同一手法）。
 //!
 //! 条文：**`CP-2`**（域未注册 ⇒ 调用时报未实现）、**`CP-3`**（槽位未实现 ⇒ 只有该操作未实现）、

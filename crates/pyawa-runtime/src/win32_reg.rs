@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **Windows 注册表的真实 Win32 语义**（`PLAN §12.24` 的"真实语义首批"）。
 //!
 //! # 分层（`CX-4` 的硬约束）

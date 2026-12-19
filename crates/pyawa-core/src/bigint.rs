@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **任意精度整数**（`TS-45`／`P1-11`）的**纯算术核心**。
 //!
 //! 与对象模型**解耦**：这里的入参出参都是 Rust 值，验收靠 `tests/bigint.rs` 的参照夹具

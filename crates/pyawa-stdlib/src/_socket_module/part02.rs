@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 从实例属性读一个整数（缺失 ⇒ `None`）。
 pub(crate) fn socket_int_attribute(instance: &Instance, this: NonNull<Header>, name: &str) -> Option<i64> {

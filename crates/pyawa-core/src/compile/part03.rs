@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **带复数的常量二元折叠**（task-29 ✓）：参照把 `1+2j`／`2j+1`／`1j*2`／`1/2j` 折成**一个**
 /// `complex` 常量（`dis` 实测 ✓）。只有一侧是复数才调用（`float` 不折的既有口径不动 ✓）。

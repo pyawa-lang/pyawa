@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`T-CP-*` 的可执行验收**（M5 判据①：`SPEC-capabilities.md` §11）。
 //!
 //! 本文件只验**能力形状层 ＋ ABI 注册 ＋ VM 侧适配层**能独立验的条目：

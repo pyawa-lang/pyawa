@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 生成器族（`docs/SPEC-bytecode.md` §10）。
 //!
 //! 骨架是**实测**的（本机 3.14.4 反汇编 `def gen(): yield 1; yield 2`）：

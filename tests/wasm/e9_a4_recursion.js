@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // **E9 验收：A-4 深链在 wasm 上不吃宿主引擎调用栈（`PLAN §12.21 E9`／`§12.22`）**。
 //
 // round 291 spike（Node v24.22.1）实测：wasm 上约 500–600 层 **Python→内建→Python 回调**

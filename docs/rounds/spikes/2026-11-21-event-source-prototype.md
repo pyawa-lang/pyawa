@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Spike B：`event` provider 形状原型（不接 VM，2026-11-21）
 
 - **问题**（`ADR-005`）：拟议的 `event` 能力域（宿主事件源 provider）用怎样的 wait/notify/cancel

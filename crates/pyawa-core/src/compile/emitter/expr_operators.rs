@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `expr_operators` 域：运算符与真假/条件表达式（比较、布尔、二元、一元、空安全链）。
 
 use super::*;

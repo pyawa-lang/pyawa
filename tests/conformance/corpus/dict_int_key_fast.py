@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `dict` 整数键的哈希／比较快路（round 343）：只覆盖精确 `int` 且在 f64 无损范围内，
 # 其余（bool／int 子类／外部 `__eq__`／超界大整数／float 键）必须与参照一致。
 BIG = 10**25

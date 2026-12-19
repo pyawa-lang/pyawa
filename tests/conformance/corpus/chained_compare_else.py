@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **链式比较条件带 `else`**（第 328 轮）：`if a < b <= c: … else: …` 之后再接语句 —— 先前
 # 假出口会直接落到"**收尾副本**"（`POP_TOP; LOAD_CONST None; RETURN_VALUE`）⇒ 后面的语句被整段
 # 吞掉（什么都不打印、退出码 0）。根因是"链式比较当条件"那条特化无条件启用，而它**只在

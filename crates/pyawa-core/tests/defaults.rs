@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **形参默认值**（编译器那半）：`def f(a, b=x)` 与参照**逐字节**一致（见 `tests/compile.rs`
 //! 的语料），这里验**端到端**——默认值在 `def` 那一刻求值、调用时绑定。
 

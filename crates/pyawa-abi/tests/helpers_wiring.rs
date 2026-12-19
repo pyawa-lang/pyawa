@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **§12.18 C 组接线**：`paL_dostring`／`paL_dofile`／`paL_where`／`paL_requiref`。
 //!
 //! 纯 ABI、无 numpy；`paL_errorf` 是 C 头 `static inline`（由 `examples/reference_host.c` 真编译覆盖）。

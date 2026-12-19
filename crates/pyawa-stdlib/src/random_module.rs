@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_random`（第 722 轮）：`Lib/random.py` 的**原生基类** ✓（`class Random(_random.Random)` ✓）。
 //!
 //! **如实登记的差异** ✗：参照的 `_random.Random` 是 **MT19937**（624 个字、`getstate()` 是

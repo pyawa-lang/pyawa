@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`time` 模块**（第 317 轮）：经 **`clock` 域**（`SPEC-capabilities.md` §4 第四项）取钟 ——
 # 本段落地 `time()`／`time_ns()`／`monotonic()`／`monotonic_ns()`／`perf_counter*`。
 # 动因：上限诊断里 `ModuleNotFoundError: No module named 'time'` × 54 个模块（本层最大一族）。

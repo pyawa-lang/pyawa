@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`types.SimpleNamespace`**（round 113）：`Lib/types.py:20` 的
 //! `SimpleNamespace = type(sys.implementation)` ✓ —— 参照里 `sys.implementation` 是
 //! `types.SimpleNamespace` 的**实例**（`repr` 为 `namespace(name=…)` ✓）。

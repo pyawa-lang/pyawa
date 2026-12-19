@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`str` 的方法面**（45 个原生函数 ✓）—— 从 `builtin_objects.rs` **原样搬来** ✓（纯移动 ✓、零逻辑改动 ✓）。
 //!
 //! * 派发表 `str_method_native` **不搬** ✓（它同时管 `bytes` 的名字 ✓，属"族之间的粘合层" ✓）；

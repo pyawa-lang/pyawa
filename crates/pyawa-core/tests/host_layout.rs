@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-58`**：定长宿主布局（载荷由 VM 分配）的最小往返。
 
 mod common;

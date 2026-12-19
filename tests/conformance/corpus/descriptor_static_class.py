@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`staticmethod`／`classmethod` 的取用**（第 303 轮修 `P3-25`）：本层这两个包装对象先前
 # **不参与描述符协议** ⇒ `Q.s` 拿到的是包装对象本身 ⇒ `'staticmethod' object is not callable`；
 # 现在按参照语义拆开：`staticmethod` ⇒ 交回被包的函数；`classmethod` ⇒ 绑到**那个类**。

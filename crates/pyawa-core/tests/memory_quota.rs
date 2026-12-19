@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **每实例内存配额**（`OM-3` 扩；沙箱硬需求）的进程内验收。
 //!
 //! 口径：

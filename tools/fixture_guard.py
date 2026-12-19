@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """夹具生成脚本的**可执行守卫**：探测前后接收者快照必须相同，不同就**拒绝该用例**。
 
 为什么**不**做成 `tests/ci/check.py` 的静态检查：静态判据要求理解夹具语义，只能退化成

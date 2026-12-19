@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **嵌套 `with` 的退出路径**（round 45，`P3-42` 编译器真 bug）。
 //!
 //! 症状：`test_frame` 在 `test_proxy_key_unhashables` 处**状态 5**（`FOR_ITER` 拿到的不是迭代器，

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 解码好的 [`Plan`] → Cranelift IR → 机器码函数（`docs/DESIGN-JIT.md` §7）。
 //!
 //! **投机整帧、零副作用**：生成代码只在寄存器／影子数组里算，**从不写 `Frame`**

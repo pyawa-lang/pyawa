@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`CP-31` 统一实例能力表**：`fd` ＝ 本表下标（`fd` 只是 `int`，`CP-14`）。
 //!
 //! 为什么要有这一层（`DESIGN.md` §7.1）：POSIX 的 `fd` 本来就是"进程内文件表的下标"，

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_posixsubprocess` 模块（**task-15 ✓**）：`import subprocess` 的第一道 C 模块闸。
 //!
 //! 侦察（本轮实测 ✓）：上游 `subprocess.py` 对它的导入期引用**只有绑定、没有调用** ——

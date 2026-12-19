@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # try/except/else/finally（第 246 轮）：三条路都要对
 def run(flag):
     events = 0

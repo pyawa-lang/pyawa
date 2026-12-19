@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `str % value`（printf 风格；第 281 轮接线）—— `Lib/` 里遍地都是，实测第一个撞上的是
 # `codecs.py` 的 `raise SystemError('… %s' % e)`（`encodings.*` 那一族因此全红）。
 #

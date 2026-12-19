@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **模块／脚本帧的 `__file__`**（第 407 轮，task-14 ✓）——两侧逐行一致。
 //!
 //! 口径（参照 3.14.4 实测）：

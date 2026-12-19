@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **P0 修复验收（CLI 子进程）**：`async with` 的 `__aexit__` 必须被 await。
 //!
 //! 走真实 CLI（fs/sys/stdout 全链路），因此不依赖 ABI 测试里的裸实例能力。

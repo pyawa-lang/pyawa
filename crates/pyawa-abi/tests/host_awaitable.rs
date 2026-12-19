@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **S1.1（`AB-88`/`AB-90`）**：脚本 `await` 宿主对象 ⇒ VM 让出 token，宿主 `pa_resume` 送值完成。
 //!
 //! 覆盖：`pa_type_ops.await_fn` 注册、GET_AWAITABLE 的 host await、SEND 两阶段、

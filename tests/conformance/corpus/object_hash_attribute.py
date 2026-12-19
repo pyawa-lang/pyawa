@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`object.__hash__` 是属性**（第 309 轮）：本层先前没有它 ⇒ `C.__hash__`／`ref.__hash__` 这类
 # "在**类型对象**上取 dunder"当场报 `AttributeError: 'type' object has no attribute '__hash__'`
 # （`Lib/weakref.py:89` 的 `__hash__ = ref.__hash__` 正栽在这，那一族 31 个模块）。

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 增强赋值（第 219 轮）：不可变类型 + list 的**就地** `+=`（别名可见）
 x = 1
 x += 41

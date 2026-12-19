@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**判据② 可裁定**的覆盖率仪器（`MS-13` ② ＋ `MS-14`；`P3-27` 的靶子由它给出）。
 
 判据②（`docs/PLAN-milestones.md` §6 的 `M3` 行）＝**对拍无新差异**，且语料必须含

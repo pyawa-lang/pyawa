@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 baitang-bt
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 决策记录（ADR）
 
 规则：状态 `proposed` → `accepted` / `rejected` / `superseded`；规范文档只引用已接受 ADR。

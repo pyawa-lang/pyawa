@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`binascii` 的入库护栏**（第 319 轮 ✓）：期望值**全部取自参照 `python3` 的实际输出** ✓
 //! （不拿我们自己的输出反过来当标准 ✗）。契约见 `docs/SPEC-c-modules.md`。
 

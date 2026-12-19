@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **编译产物逐条反汇编**（第 294 轮加的工具）：把一段源码（环境变量 `PYAWA_LAYOUT_SOURCE`）
 //! 编出来逐条打印，含**嵌套代码对象**与**跳转落点**。
 //!

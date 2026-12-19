@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 生成器表达式行为（第 142 轮）：带条件、嵌套、作为唯一实参、被内建消费
 def evens(values):
     return [v for v in values if v % 2 == 0]

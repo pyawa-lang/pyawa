@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_collections` 模块（`SPEC-c-modules.md`；第 331 轮）。
 //!
 //! **本段落地**：`deque` ✓ —— 它是 `Lib/collections/__init__.py` 的

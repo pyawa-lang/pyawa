@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`map`／`filter` 的惰性 ＋ `dict.fromkeys` 的通用可迭代**（`P3-41` round 41）。
 //!
 //! 背景：`test_tempfile` 是 6 个 hang 里**唯一真 hang** —— `tempfile._RandomNameSequence`

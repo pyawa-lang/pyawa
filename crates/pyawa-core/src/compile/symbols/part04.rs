@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`for` 目标的登记**（第 289 轮）：名字 → 登记（`pre_intern` 与"局部声明"两种口径 ✓）；
 /// **括号元组 → 递归**（每一层里的名字都算本作用域的局部 ✓）。

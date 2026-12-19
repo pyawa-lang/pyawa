@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **TS 注解表达式的语法模型**（`SPEC-type-system.md` §16 的 `TS-52`…`TS-56`；2026-11-14 起）。
 //!
 //! 定位：把"注释里的类型表达式"从**源码常量形状**（`compile::Constant` 的 `Ann*` 变体，供字节码

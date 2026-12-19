@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `pyawa-abi` 已落地部分的性质（判据见 `docs/SPEC-c-abi.md` §13）：
 //! 状态码取值（`AB-20`）、版本策略（`AB-39`…`AB-45`）、**有界读取**（`AB-43`）、
 //! panic 边界（`AB-3`／`CX-11`，`T-AB-2` 的一半）。

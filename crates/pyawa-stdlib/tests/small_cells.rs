@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! P3-38 S3e-2（task-65）小格批的契约测试：
 //! `sys.path_importer_cache`／`sys.path_hooks`、`_imp` 两个 override、`math.isclose`／
 //! `nextafter`、`operator` 的 dunder 别名、`faulthandler` 的名字面与真实状态机。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_opcode`／`_opcode_metadata` 的 Python 层包装（`SPEC-bytecode.md` §2.1／§2.2、§5.2.5）。
 //!
 //! 数据与纯函数归属 `pyawa-core`（`BC-38`：**只转发不复制**）；这里验的是"包装对不对"：

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `for` 的元组目标（第 118 轮）：`UNPACK_SEQUENCE`，位点＝整段目标 ✓
 # 顺带守"裸名字当表达式语句"（函数体里一句 a ✓）
 pairs = [(1, 2), (3, 4)]

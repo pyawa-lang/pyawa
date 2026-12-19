@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """生成"构造器失败消息"夹具（`OM-11` 扩里的 `NewFn` 槽失败语义，`T-` 侧的素材）。
 
 **为什么有它**：`OM-11` 扩（`22f08a5` 裁决）要求每个槽位**必须**能表达失败；`NewFn` 各实现

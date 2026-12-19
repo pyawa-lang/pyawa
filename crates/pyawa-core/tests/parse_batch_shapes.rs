@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **P3-31 解析器缺口批的编译期抽例**（第 405 轮）。
 //!
 //! 期望值**不是手写**：由本机 `python3`（3.14.4）对同一段源码的 `dis.get_instructions`

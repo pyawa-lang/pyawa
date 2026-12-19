@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // **E4 验收：JS 提供 clock 能力域；net 如实"未提供"，fs 仅标准流写（P1 起）**（`PLAN §12.21` E4／§12.26 P1）。
 //
 // 协议（wasm 侧见 `crates/pyawa-runtime/src/wasm_bridge.rs` 的 E4 段）：import 模块 `pyawa_host`

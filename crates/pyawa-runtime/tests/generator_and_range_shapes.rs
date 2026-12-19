@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **生成器重入守卫 ＋ `range` 的成员判定**（round 56）。
 //!
 //! 落地：

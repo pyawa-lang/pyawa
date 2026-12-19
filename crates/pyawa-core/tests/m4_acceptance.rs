@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **M4 判据① 归档**：`T-BC-8`（检查点可见）／`T-BC-9`（归责信息完整）的可执行证据。
 //!
 //! 判据唯一出处：`docs/PLAN-milestones.md` §6 的 M4 行——

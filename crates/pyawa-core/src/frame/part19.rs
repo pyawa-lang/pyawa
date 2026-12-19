@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /// **A-4 P4**：文本 dunder 的协议标签（`repr` 用 `__repr__`、`str` 用 `__str__`）。
 ///
 /// 用 1 字节枚举而不是 `&'static str`：`CallCompletion` 的尺寸保持不涨（Frame 是热对象，

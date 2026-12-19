@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **M2 对拍 harness**（`docs/PLAN-milestones.md` §5，`MS-6`…`MS-15`／`MS-24`）。
 //!
 //! 判据落在 `MS-6`…`MS-15`；缺口一律写在下面与报告里，**不**登记成差异

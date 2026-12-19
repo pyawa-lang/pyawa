@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **调用边所有权窄类型**（B3 试点，round 252）——`OM-16`／`OM-19`／`AB-15`／`AB-16`。
 //!
 //! 背景（如实 ✗）：形参所有权这块在台账里已撤回三次（round 83 一族）；根因不是"某一处多放／少放"，

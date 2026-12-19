@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `instance` 模块的小工具（从 `instance.rs` 搬来；**不是**纯移动：两个函数改为 `pub(super)`，
 //! 因为父模块要用它们，而子模块的项默认对父模块不可见）。
 

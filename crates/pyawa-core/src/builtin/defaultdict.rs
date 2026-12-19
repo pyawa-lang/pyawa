@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`_collections.defaultdict`（最小面）** ✓（task-24 尾件 ✓）。
 //!
 //! 参照里 `collections.defaultdict` 来自 C 的 `_collections` ✓ —— `Lib/collections/__init__.py`

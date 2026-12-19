@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **带括号的海象后面接后缀链**（第 304 轮修）：`(ch := …).attr`／`(x := [7, 8])[0]`／`(f := len)("abc")`。
 # 先前海象那一臂**提前 `return`**，绕过了 `parse_atom` 的统一后缀链（`.`／`(`／`[`，在 `match` 之后）
 # ⇒ 报「括号没有闭合，实际 `Some(Dot)`」（`Lib/traceback.py:923` 的

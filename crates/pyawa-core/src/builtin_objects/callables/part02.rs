@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **`weakref.ref` 的目标**（借用视图；不是弱引用 ⇒ `None`）。
 ///

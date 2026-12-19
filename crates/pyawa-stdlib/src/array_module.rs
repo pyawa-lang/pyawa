@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `array` 模块（**task-18 ✓**）：`import multiprocessing` 的下一道 C 模块闸
 //! （task-16 链实测：循环导入修完后 `multiprocessing` 一族 24 格卡 `No module named 'array'`）。
 //!

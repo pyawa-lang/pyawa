@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **嵌套 boolop 的求值次序与短路保真**（task-6 语义抽例 ✓）——两侧逐行一致。
 //!
 //! 与 `crates/pyawa-core/tests/boolop_nest.rs`（编译／跳转极性）配对：这一条走**运行期**，

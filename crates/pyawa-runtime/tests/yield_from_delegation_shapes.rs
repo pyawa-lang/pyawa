@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-2a（round 293）**：`yield from` 的 send 向下传 ＋ 委托链改**显式推进**（`PLAN §12.22`）。
 //!
 //! 旧实现里 `yield from` 每层委托走 `SEND → resume_generator → execute` **Rust 递归** ⇒ 深度吃

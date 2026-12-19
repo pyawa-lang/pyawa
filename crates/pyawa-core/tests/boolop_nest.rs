@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **嵌套 boolop 的跳转标签**（task-6）：`emit_test_value` 的 `BoolOp` 分支。
 //!
 //! 原 bug（编译期 Rust panic ✗）：`a and (b and c) or d` ⇒

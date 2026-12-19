@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 逐行读 `readline`（`str` 或 `bytes` ✓）拼成源码 ✓。
 pub(crate) fn read_source(instance: &Instance, reader: NonNull<Header>, encoding: &str) -> Result<String, ExecError> {

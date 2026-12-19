@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // **E2 验收：JS 注册宿主函数、guest 调用它**（`docs/PLAN-milestones.md` §12.21 E2）。
 //
 // 协议（wasm 侧见 `crates/pyawa-runtime/src/wasm_bridge.rs`）：

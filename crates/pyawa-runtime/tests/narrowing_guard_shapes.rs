@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **4 位融合槽位的上界守卫（横扫补齐）**（task-21 第 3 轮 ✓）。
 //!
 //! 同族真 bug 共四例 ✗（都是"把超出字段宽度的值 `as u8`/塞半字节"）：

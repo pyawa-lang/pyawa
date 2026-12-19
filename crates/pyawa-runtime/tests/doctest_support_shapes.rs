@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **doctest 的导入前置面**（round 49）：`sys.gettrace`／`displayhook`／`stdin`、隐式异常的
 //! `__traceback__`、编码器的 `backslashreplace`。
 //!

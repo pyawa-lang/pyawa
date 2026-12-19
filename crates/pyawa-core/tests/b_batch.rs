@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **扩展特性 B 批**：`BC-62` 多语句 `lambda` body ＋ `BC-63` 空安全操作符 ＋ `TS-49` 类型规则。
 //!
 //! 验收口径（`docs/SPEC-bytecode.md` 的 `BC-62`／`BC-63`、`docs/SPEC-type-system.md` 的 `TS-49`）：

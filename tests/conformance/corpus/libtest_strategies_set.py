@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `MS-13` ② 的 `Lib/test/` 语料：`_STRATEGIES` 正文**逐字**取自
 # `Lib/test/support/_hypothesis_stubs/strategies.py`（第 25–68 行）。
 # 下面是脚手架：`sorted()` 是必须的（`set` 迭代序未规定 ⇒ `MS-19`）。

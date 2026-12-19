@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # os.stat 的可移植面：大小/类型（dev/ino/时间不进比对）
 import os
 

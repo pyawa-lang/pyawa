@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `del`（第 106 轮）：四种目标各来一次 ✓ —— `DELETE_NAME`／`DELETE_FAST`／`DELETE_SUBSCR`／`DELETE_ATTR`
 x = 1
 del x

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **RAII 异常引用守卫**（阶段 2／A，2026-11-14）：把"`Err(Raised)` 那份引用被静默丢掉"
 //! 从"靠纪律"变成"类型上不可能"。
 //!

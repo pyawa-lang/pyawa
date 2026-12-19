@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """从本机 CPython 3.14 的**运行时**导出指令表，生成 `crates/pyawa-core/src/opcode_metadata.rs`。
 
 `BC-38`：数值数据的唯一出处是实现；本脚本不保存任何数值，只做"探测 → 拟合 → 校验 → 落盘"。

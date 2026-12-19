@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**调用边诊断**（B3-2）：`PYAWA_REFCOUNT_CANARY=1` 下跑 `Lib/test` 顶层文件，收
 `[B3-edge]` 行 ⇒ 「借用计数下降／上升」站点清单（文件:行）＋ 被调原生函数名。
 

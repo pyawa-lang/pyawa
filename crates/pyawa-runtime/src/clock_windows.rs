@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Windows `clock` 域的真实机器实现（`PLAN §12.20` W2）。
 //!
 //! - **`now_ns`**：`SystemTime`（Windows 上由 `GetSystemTimePreciseAsFileTime` 口径提供）。

@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # alpha 后 dev 提交采用台账（选择性采用）
 
 本台账是 `dev`（`fe23ed78`）相对 `main`（alpha）的 **88 个提交**的逐条裁决记录。**已全部裁决**：6 组已采用进 `main`；asyncio/JSPI/wasm-async 仅报告、不采用代码。`dev` 作为临时来源已在 2026-11-21 删除；**不建 `archive/alpha-dev`**。

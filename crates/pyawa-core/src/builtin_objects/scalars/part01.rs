@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 py_object! {
     /// `None` 的单例载体。*占位*：Python 层类型名与协议随后补。

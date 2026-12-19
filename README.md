@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 baitang-bt
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Pyawa
 
 用 Rust 从零实现的、语义对标 **CPython 3.14** 的 Python 方言。
@@ -106,3 +111,10 @@ git checkout dev
 - 发行说明／支持矩阵／已知限制：[`docs/RELEASE.md`](docs/RELEASE.md)
 - 宿主集成示例：[`docs/REFERENCE-HOST.md`](docs/REFERENCE-HOST.md)
 - 变更日志：[`CHANGELOG.md`](CHANGELOG.md)
+
+## 许可
+
+- 项目自有代码：**MIT OR Apache-2.0**，见 [`LICENSES/MIT.txt`](LICENSES/MIT.txt) 与 [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt)。
+- `Lib/` 是 CPython 3.14 标准库，保留 **PSF-2.0**；见 `Lib/` 内既有 SPDX 头与 [`LICENSES/PSF-2.0.txt`](LICENSES/PSF-2.0.txt)。
+- 生成数据与第三方依赖的说明：[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)。
+

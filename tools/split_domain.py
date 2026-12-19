@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """类型族纯搬移（按行区间 + 事务式 + 自愈补 import）。用法：python3 target/split_family.py dict"""
 import re, subprocess, sys, pathlib, shutil, os
 

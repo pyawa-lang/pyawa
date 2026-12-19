@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-1（round 292）**：内建容器 `repr` 的**显式 worklist**（`PLAN §12.22` 的 A 本体第一轮）。
 //!
 //! # 为什么

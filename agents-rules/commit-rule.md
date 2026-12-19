@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 提交规则
 
 > 提交不常发生，所以细则放这里；`AGENTS.md` 只留每次任务都要守的边界。

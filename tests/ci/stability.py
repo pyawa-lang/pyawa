@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**`MS-25`**：同一提交连跑 ≥3 次，测试数与结果**必须**完全一致。
 
 为什么值得单独一个脚本：`cargo test` 对 `SIGABRT` 一类信号**不会**打 `FAILED`——它表现为

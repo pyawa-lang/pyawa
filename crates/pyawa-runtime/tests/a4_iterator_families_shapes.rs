@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **A-4 P3b2a（round 313）**：`zip_longest`／`chain`／`pairwise`／`batched`／`cycle` 五族纯链 worklist。
 //!
 //! 无用户回调；嵌套 200/900 层不吃原生栈，1200 层可捕获。语义见 CLI 对照 python3。

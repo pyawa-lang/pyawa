@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **链式赋值带元组目标 ＋ 形参 cell 留在 `varnames`**（task-22 第 3 轮 ✓）。
 //!
 //! ① **解析器新形态** ✗：`value, order, nxt = s = h[0]`（`Lib/heapq.py:373`）—— 先前元组目标之后

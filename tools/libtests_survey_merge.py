@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**合并分片 survey 结果**（round 140）。
 
 本会话单条命令 ~600 s 上限 ⇒ 官方全量 survey 常按 `--start/--end` 分片跑（每片各自写

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """足迹测量驱动：M1 ② 的裸档 ＋ M5 `P3-28` 的实例体量三档实测。
 
 **三档口径**（每档都是真测量；口径标注写死，免得被误引）：

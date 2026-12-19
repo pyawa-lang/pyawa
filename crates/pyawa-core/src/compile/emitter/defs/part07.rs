@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 pub(crate) fn collect_class_body_def_param_refs(body: &[Statement], params: &[String], out: &mut Vec<String>) {
     let push = |name: &String, out: &mut Vec<String>| {

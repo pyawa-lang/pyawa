@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 编译一个**类体**（`class C: …`）⇒ 一个 [`CompiledUnit`]。
 ///

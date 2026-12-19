@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // **E3 验收：JS 经最小 ABI 建实例、执行脚本、取返回值与错误消息**（`PLAN §12.21` E3）。
 //
 // 与 E2 的区别：E2 用电池版 `paL_newstate` 演示宿主函数跨边界；这里走**纯 ABI 路径**

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `_signal` 模块（**记账式最小面** —— 2026-11-14 方案 A ✓）：`import signal`／`asyncio` 的运行闸。
 //!
 //! ## 为什么是它（`PLAN-milestones.md` §12.2）

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**`Lib/test/` 语料片段的出处守卫**（`MS-13` ②，`P3-27` 第一批）。
 
 缘由（一处真相）：`tests/conformance/corpus/` 里那几条**逐字片段**语料，正文是从

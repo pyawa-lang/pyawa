@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """P0-3 参考宿主 loop 验收：native poll(2) event provider＋任务表＋超时，
 以及宿主 loop 驱动含 `await` 协程的场景（正常完成／多次 resume／错误与 THROW 传播／
 INTERRUPT 取消与恢复／销毁派发）。"""

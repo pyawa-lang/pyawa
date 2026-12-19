@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """按**夹具**增量刷新 `tools/compile-positions-census.tsv`（位置差异的唯一事实在夹具里）。
 
 **只追加缺的条目、只改头部计数**，不整体重写（整体重写会级联丢条目 ✗）。

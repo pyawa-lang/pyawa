@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`enumerate`**（第 347 轮）：上限榜上 `NameError: name 'enumerate' is not defined` × 76 个模块卡它。
 #
 # **如实登记的偏差**：参照返回**惰性**的 `enumerate` 对象（`type(...)` 是 `enumerate`）；本层返回

@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 变更日志
 
 ## v0.1.0-alpha.1（首个 alpha；ABI 未冻结）

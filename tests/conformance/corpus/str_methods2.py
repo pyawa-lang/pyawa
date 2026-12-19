@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 字符串方法第二批（第 145 轮）：find / count / isdigit / isalpha / zfill / splitlines /
 # removeprefix / removesuffix
 assert "a,b,c".find("b") == 2

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 推导式（第 235 轮）：元素／if 条件／变量不外泄（模块级；函数内的那条见 PLAN 待查）
 a = 1
 b = 2

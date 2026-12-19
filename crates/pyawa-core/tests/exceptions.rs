@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 异常族的前半（**能抛**）：`BaseException` 层次、异常实例载荷、`RAISE_VARARGS`。
 //!
 //! 依据：`BC-60`（① `depth`／`lasti` 要遵守 ② 当前异常状态**按实例**存 ③ 链语义与参照一致）、

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Frame 复用池（W6-10：池帧留在 live/GC 链、GC 跳过）的语义钉子。
 import gc
 import sys

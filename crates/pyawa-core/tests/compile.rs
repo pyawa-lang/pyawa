@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **编译器**（`P1-10`）的对拍：产物必须与参照实现**逐条指令**一致（`BC-16` 的纯函数性
 //! 另有用例），并且过 `validate`（`BC-36` 的缓存槽零填充也照做）。
 //!

@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 内存安全专项（验收口径与清零路线）
 
 > **一处真相**：本文件定义"内存安全 bug 清零"的**口径**与**当前清单／基线**；逐轮的实测证据写进

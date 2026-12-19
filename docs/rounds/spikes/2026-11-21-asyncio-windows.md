@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # Spike：Windows asyncio 默认后端（2026-11-20）
 
 - **问题**：Windows 上让 `Lib/asyncio` 默认走 selector 后端、而非 Windows CPython 的 Proactor。

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **嵌套块里的终止不能连坐作用域的收尾**（第 357 轮真 bug 修，`FellOffEnd` 族 **104** 个模块的根子）：
 # 函数作用域的收尾由 `emitter.epilogue_needed` 判，而 `raise`／`return` 两条语句臂会把它置假
 # —— 那是**对"本块"说的** ✓；嵌套块（`if` 的体／`for` 的体／`try` 的套体 …）里的终止**替不了

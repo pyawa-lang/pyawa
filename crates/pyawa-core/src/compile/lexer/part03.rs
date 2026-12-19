@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 公开的**词法类别** ✓（对 `token` 模块的数字映射由 `_tokenize` 那一侧做 ✓）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

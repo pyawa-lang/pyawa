@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **常量表越界（task-20 第 2 轮真 bug）＋ `type.__dict__` 描述符 ＋ `__mro_entries__` ＋ `sys.modules["__main__"]`** ✓。
 //!
 //! 参照值由本机 `python3`（3.14）跑**同一段探针**取得 ✓（脚本见各 `const` ✓）。

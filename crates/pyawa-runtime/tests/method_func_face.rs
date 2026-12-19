@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **绑定方法的函数面代理**（第 276 轮 ✓）：参照里 `d.__setitem__.__qualname__` 转发给被绑函数 ✓；
 //! 先前没有这几格 ✗ ⇒ `AttributeError: 'method' object has no attribute '__qualname__'` ✗。
 

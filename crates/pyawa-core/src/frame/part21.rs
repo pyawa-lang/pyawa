@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /// **按字节码偏移的"安全形状"缓存**（`W3a` 起：属性；阶段 0 起：下标分派路线）。
 ///
 /// 一张表按 `kind` 分用 —— 同一偏移只会属于一条指令，所以互不干扰，也不必为下标

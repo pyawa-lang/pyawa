@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// `attribute_lookup` 的**特殊名字**分支（①.0～③ 的类型级 dunder；从原函数原样搬来）。
 ///

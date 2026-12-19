@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 从 `parse_statements` 的 `Some(Lexeme::Name(name)) if name == "del"` 分支原样搬入。
 pub(crate) fn parse_statement_kw_del(lexed: &Lexed, cursor: &mut usize, statements: &mut Vec<Statement>) -> Result<StatementFlow, CompileError> {

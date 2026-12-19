@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// 四个族的 `getcodec` **NativeFn 包装**（参照每个 `_codecs_*` 只认自己那几张表 ✓）。
 pub(crate) fn getcodec_jp_native(

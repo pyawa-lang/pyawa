@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**找出"现在就能同步"的模块**（判据① 的分子就是这么长的）。
 
 口径：一个模块能同步 ⇔ 把它按上游**逐字节**放进 `Lib/` 之后，**只有 `Lib/` ＋ 内建**也能

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`x = f(); return x` 的尾化**：局部 x 在 RETURN 前只做搬运且函数随即返回，
 //! 编译器留下的 `STORE_FAST x; LOAD_FAST x` 可以去掉，使调用成为尾调用。
 

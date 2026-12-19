@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`X() takes no arguments` 的参照口径**（第 229 轮 ✓）：只有"`__new__` **没被覆盖** ＋ `__init__`
 //! 也没被覆盖"时才报 ✓；**覆盖了 `__new__`** 的类型（如 `module` ✓）**允许**多余实参 ✓。
 //! 先前一律按"通用分配"报错 ✗ ⇒ `types.ModuleType("x")` 报 `TypeError: module() takes no arguments` ✗。

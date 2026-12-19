@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /// 帧操作的失败形态。**BC-43**：越界**必须**报错，**禁止** UB 或静默扩容。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {

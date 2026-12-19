@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **每实例内存配额 · CLI 宿主接缝**（`OM-3` 扩；`PYAWA_MEMORY_LIMIT` 环境变量）。
 //!
 //! 口径：CLI 只是**示例宿主**——它把环境变量翻译成 ABI `pa_set_memory_limit`（`AB-65`）；

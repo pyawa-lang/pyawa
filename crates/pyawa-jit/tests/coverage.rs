@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 整数子集覆盖率门（round 348）：这些循环必须**整帧进 JIT**，并且结果与解释器一致。
 //!
 //! 片段里的 `assert` 只活在模块帧（含 `RAISE_VARARGS`，谓词会拦下模块帧）。被测的是 `f`。

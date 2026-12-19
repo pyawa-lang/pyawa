@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **注解的形状**（第 287 轮，两侧逐字比）。参照把注解编进 `__annotate__` 单元，逐条 `dis` 实测：
 # ① `X[a]` 一个实参**不**发 `BUILD_TUPLE`（`list[int]`）；② `X[a, b]` 发 `BUILD_TUPLE n`（`dict[str, object]`）；
 # ③ `A | B` 发 `BINARY_OP 7`；④ `...` 发 `LOAD_CONST Ellipsis`；⑤ `A.B` 发 `LOAD_ATTR`；

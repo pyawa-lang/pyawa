@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """**P0-2 可移植门：在单个平台上跑语料并产出"归一化后"的 canonical JSON**（`PLAN §12.26`）。
 
 设计（契约见 `REQUIREMENTS.md`「脚本可移植性承诺」／`DESIGN.md` §14）：

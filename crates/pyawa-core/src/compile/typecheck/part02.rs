@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Checker<'_> {
     /// 顺序检查一个块，返回**出块时**的收窄表（分支体用调用方给的副本 ⇒ 收窄不外泄）。

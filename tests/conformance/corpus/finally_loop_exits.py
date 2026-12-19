@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # try/finally 的循环出口：continue／break 都必须先跑 finally（`hits` 观测副作用）
 hits = [0, 0, 0]
 def by_continue():

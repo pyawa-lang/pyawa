@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **内部集合的快速哈希**（round 248 性能，A2-3）：`live` 活表、类型索引、字典/集合的查找索引等。
 //!
 //! 为什么需要：这些集合的键是**对象地址**（`usize`）或**对象哈希**（`u64`），不是对抗输入 ⇒

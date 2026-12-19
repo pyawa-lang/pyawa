@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **热点剖析仪器**（优先 `perf`；无 `perf` 权限时退回 callgrind —— **退回会明说**，不静默降级 ✗）
 #
 # 背景：`tools/bench_hot.py` 起点实测 pyawa 比 CPython 3.14.4 慢 **135–226×** ✗（round 321 之前；

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 挂账 bug 批B 之二：**未捕获异常消息**（`pa_errmsg`）少一层 `repr`。
 //!
 //! **根因**：ABI 的 `exception_message` 取"首实参的裸 `str` 内容" ⇒ `KeyError("missing")` 报

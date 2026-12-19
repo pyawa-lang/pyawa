@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 调用与返回族（`docs/SPEC-bytecode.md` §10；绑定规则见 **BC-56**，验收 `T-BC-18`）。
 //!
 //! 压栈与 oparg 约定是**实测**的：

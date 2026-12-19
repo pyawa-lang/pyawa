@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **阶段 2** 的验收（`docs/DESIGN-JIT.md` §8）：热点计数与可编译谓词判定，
 //! **不生成代码**、**不改变执行结果**。
 //!

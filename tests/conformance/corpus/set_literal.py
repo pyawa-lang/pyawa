@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 集合字面量（第 242 轮）：逐元素 BUILD_SET、成员判定、去重
 a = 1
 b = 2

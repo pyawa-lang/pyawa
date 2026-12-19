@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `unicodedata` 模块（round 19，task-40）：**最小诚实面**。
 //!
 //! 数据**全部复用**同目录的 [`crate::unicode_tables`]（`CM-13`／`CM-22`／`CM-24`：由

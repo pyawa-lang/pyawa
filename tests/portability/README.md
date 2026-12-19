@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # 脚本可移植门（P0-2）
 
 **判据唯一出处**：`docs/PLAN-milestones.md` §12.26；契约：`docs/REQUIREMENTS.md`

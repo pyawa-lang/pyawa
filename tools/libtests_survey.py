@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """`Lib/test` 可编译／可运行面调查（对上游 CPython 3.14.4 的测试套件）。
 
 输入：一份与参照**同版本**的 `Lib/test` 目录（默认

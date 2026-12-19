@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 值的内部表示（`docs/SPEC-object-model.md` §12：**OM-38**／**OM-39**）。
 //!
 //! **OM-38**：M1 用带标签的枚举（判别式 ＋ 载荷），**不建议** M1 就做 NaN-boxing；

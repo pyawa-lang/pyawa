@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`CP-27` 可取消等待 ＋ `CP-28` 取消语义**（`T-CP-10` 的 VM 侧机制）。
 //!
 //! # 为什么取消在 VM 侧、且不改 ABI

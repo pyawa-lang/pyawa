@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **内建 `map`／`filter`**（第 338 轮）。上限榜上 `NameError: name 'map' is not defined` × 74 个模块卡它。
 #
 # **如实登记的偏差** ✗：参照返回**惰性**的 `map`／`filter` 对象（`type(...)` 是 `map`／`filter`，

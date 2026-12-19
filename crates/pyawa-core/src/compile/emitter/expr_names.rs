@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `expr_names` 域：名字／属性／下标／调用／lambda／海象。
 
 use super::*;

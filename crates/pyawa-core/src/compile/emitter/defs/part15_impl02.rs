@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 impl Emitter {
     /// **`type X = <值>`**（PEP 695 别名语句 ✓，task-24 收口 ③ ✓，`dis` 逐条实测）：

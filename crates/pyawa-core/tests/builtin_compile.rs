@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! task-43：`builtins.compile()` ＋ `sys._getframe` 的 `f_back` 链。
 //!
 //! 两格都用**真的编译→执行**来验（不是单测 Rust 助手）：

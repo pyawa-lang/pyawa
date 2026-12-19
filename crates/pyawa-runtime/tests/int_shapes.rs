@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`int(x, base)`**（第 601 轮接线 ✓）——`re/_compiler.py:402` 的 `int(二进制串, 2)` 要它 ✓。
 //!
 //! 口径照参照实测 ✓：`base` 只接整数（否则 `TypeError: '<名>' object cannot be interpreted as an integer` ✓）；

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **`AB-73` 宿主类型属性派发**（`PLAN` §12.11 的 B 阶段第一步；`SPEC-c-abi.md` 的 `AB-73`）。
 //!
 //! 已覆盖：属性回退读（`getattr_fn` 命中／`PA_ERR_NOTFOUND` 回退到 `AttributeError`／宿主

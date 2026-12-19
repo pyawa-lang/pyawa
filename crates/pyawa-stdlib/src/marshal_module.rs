@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `marshal` 模块（**`CM-27`**：自有二进制格式 ＋ 自己的版本号，`loads(dumps(x))` 往返一致）。
 //!
 //! 义务边界（照 `CM-27` 的原文）：

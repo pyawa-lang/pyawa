@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **f-string 的两件事**（第 286 轮，两侧逐字比）：
 # ① **调试形态** `f"{表达式=}"`：正文是段内原文（`=` 前后空白都留）、表达式去掉首尾空白、
 #    没写转换时默认 `!r`（参照逐条实测：`f"{x = }"` ⇒ `x = 5`、`f"{s=!s}"` ⇒ `s=hi`）；

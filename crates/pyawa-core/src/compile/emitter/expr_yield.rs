@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `emitter` 的 `expr_yield` 域：表达式位置的 `yield`／`yield from`。
 
 use super::*;

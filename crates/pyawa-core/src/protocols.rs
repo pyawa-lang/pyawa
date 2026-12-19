@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **协议清单（唯一真相）**：`PLAN`「对象语义唯一入口＝属性查找」不变量（§12.12 机检并入 §12.13）。
 //!
 //! 每个 VM **支持**的协议在此登记：协议名、**该查的 dunder 名**、oracle 用例名。

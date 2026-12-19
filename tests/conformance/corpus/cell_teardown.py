@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **cell 的所有权**（第 334 轮真 bug 修）：`MAKE_CELL` 先前用 `raw_local` **借用**同号局部槽的值 ✗
 # ⇒ 同一份引用**两边都算持有**（局部数组一份、新 cell 一份）⇒ 帧收尾释放局部那份 ＋
 # `cell_clear` 释放 cell 那份 ⇒ **同一份引用被减两次** ✗ ⇒ 释放后使用 ✓

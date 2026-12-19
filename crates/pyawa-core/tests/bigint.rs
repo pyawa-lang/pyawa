@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **任意精度整数**（`TS-45`／`P1-11`）的验收：核心算法 ＋ **对象模型接线**。
 //!
 //! 期望值全部来自 `tests/fixture-int-3.14.json`（`tools/gen_int_fixture.py` 在参照实现上

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 描述符协议（第 192 轮）：__get__ / __set__ / __delete__（数据描述符优先于实例字典）
 class D:
     def __init__(self):

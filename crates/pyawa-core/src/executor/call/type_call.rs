@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 
 /// 类型对象调用（`C(...)`／`type(x)`）：走 `new` 槽＋`__init__` 的构造协议。

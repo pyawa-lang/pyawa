@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `.pyi` 导出（`AB-53`／`AB-54`）：**单向投影，不在依赖链上**。
 //!
 //! - **`AB-31`**：签名的**权威在运行时注册**（注册时内联提供），**运行期不读 fs**；

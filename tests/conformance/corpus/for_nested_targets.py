@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **`for` 的嵌套元组目标**（第 289 轮，照参照 `dis` 实测）：
 # `for a, (b, c) in x:` ⇒ `UNPACK_SEQUENCE 2`（整段目标）＋ `STORE a`
 # ＋ `UNPACK_SEQUENCE 2`（`(b, c)` 那一段）＋ `STORE b` ＋ `STORE c`。

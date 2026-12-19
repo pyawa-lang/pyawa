@@ -1,4 +1,6 @@
 #![cfg(unix)] // 平台专测：直接依赖 Unix provider（POSIX fs/net/clock）或 Unix API。
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `net` 域 provider 级验收（`P3-29` 首片）：`CpNetVtable` 的 `socketpair` 真 I/O。
 //!

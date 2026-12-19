@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # `_thread` 的锁（第 280 轮；用户裁定 A：**VM 侧最小面**）。
 #
 # 依据：`SPEC-capabilities.md` §9.9 的 `ipc` 行自己写着"`thread_*` …线程语义归 VM 侧"；

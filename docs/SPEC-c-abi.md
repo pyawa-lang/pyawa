@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 hyhpdyr
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
 # SPEC — 嵌入接口（C ABI）
 
 > 规范性文件 · 状态：v0

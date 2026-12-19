@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **容器的 `__contains__` 是属性**（第 303 轮修 `P3-25`）：本层的 `in` 是**指令内联**的，
 # 而 `x.__contains__(y)` 这种**取属性**的路先前只有 `bytes` 接了一个 ⇒ 上限榜上那一族
 # `'frozenset' object has no attribute '__contains__'`（12 个模块）。现在容器通用，且与

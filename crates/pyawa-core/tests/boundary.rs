@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `BC-23` 的边界检查（`P3-13`）：两条 Pyawa 专有指令的**语义**与元数据。
 //!
 //! 验收照 `SPEC-bytecode.md` 的 `T-BC-9` 与 `SPEC-type-system.md` 的 `TS-10`…`TS-13`／

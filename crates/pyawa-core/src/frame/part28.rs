@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 /// **帧的 `repr`**（task-43）：参照 3.14.4 实测形状
 /// `<frame at 0x7f…, file '/x.py', line 12, code f>`（地址小写十六进制；文件名用 `repr` 引号；

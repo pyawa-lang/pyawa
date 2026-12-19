@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `itertools` 的第一刀：`count`（契约 `docs/SPEC-c-modules.md` §5.2.6）。
 //!
 //! 序列与错误消息都来自**探测夹具**（`tools/gen_itertools_fixture.py`）⇒ 期望值不是手写的。

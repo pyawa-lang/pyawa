@@ -1,9 +1,13 @@
+# SPDX-FileCopyrightText: 2026 baitang-bt
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 [package]
 name = "pyawa-runtime"
 description = "Pyawa 独立运行时的真实机器能力实现与入口（REPL/CLI）"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 # 组合根装配（`CM-14`）：内建名字空间与 `sys`（含 `stdout`）由 CLI 装上 ⇒ 是**运行**依赖 ✓

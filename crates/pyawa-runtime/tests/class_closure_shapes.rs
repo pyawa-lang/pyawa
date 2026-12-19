@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **类体也是闭包体**（task-24 轮 2 步① ✓）。
 //!
 //! 真缺口 ✗：`def outer(x): class C: y = x` —— 类体引用**外层函数的局部**时，参照把该局部变成

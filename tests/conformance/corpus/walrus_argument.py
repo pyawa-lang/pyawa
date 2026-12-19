@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 hyhpdyr
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # **位置实参允许裸海象**（第 316 轮，参照口径）：`f(x := 5)` 合法 —— 先前一律走 `parse_expression`
 # ⇒ 它不吃裸海象 ⇒ 下一个词素是 `Walrus` ⇒ 报"实参表里出现 Some(Walrus)"
 # （`Lib/_py_warnings.py:436` 的 `_is_internal_filename(filename := frame.f_code.co_filename)` 正卡它）。

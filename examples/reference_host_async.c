@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 hyhpdyr
+// SPDX-License-Identifier: MIT OR Apache-2.0
 /* **S3 参考宿主（异步）**：不阻塞 `pa_exec`，宿主 loop 用 `pa_resume` 驱动生成器；
  * 同时注册最小 `event` 能力域 provider（仅演示注册/布局，不参与 VM 调度）。
  * 构建（与 CI fast 的步骤同口径）：

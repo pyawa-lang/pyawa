@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 baitang-bt
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! **阶段 3** 的验收（`docs/DESIGN-JIT.md` §7／§8）：整帧整数机器码。
 //!
 //! 每条用例都跑**真帧**（`pyawa_core::execute`）：同一份手写字节码先**关态**跑一遍，再装
