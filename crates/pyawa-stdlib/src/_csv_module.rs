@@ -32,12 +32,12 @@ use core::cell::RefCell;
 use core::ptr::NonNull;
 use pyawa_core::{AttributeObject, ExecError, Header, Instance, NativeFn};
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{NAME};
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
-pub use part03::{build};
+mod types;
+pub(crate) use types::*;
+pub use types::{NAME};
+mod reader;
+pub(crate) use reader::*;
+mod writer;
+pub(crate) use writer::*;
+pub use writer::{build};
 

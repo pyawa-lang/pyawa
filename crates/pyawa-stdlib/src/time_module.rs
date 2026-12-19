@@ -22,8 +22,8 @@
 use core::ptr::NonNull;
 use pyawa_core::{ExecError, Header, Instance, NativeFn};
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{NAME, build};
-mod part02;
-pub(crate) use part02::*;
+mod clock;
+pub(crate) use clock::*;
+pub use clock::{NAME, build};
+mod conversions;
+pub(crate) use conversions::*;

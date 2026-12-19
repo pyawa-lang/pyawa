@@ -14,13 +14,13 @@ use pyawa_core::{AttributeObject, Header, Instance};
 use std::io::IsTerminal;
 use crate::io_module::{fs_error_with_display};
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{NAME};
-mod part02;
-pub(crate) use part02::*;
-mod part03;
-pub(crate) use part03::*;
-mod part04;
-pub use part04::{build};
+mod helpers;
+pub(crate) use helpers::*;
+pub use helpers::{NAME};
+mod terminal;
+pub(crate) use terminal::*;
+mod cwd;
+pub(crate) use cwd::*;
+mod module;
+pub use module::{build};
 

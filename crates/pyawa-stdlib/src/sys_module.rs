@@ -23,8 +23,8 @@ use core::cell::RefCell;
 use core::ptr::NonNull;
 use pyawa_core::{AttributeObject, ExecError, Header, Instance};
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{set_argv, set_path, NAME, DOC, LANGUAGE_VERSION, IMPLEMENTATION_VERSION, IMPLEMENTATION_NAME, cache_tag, version_string, hexversion, byteorder, multiarch};
-mod part02;
-pub use part02::{build};
+mod variables;
+pub(crate) use variables::*;
+pub use variables::{set_argv, set_path, NAME, DOC, LANGUAGE_VERSION, IMPLEMENTATION_VERSION, IMPLEMENTATION_NAME, cache_tag, version_string, hexversion, byteorder, multiarch};
+mod module;
+pub use module::{build};

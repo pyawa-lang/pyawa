@@ -29,8 +29,8 @@ use core::cell::RefCell;
 use core::ptr::NonNull;
 use pyawa_core::{AttributeObject, ExecError, Header, Instance, NativeFn};
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{NAME, DOC, BLAKE2_NAME};
-mod part02;
-pub use part02::{build_blake2, build};
+mod types;
+pub(crate) use types::*;
+pub use types::{NAME, DOC, BLAKE2_NAME};
+mod module;
+pub use module::{build_blake2, build};
