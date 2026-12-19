@@ -14,10 +14,10 @@ use std::ffi::CString;
 use pyawa_core::compile::{check_source, CheckTier, Diagnostic, Mode};
 use pyawa_runtime::pyac;
 
-#[path = "host_cli/part01.rs"]
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{run};
-#[path = "host_cli/part02.rs"]
-mod part02;
-pub(crate) use part02::*;
+#[path = "host_cli/cli.rs"]
+mod cli;
+pub(crate) use cli::*;
+pub use cli::{run};
+#[path = "host_cli/check.rs"]
+mod check;
+pub(crate) use check::*;

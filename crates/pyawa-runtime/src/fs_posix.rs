@@ -32,10 +32,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{PosixFs};
-mod part02;
-pub(crate) use part02::*;
-pub use part02::{RestrictedFs};
+mod posix_fs;
+pub(crate) use posix_fs::*;
+pub use posix_fs::{PosixFs};
+mod posix_vtable;
+pub(crate) use posix_vtable::*;
+pub use posix_vtable::{RestrictedFs};
 

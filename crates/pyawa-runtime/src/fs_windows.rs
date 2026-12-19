@@ -115,9 +115,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-mod part01;
-pub(crate) use part01::*;
-pub use part01::{WindowsFs};
-mod part02;
-pub(crate) use part02::*;
+mod windows_fs;
+pub(crate) use windows_fs::*;
+pub use windows_fs::{WindowsFs};
+mod windows_vtable;
+pub(crate) use windows_vtable::*;
 

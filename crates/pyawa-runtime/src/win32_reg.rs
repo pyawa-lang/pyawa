@@ -101,5 +101,5 @@ mod sys {
 
 use core::ffi::c_void;
 
-mod inner;
-pub use inner::*;
+mod registry;
+pub use registry::*;
